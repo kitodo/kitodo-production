@@ -29,6 +29,8 @@ import org.kitodo.api.dataformat.MediaVariant;
 import org.kitodo.api.dataformat.PhysicalDivision;
 import org.kitodo.api.dataformat.Workpiece;
 import org.kitodo.api.dataformat.mets.LinkedMetsResource;
+import org.kitodo.config.ConfigCore;
+import org.kitodo.config.enums.ParameterCore;
 import org.kitodo.data.database.beans.Folder;
 import org.kitodo.data.database.beans.Process;
 import org.kitodo.data.database.enums.LinkingMode;
@@ -95,6 +97,9 @@ public class SchemaService {
         set(workpiece, MdSec.TECH_MD, "contentIDs", vp.replace(process.getProject().getMetsContentIDs()));
 
         convertChildrenLinksForExportRecursive(workpiece.getLogicalStructure());
+        if (ConfigCore.getBooleanParameterOrDefaultValue(ParameterCore.EXPORT_ENRICH_CALENDAR_ISSUES)) {
+            enrichCalendarIssueForExport(workpiece, process);
+        }
         assignViewsFromChildrenRecursive(workpiece.getLogicalStructure());
         enumerateLogicalDivisions(workpiece.getLogicalStructure(), 0, 1, false);
         addLinksToParents(process, workpiece);
@@ -118,6 +123,94 @@ public class SchemaService {
                 MetadataEditor.assignViewsFromChildren(logicalDivision);
             }
         }
+    }
+
+    /**
+     * Enriches the exported structure of a calendar-generated issue with the
+     * corresponding month and day information from its parent year process.
+     */
+    private void enrichCalendarIssueForExport(Workpiece workpiece, Process process)
+        throws DAOException, IOException, SAXException, FileStructureValidationException {
+
+        Process yearProcess = getCalendarParentProcess(process);
+        if (Objects.isNull(yearProcess)) {
+            return;
+        }
+
+        // The issue structure contains untyped month and day nodes.
+        LogicalDivision targetMonth = workpiece.getLogicalStructure();
+        LogicalDivision targetDay = targetMonth.getChildren().getFirst();
+
+        // Load the authoritative calendar structure with typed month and day nodes.
+        LogicalDivision sourceYear = metsService.loadWorkpiece(
+            processService.getMetadataFileUri(yearProcess)).getLogicalStructure();
+
+        // Locate the issue within the calendar structure by its process ID.
+        for (LogicalDivision sourceMonth : sourceYear.getChildren()) {
+            for (LogicalDivision sourceDay : sourceMonth.getChildren()) {
+                if (!containsIssueReference(sourceDay, process)) {
+                    continue;
+                }
+                // Calendar information from the year process takes precedence.
+                copyCalendarAttributes(sourceMonth, targetMonth);
+                copyCalendarAttributes(sourceDay, targetDay);
+                return;
+            }
+        }
+    }
+
+    // Checks whether the calendar day references the given issue process.
+    private boolean containsIssueReference(LogicalDivision day, Process process) {
+        for (LogicalDivision linkedIssue : day.getChildren()) {
+            LinkedMetsResource link = linkedIssue.getLink();
+            if (Objects.isNull(link)) {
+                continue;
+            }
+
+            int linkedProcessId = processService.processIdFromUri(link.getUri());
+            if (linkedProcessId == process.getId()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void copyCalendarAttributes(LogicalDivision source, LogicalDivision target) {
+        target.setType(source.getType());
+        if (StringUtils.isNotBlank(source.getLabel())) {
+            target.setLabel(source.getLabel());
+        }
+        if (StringUtils.isNotBlank(source.getOrderlabel())) {
+            target.setOrderlabel(source.getOrderlabel());
+        }
+    }
+
+    /**
+     * Returns the parent process containing the calendar structure if the process
+     * belongs to a hierarchy created with the calendar function.
+     *
+     @return the parent year process, or null otherwise
+     */
+    private Process getCalendarParentProcess(Process process)
+        throws DAOException, IOException, SAXException, FileStructureValidationException {
+
+        Process parentProcess = process.getParent();
+        if (Objects.isNull(parentProcess)) {
+            return null;
+        }
+        Process calendarProcess = parentProcess.getParent();
+        if (Objects.isNull(calendarProcess)) {
+            return null;
+        }
+        if (Objects.isNull(calendarProcess.getBaseType())) {
+            // Base type is a runtime value and may not be initialized for loaded processes.
+            Workpiece calendarWorkpiece = metsService.loadWorkpiece(
+                processService.getMetadataFileUri(calendarProcess));
+            calendarProcess.setBaseType(processService.getBaseType(calendarWorkpiece));
+        }
+        return ProcessService.canCreateProcessWithCalendar(calendarProcess)
+            ? parentProcess
+            : null;
     }
 
     private void set(Workpiece workpiece, MdSec domain, String key, String value) {
