@@ -46,7 +46,8 @@ import org.openqa.selenium.remote.RemoteWebDriver;
 public class Browser {
     private static final Logger logger = LogManager.getLogger(Browser.class);
 
-    private static final String BASE_URL = "http://localhost:8080/kitodo/";
+    private static final String BASE_PORT = System.getProperty("test.tomcat.port", "8080");
+    private static final String BASE_URL = "http://localhost:" + BASE_PORT + "/kitodo/";
     private static final BrowserType BROWSER_TYPE = BrowserType.CHROME;
     private static final int DELAY_AFTER_CATALOG_SELECTION = 500;
     private static final int DELAY_AFTER_DELETE = 7000;
