@@ -127,6 +127,7 @@ import org.kitodo.production.services.file.FileService;
 import org.kitodo.production.services.workflow.WorkflowControllerService;
 import org.kitodo.production.workflow.KitodoNamespaceContext;
 import org.kitodo.serviceloader.KitodoServiceLoader;
+import org.kitodo.utils.XMLSecurity;
 import org.primefaces.model.SortOrder;
 import org.primefaces.model.charts.ChartData;
 import org.primefaces.model.charts.axes.cartesian.linear.CartesianLinearAxes;
@@ -1636,8 +1637,7 @@ public class ProcessService extends BaseBeanService<Process, ProcessDAO> {
                 json.put(prepareKey(key), value);
             } else if (value instanceof Long || value instanceof BigInteger) {
                 json.put(prepareKey(key), value.toString());
-            } else if (value instanceof JSONObject) {
-                JSONObject jsonObject = (JSONObject) value;
+            } else if (value instanceof JSONObject jsonObject) {
                 Map<String, Object> map = iterateOverJsonObject(jsonObject);
                 json.put(prepareKey(key), map);
             } else if (value instanceof JSONArray) {
@@ -1682,9 +1682,22 @@ public class ProcessService extends BaseBeanService<Process, ProcessDAO> {
      *         empty String otherwise
      */
     public static String getPropertyValue(Process process, String propertyName) {
+        // metadata is saved to workpiece properties since Kitodo 3.9
+        for (Property workpieceProperty : process.getWorkpieces()) {
+            if (workpieceProperty.getTitle().equals(propertyName)) {
+                return workpieceProperty.getValue();
+            }
+        }
+        // metadata was saved to general properties before Kitodo 3.9
         for (Property property : process.getProperties()) {
             if (property.getTitle().equals(propertyName)) {
                 return property.getValue();
+            }
+        }
+        // arbitrary data can also be saved to template properties manually; this is not a standard use case, but it is possible
+        for (Property templateProperty : process.getTemplates()) {
+            if (templateProperty.getTitle().equals(propertyName)) {
+                return templateProperty.getValue();
             }
         }
         return "";
@@ -1939,7 +1952,7 @@ public class ProcessService extends BaseBeanService<Process, ProcessDAO> {
      */
     public NodeList getNodeListFromMetadataFile(Process process, String xpath) throws IOException {
         try (InputStream fileInputStream = ServiceManager.getFileService().readMetadataFile(process)) {
-            DocumentBuilderFactory builderFactory = DocumentBuilderFactory.newInstance();
+            DocumentBuilderFactory builderFactory = XMLSecurity.newDocumentBuilderFactory();
             builderFactory.setNamespaceAware(true);
             DocumentBuilder builder = builderFactory.newDocumentBuilder();
             org.w3c.dom.Document xmlDocument = builder.parse(fileInputStream);

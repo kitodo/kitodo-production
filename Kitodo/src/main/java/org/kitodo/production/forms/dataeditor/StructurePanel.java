@@ -21,6 +21,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
@@ -238,8 +239,7 @@ public class StructurePanel implements Serializable {
             // there is nothing to do
             return;
         }
-        if (MEDIA_PARTIAL_NODE_TYPE.equals(treeNode.getType()) && treeNode.getData() instanceof StructureTreeNode) {
-            StructureTreeNode structureTreeNode = (StructureTreeNode) treeNode.getData();
+        if (MEDIA_PARTIAL_NODE_TYPE.equals(treeNode.getType()) && treeNode.getData() instanceof StructureTreeNode structureTreeNode) {
             PhysicalDivision physicalDivision = ((View) structureTreeNode.getDataObject()).getPhysicalDivision();
             for (LogicalDivision structuralElement : physicalDivision.getLogicalDivisions()) {
                 structuralElement.getViews().removeIf(view -> view.getPhysicalDivision().equals(physicalDivision));
@@ -468,10 +468,9 @@ public class StructurePanel implements Serializable {
      */
     Optional<LogicalDivision> getSelectedStructure() {
         TreeNode<Object> selectedLogicalNode = getSelectedLogicalNodeIfSingle();
-        if (Objects.isNull(selectedLogicalNode) || !(selectedLogicalNode.getData() instanceof StructureTreeNode)) {
+        if (Objects.isNull(selectedLogicalNode) || !(selectedLogicalNode.getData() instanceof StructureTreeNode structureTreeNode)) {
             return Optional.empty();
         }
-        StructureTreeNode structureTreeNode = (StructureTreeNode) selectedLogicalNode.getData();
         Object dataObject = structureTreeNode.getDataObject();
         return Optional.ofNullable(dataObject instanceof LogicalDivision ? (LogicalDivision) dataObject : null);
     }
@@ -533,10 +532,9 @@ public class StructurePanel implements Serializable {
      */
     private static LogicalDivision preserveLogicalRecursive(TreeNode<Object> treeNode) {
         StructureTreeNode structureTreeNode = (StructureTreeNode) treeNode.getData();
-        if (Objects.isNull(structureTreeNode) || !(structureTreeNode.getDataObject() instanceof LogicalDivision)) {
+        if (Objects.isNull(structureTreeNode) || !(structureTreeNode.getDataObject() instanceof LogicalDivision structure)) {
             return null;
         }
-        LogicalDivision structure = (LogicalDivision) structureTreeNode.getDataObject();
 
         List<LogicalDivision> childrenLive = structure.getChildren();
         childrenLive.clear();
@@ -558,10 +556,9 @@ public class StructurePanel implements Serializable {
 
     private static PhysicalDivision preservePhysicalRecursive(TreeNode<Object> treeNode) {
         StructureTreeNode structureTreeNode = (StructureTreeNode) treeNode.getData();
-        if (Objects.isNull(structureTreeNode) || !(structureTreeNode.getDataObject() instanceof PhysicalDivision)) {
+        if (Objects.isNull(structureTreeNode) || !(structureTreeNode.getDataObject() instanceof PhysicalDivision physicalDivision)) {
             return null;
         }
-        PhysicalDivision physicalDivision = (PhysicalDivision) structureTreeNode.getDataObject();
 
         List<PhysicalDivision> childrenLive = physicalDivision.getChildren();
         childrenLive.clear();
@@ -992,21 +989,24 @@ public class StructurePanel implements Serializable {
      * @return the media tree
      */
     private DefaultTreeNode<Object> buildMediaTree(PhysicalDivision mediaRoot) {
+        Map<String, StructuralElementViewInterface> divisionViewsByType = new HashMap<>();
         DefaultTreeNode<Object> rootTreeNode = new DefaultTreeNode<>();
         rootTreeNode.setType(PHYS_STRUCTURE_NODE_TYPE);
         if (physicalNodeStateUnknown(this.previousExpansionStatesPhysicalTree, rootTreeNode)) {
             rootTreeNode.setExpanded(true);
         }
-        buildMediaTreeRecursively(mediaRoot, rootTreeNode);
+        buildMediaTreeRecursively(mediaRoot, rootTreeNode, divisionViewsByType);
         return rootTreeNode;
     }
 
-    private void buildMediaTreeRecursively(PhysicalDivision physicalDivision, DefaultTreeNode<Object> parentTreeNode) {
-        StructuralElementViewInterface divisionView = dataEditor.getRulesetManagement().getStructuralElementView(
-                physicalDivision.getType(), dataEditor.getAcquisitionStage(), dataEditor.getPriorityList());
+    private void buildMediaTreeRecursively(PhysicalDivision physicalDivision, DefaultTreeNode<Object> parentTreeNode,
+                                           Map<String, StructuralElementViewInterface> divisionViewsByType) {
+        StructuralElementViewInterface divisionView = divisionViewsByType.computeIfAbsent(physicalDivision.getType(),
+            type -> dataEditor.getRulesetManagement().getStructuralElementView(
+                type, dataEditor.getAcquisitionStage(), dataEditor.getPriorityList()));
         DefaultTreeNode<Object> treeNode = addTreeNode(Objects.equals(physicalDivision.getType(), PhysicalDivision.TYPE_PAGE)
-                        ? divisionView.getLabel().concat(" " + physicalDivision.getOrderlabel()) : divisionView.getLabel(),
-                false, false, physicalDivision, parentTreeNode);
+                ? divisionView.getLabel().concat(" " + physicalDivision.getOrderlabel()) : divisionView.getLabel(),
+            false, false, physicalDivision, parentTreeNode);
 
         if (PhysicalDivision.TYPE_TRACK.equals(physicalDivision.getType())) {
             treeNode.setType(MEDIA_PARTIAL_NODE_TYPE);
@@ -1021,7 +1021,7 @@ public class StructurePanel implements Serializable {
         }
         if (Objects.nonNull(physicalDivision.getChildren())) {
             for (PhysicalDivision child : physicalDivision.getChildren()) {
-                buildMediaTreeRecursively(child, treeNode);
+                buildMediaTreeRecursively(child, treeNode, divisionViewsByType);
             }
         }
     }
@@ -1459,8 +1459,7 @@ public class StructurePanel implements Serializable {
         StructureTreeNode dragStructureNode
     ) throws IllegalArgumentException {
         TreeNode<Object> dragParent = dragTreeNode.getParent();
-        if (dragParent.getData() instanceof StructureTreeNode) {
-            StructureTreeNode dragParentTreeNode = (StructureTreeNode) dragParent.getData();
+        if (dragParent.getData() instanceof StructureTreeNode dragParentTreeNode) {
             if (dragParentTreeNode.getDataObject() instanceof LogicalDivision) {
                 // FIXME waiting for PrimeFaces' tree drop index bug to be fixed.
                 // Until fixed dropping nodes onto other nodes will produce random drop indices.
@@ -1654,7 +1653,7 @@ public class StructurePanel implements Serializable {
             dragParents = MetadataEditor.getAncestorsOfLogicalDivision(dragStructure,
                     dataEditor.getWorkpiece().getLogicalStructure());
             if (!dragParents.isEmpty()) {
-                LogicalDivision parentStructure = dragParents.get(dragParents.size() - 1);
+                LogicalDivision parentStructure = dragParents.getLast();
                 if (parentStructure.getChildren().contains(dragStructure)) {
                     return true;
                 } else {
@@ -1685,7 +1684,7 @@ public class StructurePanel implements Serializable {
                 throw new IllegalArgumentException(Helper.getTranslation("dataEditor.noParentsError",
                     dragNode.getLabel()));
             } else {
-                PhysicalDivision parentUnit = dragParents.get(dragParents.size() - 1);
+                PhysicalDivision parentUnit = dragParents.getLast();
                 if (parentUnit.getChildren().contains(dragUnit)) {
                     return true;
                 } else {
@@ -1706,16 +1705,20 @@ public class StructurePanel implements Serializable {
                 physicalDivision.getLogicalDivisions().clear();
             }
             dataEditor.getWorkpiece().getPhysicalStructure().getChildren().clear();
-            preserveLogicalAndPhysicalRecursive(this.logicalTree.getChildren().get(logicalTree.getChildCount() - 1));
+            // Use identity semantics because PhysicalDivision has mutable structural equality/hash state.
+            Set<PhysicalDivision> addedPhysicalDivisions = Collections.newSetFromMap(new IdentityHashMap<>());
+            preserveLogicalAndPhysicalRecursive(this.logicalTree.getChildren().get(logicalTree.getChildCount() - 1),
+                addedPhysicalDivisions);
         }
     }
 
-    private LogicalDivision preserveLogicalAndPhysicalRecursive(TreeNode<Object> treeNode) throws UnknownTreeNodeDataException {
+    private LogicalDivision preserveLogicalAndPhysicalRecursive(TreeNode<Object> treeNode,
+            Set<PhysicalDivision> addedPhysicalDivisions)
+            throws UnknownTreeNodeDataException {
         StructureTreeNode structureTreeNode = (StructureTreeNode) treeNode.getData();
-        if (Objects.isNull(structureTreeNode) || !(structureTreeNode.getDataObject() instanceof LogicalDivision)) {
+        if (Objects.isNull(structureTreeNode) || !(structureTreeNode.getDataObject() instanceof LogicalDivision structure)) {
             return null;
         }
-        LogicalDivision structure = (LogicalDivision) structureTreeNode.getDataObject();
         structure.setOrder(order);
         structure.getViews().clear();
         structure.getChildren().clear();
@@ -1724,14 +1727,13 @@ public class StructurePanel implements Serializable {
                 throw new UnknownTreeNodeDataException(child.getData().getClass().getCanonicalName());
             }
             if (((StructureTreeNode) child.getData()).getDataObject() instanceof LogicalDivision) {
-                LogicalDivision possibleChildStructure = preserveLogicalAndPhysicalRecursive(child);
+                LogicalDivision possibleChildStructure = preserveLogicalAndPhysicalRecursive(child, addedPhysicalDivisions);
                 if (Objects.nonNull(possibleChildStructure)) {
                     structure.getChildren().add(possibleChildStructure);
                 }
-            } else if (((StructureTreeNode) child.getData()).getDataObject() instanceof View) {
-                View view = (View) ((StructureTreeNode) child.getData()).getDataObject();
+            } else if (((StructureTreeNode) child.getData()).getDataObject() instanceof View view) {
                 structure.getViews().add(view);
-                if (!dataEditor.getWorkpiece().getAllPhysicalDivisions().contains(view.getPhysicalDivision())) {
+                if (addedPhysicalDivisions.add(view.getPhysicalDivision())) {
                     view.getPhysicalDivision().setOrder(order);
                     dataEditor.getWorkpiece().getPhysicalStructure().getChildren().add(view.getPhysicalDivision());
                     order++;
@@ -1795,7 +1797,7 @@ public class StructurePanel implements Serializable {
             if (Objects.nonNull(structureData)) {
                 expansionStates.put(structureData, treeNode.isExpanded());
                 for (TreeNode<Object> childNode : treeNode.getChildren()) {
-                    expansionStates.putAll(getLogicalTreeNodeExpansionStatesRecursively(childNode, expansionStates));
+                    getLogicalTreeNodeExpansionStatesRecursively(childNode, expansionStates);
                 }
             }
         }
@@ -1820,7 +1822,7 @@ public class StructurePanel implements Serializable {
             if (Objects.nonNull(physicalDivision)) {
                 expansionStates.put(physicalDivision, treeNode.isExpanded());
                 for (TreeNode<Object> childNode : treeNode.getChildren()) {
-                    expansionStates.putAll(getPhysicalTreeNodeExpansionStatesRecursively(childNode, expansionStates));
+                    getPhysicalTreeNodeExpansionStatesRecursively(childNode, expansionStates);
                 }
             }
         }
@@ -1871,8 +1873,7 @@ public class StructurePanel implements Serializable {
     }
 
     private LogicalDivision getTreeNodeStructuralElement(TreeNode<Object> treeNode) {
-        if (Objects.nonNull(treeNode) && treeNode.getData() instanceof StructureTreeNode) {
-            StructureTreeNode structureTreeNode = (StructureTreeNode) treeNode.getData();
+        if (Objects.nonNull(treeNode) && treeNode.getData() instanceof StructureTreeNode structureTreeNode) {
             if (structureTreeNode.getDataObject() instanceof LogicalDivision) {
                 return (LogicalDivision) structureTreeNode.getDataObject();
             }
@@ -1881,8 +1882,7 @@ public class StructurePanel implements Serializable {
     }
 
     private PhysicalDivision getTreeNodePhysicalDivision(TreeNode<Object> treeNode) {
-        if (Objects.nonNull(treeNode) && treeNode.getData() instanceof StructureTreeNode) {
-            StructureTreeNode structureTreeNode = (StructureTreeNode) treeNode.getData();
+        if (Objects.nonNull(treeNode) && treeNode.getData() instanceof StructureTreeNode structureTreeNode) {
             if (structureTreeNode.getDataObject() instanceof PhysicalDivision) {
                 return (PhysicalDivision) structureTreeNode.getDataObject();
             }
@@ -1891,8 +1891,7 @@ public class StructurePanel implements Serializable {
     }
 
     private View getTreeNodeView(TreeNode<Object> treeNode) {
-        if (Objects.nonNull(treeNode) && treeNode.getData() instanceof StructureTreeNode) {
-            StructureTreeNode structureTreeNode = (StructureTreeNode) treeNode.getData();
+        if (Objects.nonNull(treeNode) && treeNode.getData() instanceof StructureTreeNode structureTreeNode) {
             if (structureTreeNode.getDataObject() instanceof View) {
                 return (View) structureTreeNode.getDataObject();
             }
@@ -1962,10 +1961,8 @@ public class StructurePanel implements Serializable {
      * @return {@code true} when the PhysicalDivision is assigned to more than one logical element
      */
     private boolean isAssignedSeveralTimes(TreeNode<Object> treeNode) {
-        if (Objects.nonNull(treeNode) && treeNode.getData() instanceof  StructureTreeNode) {
-            StructureTreeNode structureTreeNode = (StructureTreeNode) treeNode.getData();
-            if (structureTreeNode.getDataObject() instanceof View) {
-                View view = (View) structureTreeNode.getDataObject();
+        if (Objects.nonNull(treeNode) && treeNode.getData() instanceof StructureTreeNode structureTreeNode) {
+            if (structureTreeNode.getDataObject() instanceof View view) {
                 return view.getPhysicalDivision().getLogicalDivisions().size() > 1;
             }
         }
@@ -2144,11 +2141,8 @@ public class StructurePanel implements Serializable {
         if (isAssignedSeveralTimes()) {
             StructureTreeNode structureTreeNode = (StructureTreeNode) treeNode.getData();
             View view = (View) structureTreeNode.getDataObject();
-            if (treeNode.getParent().getData() instanceof StructureTreeNode) {
-                StructureTreeNode structureTreeNodeParent = (StructureTreeNode) treeNode.getParent().getData();
-                if (structureTreeNodeParent.getDataObject() instanceof LogicalDivision) {
-                    LogicalDivision logicalDivision =
-                            (LogicalDivision) structureTreeNodeParent.getDataObject();
+            if (treeNode.getParent().getData() instanceof StructureTreeNode structureTreeNodeParent) {
+                if (structureTreeNodeParent.getDataObject() instanceof LogicalDivision logicalDivision) {
                     dataEditor.unassignView(logicalDivision, view, false);
                     if (view.getPhysicalDivision().getLogicalDivisions().size() <= 1) {
                         severalAssignments.remove(view.getPhysicalDivision());

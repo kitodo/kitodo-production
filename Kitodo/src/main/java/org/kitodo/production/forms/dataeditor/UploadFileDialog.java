@@ -56,6 +56,7 @@ import org.kitodo.production.metadata.InsertionPosition;
 import org.kitodo.production.metadata.MetadataEditor;
 import org.kitodo.production.model.Subfolder;
 import org.kitodo.production.services.ServiceManager;
+import org.kitodo.production.services.dataeditor.DataEditorService;
 import org.kitodo.production.services.file.SubfolderFactoryService;
 import org.kitodo.production.services.image.ImageGenerator;
 import org.kitodo.production.thread.TaskImageGeneratorThread;
@@ -283,8 +284,7 @@ public class UploadFileDialog {
     private void initPosition() {
         TreeNode selectedLogicalNode = dataEditor.getStructurePanel().getSelectedLogicalNodeIfSingle();
         if (Objects.nonNull(selectedLogicalNode)
-                && selectedLogicalNode.getData() instanceof StructureTreeNode) {
-            StructureTreeNode structureTreeNode = (StructureTreeNode) selectedLogicalNode.getData();
+                && selectedLogicalNode.getData() instanceof StructureTreeNode structureTreeNode) {
             if (structureTreeNode.getDataObject() instanceof View) {
                 if (Objects.nonNull(selectedLogicalNode.getParent())
                         && selectedLogicalNode.getParent().getData() instanceof StructureTreeNode
@@ -308,8 +308,7 @@ public class UploadFileDialog {
         possiblePositions = new ArrayList<>();
         TreeNode selectedLogicalNode = dataEditor.getStructurePanel().getSelectedLogicalNodeIfSingle();
         if (Objects.nonNull(selectedLogicalNode)
-                && selectedLogicalNode.getData() instanceof StructureTreeNode) {
-            StructureTreeNode structureTreeNode = (StructureTreeNode) selectedLogicalNode.getData();
+                && selectedLogicalNode.getData() instanceof StructureTreeNode structureTreeNode) {
             if (structureTreeNode.getDataObject() instanceof View) {
                 possiblePositions.add(new SelectItem(InsertionPosition.BEFORE_CURRENT_ELEMENT,
                         Helper.getTranslation("dataEditor.position.beforeCurrentElement")));
@@ -432,6 +431,9 @@ public class UploadFileDialog {
 
     private void addMediaToWorkpiece() throws InvalidImagesException, MediaNotFoundException {
         ServiceManager.getFileService().searchForMedia(dataEditor.getProcess(), dataEditor.getWorkpiece());
+        for (PhysicalDivision deleted : dataEditor.getUnsavedDeletedMedia()) {
+            DataEditorService.removeMediaReferencesFromWorkpiece(dataEditor.getWorkpiece(), deleted);
+        }
 
         List<View> views = selectedMedia.stream()
                 .map(v -> MetadataEditor.createUnrestrictedViewOn(v.getKey()))

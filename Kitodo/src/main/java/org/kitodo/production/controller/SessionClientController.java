@@ -31,6 +31,7 @@ import org.primefaces.PrimeFaces;
 @RequestScoped
 public class SessionClientController {
 
+    private static final String DESKTOP_PAGE = "/pages/desktop";
     private Client selectedClient;
 
     /**
@@ -142,14 +143,13 @@ public class SessionClientController {
     public String setSessionClient(Client sessionClient) {
         ServiceManager.getUserService().getAuthenticatedUser().setSessionClient(sessionClient);
         if (Objects.nonNull(FacesContext.getCurrentInstance())) {
-            return FacesContext.getCurrentInstance().getViewRoot().getViewId();
+            return DESKTOP_PAGE + "?faces-redirect=true";
         }
         return null;
     }
 
     /**
-     * Gets all clients to which the user directly assigned and also those from user
-     * assigned projects.
+     * Gets all clients to which the user is directly assigned.
      *
      * @return The list of clients.
      */

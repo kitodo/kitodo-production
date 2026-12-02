@@ -79,6 +79,16 @@ public class LazyBeanModel extends LazyDataModel<Object> {
         return 0;
     }
 
+    @Override
+    public Object getRowData() {
+        Stopwatch stopwatch = new Stopwatch(this, "getRowData");
+        List<Object> data = getWrappedData();
+        if (isRowAvailable()) {
+            return stopwatch.stop(data.get(getRowIndex()));
+        } else {
+            return stopwatch.stop(null);
+        }
+    }
 
     @Override
     public Object getRowData(String rowKey) {
@@ -94,8 +104,7 @@ public class LazyBeanModel extends LazyDataModel<Object> {
     @Override
     public String getRowKey(Object inObject) {
         Stopwatch stopwatch = new Stopwatch(this, "getRowKey");
-        if (inObject instanceof BaseBean) {
-            BaseBean bean = (BaseBean) inObject;
+        if (inObject instanceof BaseBean bean) {
             return String.valueOf(stopwatch.stop(bean.getId()));
         }
         return String.valueOf(stopwatch.stop(0));

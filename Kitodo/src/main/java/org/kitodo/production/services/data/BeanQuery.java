@@ -360,8 +360,7 @@ public class BeanQuery {
             for (UserSpecifiedFilter searchFilter : groupFilter.getValue()) {
                 userFilterCount++;
                 String parameterName = "userFilter".concat(Integer.toString(userFilterCount));
-                if (searchFilter instanceof DatabaseQueryPart) {
-                    DatabaseQueryPart databaseSearchQueryPart = (DatabaseQueryPart) searchFilter;
+                if (searchFilter instanceof DatabaseQueryPart databaseSearchQueryPart) {
                     String query = databaseSearchQueryPart.getDatabaseQuery(className, varName, parameterName);
                     if (query.contains(" AS ")) {
                         innerJoins.add(query);
@@ -532,5 +531,18 @@ public class BeanQuery {
             inputIterator.next();
         }
         return result.toString();
+    }
+
+    /**
+     * Add additional parameter to the sorting.
+     *
+     * @param field field name to sort by
+     * @param sortOrder sort order to apply
+     */
+    public void addSorting(String field, SortOrder sortOrder) {
+        if (Objects.nonNull(sorting)) {
+            sorting = Pair.of(sorting.getKey(), sorting.getValue() + ", " + varName + '.' + field
+                    + (SortOrder.DESCENDING.equals(sortOrder) ? " DESC" : " ASC"));
+        }
     }
 }

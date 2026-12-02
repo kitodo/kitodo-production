@@ -250,10 +250,8 @@ class KitodoDetailMap {
      */
     hideCanvas() {
         let canvas = document.querySelector("#map canvas");
-        let loadingIcon = document.querySelector("#map > .fa-spinner");
         if (canvas) {
             canvas.style.opacity = 0;
-            loadingIcon.style.opacity = 1;
         }
     }
     
@@ -262,10 +260,8 @@ class KitodoDetailMap {
      */
     showCanvas() {
         let canvas = document.querySelector("#map canvas");
-        let loadingIcon = document.querySelector("#map > .fa-spinner");
         if (canvas) {
             canvas.style.opacity = 1;
-            loadingIcon.style.opacity = 0;
         }
     }
 
@@ -353,12 +349,13 @@ class KitodoDetailMap {
                 center: this.unnormalizeCenter(this.#view.center, extent), 
                 zoom: this.#view.zoom,
                 rotation: this.#view.rotation,
-                zoomFactor: 1.1,
+                zoomFactor: 1.2,
                 extent,
                 constrainOnlyCenter: true,
                 smoothExtentConstraint: true,
                 showFullExtent: true,
-                padding: [20, 20, 20, 20]
+                padding: [20, 20, 20, 20],
+                constrainResolution: true
             })
         });
         if (this.#view.center == null) {
@@ -422,6 +419,7 @@ class KitodoDetailMap {
     onRenderComplete() {
         this.showCanvas();
         this.saveCurrentView();
+        $("#imagePreviewForm\\:loadingSymbol").hide();
     }
 
     /**
@@ -481,6 +479,7 @@ class KitodoDetailMap {
      */
     update() {
         this.registerImageLoadEvent();
+        $("#imagePreviewForm\\:loadingSymbol").show();
     }
 }
 

@@ -848,7 +848,8 @@ body .content-header > .ui-panel-content {
     width:100%;
 }
 
-.password {
+.password,
+.ui-password:has(.password) {
     width: 100%;
     min-width: 200px;
 }
@@ -1594,6 +1595,42 @@ body .statusColumn .ui-button {
     display: inline-block;
     margin-right: 8px;
     width: calc(100% - 48px);
+}
+
+#titleProcess {
+    flex-grow: 1;
+    flex-shrink: 1;
+}
+
+#titleProcess > .ui-panel-content {
+    display: flex;
+}
+
+#titleProcess h3 {
+    display: inline-block;
+    flex-grow: 0;
+}
+
+#titleProcess h5 {
+    display: inline-block;
+}
+
+.client-elements {
+    border: 1px solid var(--blue);
+    border-radius: 3px;
+    max-height: 100px;
+    overflow-y: auto;
+}
+
+.client-elements thead {
+    display: none;
+}
+
+.remove-client-dialog .highlighted-value {
+    display: block;
+    text-align: center;
+    font-weight: bold;
+    margin: 0.5em 0;
 }
 
 /*----------------------------------------------------------------------
@@ -4016,14 +4053,6 @@ div[id$='metadataTable'].ui-treetable tr.focusedRow {
     height: 100%;
 }
 
-#map > i {
-    color: var(--pure-white);
-    left: 50%;
-    opacity: 0;
-    position: absolute;
-    top: 50%;
-}
-
 #map .ol-overlaycontainer-stopevent {
     left: 16px;
     position: absolute;
@@ -4087,6 +4116,15 @@ div[id$='metadataTable'].ui-treetable tr.focusedRow {
 
 #map div.ol-control button {
     background-color: var(--blue);
+}
+
+#imagePreviewForm\:loadingSymbol {
+    display: flex;
+    height: 100px;
+    margin: auto;
+    position: absolute;
+    left: calc(50% - 100px);
+    top: calc(50% - 50px);
 }
 
 #imagePreviewForm\:mediaDetailNavigationPanel {
@@ -4610,6 +4648,34 @@ Error page
 
 #errorDetails {
     margin-left: var(--default-full-size);
+}
+
+/*----------------------------------------------------------------------
+Page not found page
+----------------------------------------------------------------------*/
+
+#pageNotFoundContainer {
+    background: white;
+    height: 100%;
+    margin: auto var(--default-full-size);
+    overflow-y: hidden;
+}
+
+#pageNotFoundImageContainer {
+    height: 90%;
+}
+
+#pageNotFoundImage {
+    display: block;
+    height: inherit;
+    margin: 0 auto;
+    width: 75%;
+}
+
+#pageNotFoundContainer .page-not-found-header {
+    font-size: xx-large;
+    margin-top: var(--default-double-size);
+    text-align: center;
 }
 
 /*----------------------------------------------------------------------

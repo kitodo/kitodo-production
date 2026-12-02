@@ -124,8 +124,7 @@ public class MetsXmlElementAccess implements MetsXmlElementAccessInterface {
         }
         Map<String, List<FileXmlElementAccess>> physicalDivisionsMap = new HashMap<>();
         for (Object smLinkOrSmLinkGrp : mets.getStructLink().getSmLinkOrSmLinkGrp()) {
-            if (smLinkOrSmLinkGrp instanceof SmLink) {
-                SmLink smLink = (SmLink) smLinkOrSmLinkGrp;
+            if (smLinkOrSmLinkGrp instanceof SmLink smLink) {
                 physicalDivisionsMap.computeIfAbsent(smLink.getFrom(), any -> new LinkedList<>());
                 physicalDivisionsMap.get(smLink.getFrom()).add(divIDsToPhysicalDivisions.get(smLink.getTo()));
             }
@@ -213,7 +212,7 @@ public class MetsXmlElementAccess implements MetsXmlElementAccessInterface {
      *            type of the {@code <structMap>} to read
      * @return a stream of {@code <structMap>}s
      */
-    private static final Stream<StructMapType> getStructMapsStreamByType(Mets mets, String type) {
+    private static Stream<StructMapType> getStructMapsStreamByType(Mets mets, String type) {
         return mets.getStructMap().parallelStream().filter(structMap -> structMap.getTYPE().equals(type));
     }
 

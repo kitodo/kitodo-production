@@ -350,10 +350,8 @@ public class DataEditorService {
     public static View getViewOfBaseMediaByMediaFiles(List<TreeNode<Object>> treeNodes, Map<MediaVariant, URI> mediaFiles) {
         for (TreeNode<Object> treeNode : treeNodes) {
             if (StructurePanel.VIEW_NODE_TYPE.equals(
-                    treeNode.getType()) && treeNode.getData() instanceof StructureTreeNode) {
-                StructureTreeNode structureMediaTreeNode = (StructureTreeNode) treeNode.getData();
-                if (structureMediaTreeNode.getDataObject() instanceof View) {
-                    View view = (View) structureMediaTreeNode.getDataObject();
+                    treeNode.getType()) && treeNode.getData() instanceof StructureTreeNode structureMediaTreeNode) {
+                if (structureMediaTreeNode.getDataObject() instanceof View view) {
                     if (view.getPhysicalDivision().getMediaFiles().equals(mediaFiles)) {
                         return view;
                     }
@@ -656,5 +654,25 @@ public class DataEditorService {
             }
         }
         return false;
+    }
+
+    /**
+     * Removes all references to the given media division from the workpiece.
+     *
+     * @param workpiece workpiece from which media references are removed
+     * @param mediaDivision physical division whose media references are removed
+     */
+    public static void removeMediaReferencesFromWorkpiece(Workpiece workpiece, PhysicalDivision mediaDivision) {
+        workpiece.getAllLogicalDivisions().forEach(logicalDivision ->
+            logicalDivision.getViews()
+                .removeIf(view -> containsMedia(view.getPhysicalDivision(), mediaDivision)));
+
+        workpiece.getPhysicalStructure().getChildren()
+            .removeIf(physicalDivision -> containsMedia(physicalDivision, mediaDivision));
+    }
+
+    private static boolean containsMedia(PhysicalDivision physicalDivision, PhysicalDivision mediaDivision) {
+        return physicalDivision.getMediaFiles().values().stream()
+            .anyMatch(mediaDivision.getMediaFiles().values()::contains);
     }
 }
