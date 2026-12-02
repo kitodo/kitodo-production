@@ -694,7 +694,51 @@ public enum ParameterCore implements ParameterInterface {
      * Optional parameter that determines how many folders with warning or
      * errors are listed in the LTP validation report.
      */
-    LTP_VALIDATION_MAX_REPORTED_FOLDERS(new Parameter<>("LongTermPreservationValidation.maxReportedFolders", 3));
+    LTP_VALIDATION_MAX_REPORTED_FOLDERS(new Parameter<>("LongTermPreservationValidation.maxReportedFolders", 3)),
+
+    /**
+     * Whether the derived data of processes (such as the search tokens) is checked
+     * and rebuilt in the background after startup. Boolean, defaults to
+     * {@code true}.
+     */
+    DERIVED_DATA_BACKGROUND_REBUILD(new Parameter<>("derivedData.backgroundRebuild", true)),
+
+    /**
+     * Number of processes the background rebuild derives in one step. Integer,
+     * defaults to 500.
+     */
+    DERIVED_DATA_BACKGROUND_REBUILD_BATCH_SIZE(new Parameter<>("derivedData.backgroundRebuild.batchSize", 500)),
+
+    /**
+     * Share of the time, in percent, that the background rebuild works. After each
+     * step, it pauses in proportion to how long the step took. Integer from 1 to
+     * 100, defaults to 50; 100 means no pauses.
+     */
+    DERIVED_DATA_BACKGROUND_REBUILD_LOAD(new Parameter<>("derivedData.backgroundRebuild.load", 50)),
+
+    /**
+     * When to check the derived data again (missing and outdated rows, and
+     * meta.xml files modified outside of Kitodo), as a cron expression with six
+     * fields (second, minute, hour, day of month, month, day of week) or a macro
+     * like {@code @daily}, see Spring's {@code CronExpression}. Defaults to every
+     * hour; empty means to check only once after startup.
+     */
+    DERIVED_DATA_BACKGROUND_REBUILD_CHECK_SCHEDULE(
+            new Parameter<>("derivedData.backgroundRebuild.checkSchedule", "0 0 * * * *")),
+
+    /**
+     * Number of threads that check meta.xml modification times in parallel. On a
+     * network drive, parallel checks are much faster. Integer, defaults to 4.
+     */
+    DERIVED_DATA_BACKGROUND_REBUILD_CHECK_THREADS(new Parameter<>("derivedData.backgroundRebuild.checkThreads", 4)),
+
+    /**
+     * Seconds to wait for the modification times of one chunk of 1000 meta.xml
+     * files. If a network drive does not respond, the chunk is skipped and checked
+     * again in the next run. Integer, defaults to 60.
+     */
+    DERIVED_DATA_BACKGROUND_REBUILD_CHECK_TIMEOUT_SECONDS(
+            new Parameter<>("derivedData.backgroundRebuild.checkTimeout.seconds", 60));
 
     private final Parameter<?> parameter;
 

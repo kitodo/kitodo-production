@@ -1,0 +1,167 @@
+/*
+ * (c) Kitodo. Key to digital objects e. V. <contact@kitodo.org>
+ *
+ * This file is part of the Kitodo project.
+ *
+ * It is licensed under GNU General Public License version 3 or later.
+ *
+ * For the full copyright and license information, please read the
+ * GPL3-License.txt file that was distributed with this source code.
+ */
+
+package org.kitodo.data.database.derived;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+
+import org.junit.jupiter.api.Test;
+
+public class ProcessTokensTest {
+
+    @Test
+    public void shouldCreatePrefixAndReversedTokensForTitleGroups() {
+        ProcessTokens tokens = new ProcessTokens(1);
+        tokens.addTitle("PineSeve_313539383");
+        assertEquals(Set.of("_pineseve", "__evesenip", "_313539383", "__383935313"), tokens.getTokenSet());
+    }
+
+    @Test
+    public void shouldBuildSearchTokensMatchingStoredTitleTokens() {
+        // "pin*" finds the start of a group, "eves*" on the reversed group finds the
+        // end "seve"
+        assertEquals("_pin", ProcessTokens.titlePrefix("pin"));
+        assertEquals("__eves", ProcessTokens.titleSuffix("seve"));
+        assertTrue("_pineseve".startsWith(ProcessTokens.titlePrefix("pin")));
+        assertTrue("__evesenip".startsWith(ProcessTokens.titleSuffix("seve")));
+    }
+
+    @Test
+    public void shouldSplitAtEveryCharacterThatIsNeitherLetterNorDigit() {
+        assertEquals(
+            List.of("berlin", "dresden", "tab", "separated", "müller", "lüdenscheid", "zitat", "und", "halb", "urn",
+                "nbn", "bsz", "qucosa", "12345"),
+            ProcessTokens.words("Berlin\nDresden Tab\tseparated Müller–Lüdenscheid „Zitat“ und ‚halb‘ "
+                    + "urn:nbn:de:bsz:14-qucosa-12345"));
+    }
+
+    @Test
+    public void shouldDropWordsShorterThanThreeCharacters() {
+        assertEquals(List.of("abc", "東京大学"), ProcessTokens.words("a ab abc 中文 東京大学"));
+    }
+
+    @Test
+    public void shouldNormalizeToComposedCharacters() {
+        // "u" followed by a combining diaeresis must give the same word as "ü"
+        assertEquals(List.of("müller"), ProcessTokens.words("Müller"));
+    }
+
+    @Test
+    public void shouldAddCompoundOfProjectOrBatchTitle() {
+        ProcessTokens tokens = new ProcessTokens(1);
+        tokens.addCompound("Rare Books");
+        assertEquals(Set.of("rare", "books", "rarebooks"), tokens.getTokenSet());
+    }
+
+    @Test
+    public void shouldCreateMetadataWordsKeysAndPseudowords() {
+        ProcessTokens tokens = new ProcessTokens(1);
+        tokens.addMetadata("TitleDocMain", "Berlin, Charlottenburg", List.of("maintitle", "hauptsachtitel"));
+        assertEquals(Set.of("berlin", "charlottenburg", "titledocmain", "titledocmain_berlin",
+            "titledocmain_charlottenburg", "maintitle", "maintitle_berlin", "maintitle_charlottenburg",
+            "hauptsachtitel", "hauptsachtitel_berlin", "hauptsachtitel_charlottenburg"), tokens.getTokenSet());
+    }
+
+    @Test
+    public void shouldCreatePseudowordsForShortValues() {
+        ProcessTokens tokens = new ProcessTokens(1);
+        tokens.addMetadata("Volume", "2", Collections.emptyList());
+        assertEquals(Set.of("volume", "volume_2"), tokens.getTokenSet());
+    }
+
+    @Test
+    public void shouldNormalizeKeys() {
+        assertEquals("maintitle", ProcessTokens.normalizeKey("Main title"));
+        assertEquals("titledocmain_berlin",
+            ProcessTokens.keyValue(ProcessTokens.normalizeKey("TitleDocMain"), "berlin"));
+    }
+
+    @Test
+    public void shouldTruncateLongTokensTo84Characters() {
+        String longWord = "a".repeat(100);
+        ProcessTokens tokens = new ProcessTokens(1);
+        tokens.addWords(longWord);
+        String stored = tokens.getTokenSet().iterator().next();
+        assertEquals(ProcessTokens.MAX_TOKEN_LENGTH, stored.length());
+        assertEquals(stored, ProcessTokens.truncate(longWord));
+    }
+
+    @Test
+    public void shouldNotSplitSurrogatePairsWhenTruncating() {
+        // U+1D400 MATHEMATICAL BOLD CAPITAL A is a letter outside the BMP
+        String word = "𝐀".repeat(90);
+        String truncated = ProcessTokens.truncate(word);
+        assertEquals(ProcessTokens.MAX_TOKEN_LENGTH, truncated.codePointCount(0, truncated.length()));
+        assertFalse(Character.isHighSurrogate(truncated.charAt(truncated.length() - 1)));
+    }
+
+    @Test
+    public void shouldLimitTokensToTextColumnSize() {
+        ProcessTokens tokens = new ProcessTokens(1);
+        tokens.addTitle("Important_Title");
+        for (int i = 0; i < 20_000; i++) {
+            tokens.addWords("wörter" + i);
+        }
+        String result = tokens.getTokens();
+        assertTrue(result.getBytes(StandardCharsets.UTF_8).length <= ProcessTokens.MAX_BYTES);
+        assertTrue(result.startsWith("_important __tnatropmi _title __eltit "));
+        assertFalse(result.endsWith(" "));
+    }
+
+    @Test
+    public void shouldJoinTokensWithSpaces() {
+        ProcessTokens tokens = new ProcessTokens(1);
+        tokens.addWords("one two three");
+        assertEquals("one two three", tokens.getTokens());
+    }
+
+    @Test
+    public void shouldDecodeXmlEntities() {
+        assertEquals("Müller & Söhne <1900> \"x\" 'y' é",
+            ProcessTokens.decodeXml("Müller &amp; Söhne &lt;1900&gt; &quot;x&quot; &apos;y&apos; &#233;"));
+        assertEquals("&unknown; &#xZZ;", ProcessTokens.decodeXml("&unknown; &#xZZ;"));
+    }
+
+    @Test
+    public void shouldHaveNoProblemsForNormalTokens() {
+        ProcessTokens tokens = new ProcessTokens(1);
+        tokens.addTitle("PineSeve_313539383");
+        tokens.addWords("Berlin Dresden");
+        assertTrue(tokens.getProblems().isEmpty());
+    }
+
+    @Test
+    public void shouldRecordTruncatedTokensAsProblem() {
+        ProcessTokens tokens = new ProcessTokens(1);
+        tokens.addWords("a".repeat(100));
+        assertEquals(1, tokens.getProblems().size());
+        assertTrue(tokens.getProblems().get(0).startsWith("search token truncated to 84 characters: aaa"));
+    }
+
+    @Test
+    public void shouldRecordExceededSizeAsProblemOnce() {
+        ProcessTokens tokens = new ProcessTokens(1);
+        for (int i = 0; i < 20_000; i++) {
+            tokens.addWords("wörter" + i);
+        }
+        tokens.getTokens();
+        tokens.getTokens();
+        assertEquals(1, tokens.getProblems().size());
+        assertTrue(tokens.getProblems().get(0).startsWith("search tokens exceed 65535 bytes"));
+    }
+}

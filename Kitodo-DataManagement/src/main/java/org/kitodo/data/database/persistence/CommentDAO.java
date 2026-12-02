@@ -13,7 +13,11 @@ package org.kitodo.data.database.persistence;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 
+import jakarta.persistence.PersistenceException;
+
+import org.hibernate.Session;
 import org.kitodo.data.database.beans.Comment;
 import org.kitodo.data.database.beans.Process;
 import org.kitodo.data.database.beans.Task;
@@ -47,7 +51,42 @@ public class CommentDAO extends BaseDAO<Comment> {
 
     @Override
     public void remove(Integer commentId) throws DAOException {
+        Integer processId = getProcessId(commentId);
         removeObject(Comment.class, commentId);
+        DerivedDataRegistry.sourcesSaved(Process.class, Collections.singletonList(processId));
+    }
+
+    @Override
+    public void remove(Comment comment) throws DAOException {
+        super.remove(comment);
+        DerivedDataRegistry.sourcesSaved(Process.class, Collections.singletonList(getProcessId(comment)));
+    }
+
+    /**
+     * Saves a comment, and updates the search tokens of its process.
+     *
+     * @param comment
+     *            comment to save
+     * @throws DAOException
+     *             if the comment cannot be saved
+     */
+    @Override
+    public void save(Comment comment) throws DAOException {
+        storeObject(comment);
+        DerivedDataRegistry.sourcesSaved(Process.class, Collections.singletonList(getProcessId(comment)));
+    }
+
+    private static Integer getProcessId(Comment comment) {
+        return Objects.nonNull(comment.getProcess()) ? comment.getProcess().getId() : null;
+    }
+
+    private static Integer getProcessId(Integer commentId) throws DAOException {
+        try (Session session = HibernateUtil.getSession()) {
+            return session.createQuery("SELECT c.process.id FROM Comment c WHERE c.id = :id", Integer.class)
+                    .setParameter("id", commentId).uniqueResult();
+        } catch (PersistenceException e) {
+            throw new DAOException(e);
+        }
     }
 
     public List<Comment> getAllByProcess(Process process) {
@@ -78,5 +117,6 @@ public class CommentDAO extends BaseDAO<Comment> {
      */
     public void saveList(List<Comment> list) throws DAOException {
         storeList(list);
+        DerivedDataRegistry.sourcesSaved(Process.class, list.stream().map(CommentDAO::getProcessId).toList());
     }
 }

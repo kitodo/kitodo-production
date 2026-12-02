@@ -1,0 +1,383 @@
+/*
+ * (c) Kitodo. Key to digital objects e. V. <contact@kitodo.org>
+ *
+ * This file is part of the Kitodo project.
+ *
+ * It is licensed under GNU General Public License version 3 or later.
+ *
+ * For the full copyright and license information, please read the
+ * GPL3-License.txt file that was distributed with this source code.
+ */
+
+package org.kitodo.production.services.derived;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZonedDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import org.apache.commons.lang3.StringUtils;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.kitodo.config.ConfigCore;
+import org.kitodo.config.enums.ParameterCore;
+import org.kitodo.data.database.persistence.DerivedDAO;
+import org.kitodo.data.database.persistence.DerivedDataRegistry;
+import org.springframework.scheduling.Trigger;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+import org.springframework.scheduling.support.CronExpression;
+
+/**
+ * Keeps derived data up to date in the background. It runs a list of
+ * {@link DerivedDataJob}s with Spring's {@link ThreadPoolTaskScheduler} in one
+ * background thread: every job once at startup, and then each on its own cron
+ * schedule, one job at a time.
+ *
+ * <p>
+ * An error in a job, including an {@link Error} like {@link OutOfMemoryError},
+ * ends only that run of the job: it is logged, recorded in the job's status,
+ * and the job runs again on its schedule. A job that hangs, for example on a
+ * network drive that does not respond, is shown by the start time of its
+ * current step.
+ *
+ * <p>
+ * Every table of derived data in the {@link DerivedDataRegistry} gets a
+ * {@link DerivedTableJob} with the schedule
+ * {@code derivedData.backgroundRebuild.checkSchedule}. Other jobs can be added
+ * with {@link #addJob(DerivedDataJob)} before the service is started.
+ *
+ * <p>
+ * Saving source data updates the derived data immediately; the jobs catch up on
+ * everything else, such as missing rows, rows of an older version, failed rows,
+ * and changes made outside of Kitodo.
+ *
+ * <p>
+ * The jobs work in steps, each with short transactions, and pause after each
+ * step in proportion to how long the step took (see
+ * {@code derivedData.backgroundRebuild.load}), so that other requests are still
+ * served quickly. The service is enabled by default and can be switched off
+ * with {@code derivedData.backgroundRebuild=false} in kitodo_config.properties.
+ */
+public class DerivedDataService {
+    private static final Logger logger = LogManager.getLogger(DerivedDataService.class);
+
+    private static final DerivedDataService instance = new DerivedDataService();
+
+    /**
+     * States of the background service.
+     */
+    public enum Phase {
+        NOT_STARTED,
+        RUNNING,
+        IDLE,
+        FINISHED,
+        STOPPED
+    }
+
+    /**
+     * Outcome of the runs of a job, for status displays.
+     *
+     * @param name
+     *            name of the job
+     * @param lastSuccess
+     *            when the last successful run ended, or {@code null}
+     * @param lastFailure
+     *            when the last failed run ended, or {@code null}
+     * @param lastError
+     *            error of the last failed run, or {@code null}
+     */
+    public record JobStatus(String name, Instant lastSuccess, Instant lastFailure, String lastError) {
+    }
+
+    private final List<DerivedDataJob> additionalJobs = new CopyOnWriteArrayList<>();
+    private final Map<DerivedDataJob, JobStatus> statuses = new ConcurrentHashMap<>();
+    private final AtomicInteger pendingStartupRuns = new AtomicInteger();
+    private volatile List<DerivedDataJob> jobs = List.of();
+    private volatile Phase phase = Phase.NOT_STARTED;
+    private volatile DerivedDataJob currentJob;
+    private volatile DerivedDataJobContext currentContext;
+    private volatile boolean anyScheduled;
+    private ThreadPoolTaskScheduler scheduler;
+    private int batchSize;
+    private int load;
+    private int checkThreads;
+    private int checkTimeoutSeconds;
+
+    DerivedDataService() {
+    }
+
+    /**
+     * Returns the instance.
+     *
+     * @return the instance
+     */
+    public static DerivedDataService getInstance() {
+        return instance;
+    }
+
+    /**
+     * Adds a job. Jobs added after the service was started run from its next start.
+     *
+     * @param job
+     *            the job
+     */
+    public void addJob(DerivedDataJob job) {
+        additionalJobs.add(job);
+    }
+
+    /**
+     * Starts the background service, if it is enabled in the configuration and not
+     * already running.
+     */
+    public synchronized void startIfEnabled() {
+        if (!ConfigCore.getBooleanParameterOrDefaultValue(ParameterCore.DERIVED_DATA_BACKGROUND_REBUILD)) {
+            logger.info("Background rebuild of derived data is switched off");
+            return;
+        }
+        if (Objects.nonNull(scheduler)) {
+            return;
+        }
+        CronExpression checkSchedule = parseSchedule(
+            ConfigCore.getParameterOrDefaultValue(ParameterCore.DERIVED_DATA_BACKGROUND_REBUILD_CHECK_SCHEDULE));
+        List<DerivedDataJob> allJobs = new ArrayList<>();
+        for (DerivedDAO<?> dao : DerivedDataRegistry.getAll()) {
+            allJobs.add(new DerivedTableJob(dao, checkSchedule));
+        }
+        allJobs.addAll(additionalJobs);
+        start(allJobs,
+            ConfigCore.getIntParameterOrDefaultValue(ParameterCore.DERIVED_DATA_BACKGROUND_REBUILD_BATCH_SIZE),
+            ConfigCore.getIntParameterOrDefaultValue(ParameterCore.DERIVED_DATA_BACKGROUND_REBUILD_LOAD),
+            ConfigCore.getIntParameterOrDefaultValue(ParameterCore.DERIVED_DATA_BACKGROUND_REBUILD_CHECK_THREADS),
+            ConfigCore.getIntParameterOrDefaultValue(
+                ParameterCore.DERIVED_DATA_BACKGROUND_REBUILD_CHECK_TIMEOUT_SECONDS));
+    }
+
+    /**
+     * Starts the given jobs: each once now, in the given order, and then on its
+     * schedule.
+     */
+    synchronized void start(List<DerivedDataJob> jobsToRun, int batchSize, int load, int checkThreads,
+            int checkTimeoutSeconds) {
+        this.batchSize = batchSize;
+        this.load = load;
+        this.checkThreads = checkThreads;
+        this.checkTimeoutSeconds = checkTimeoutSeconds;
+        this.jobs = List.copyOf(jobsToRun);
+        ThreadPoolTaskScheduler taskScheduler = new ThreadPoolTaskScheduler();
+        taskScheduler.setPoolSize(1);
+        taskScheduler.setThreadNamePrefix("DerivedData-");
+        taskScheduler.setDaemon(true);
+        taskScheduler.setThreadPriority(Thread.MIN_PRIORITY);
+        taskScheduler.setWaitForTasksToCompleteOnShutdown(false);
+        taskScheduler.setAwaitTerminationSeconds(10);
+        // last line of defense; runJob() handles all errors itself
+        taskScheduler.setErrorHandler(error -> logger.error("Unexpected error in background job", error));
+        taskScheduler.initialize();
+        scheduler = taskScheduler;
+        phase = Phase.RUNNING;
+        anyScheduled = jobs.stream().anyMatch(job -> Objects.nonNull(job.getSchedule()));
+        pendingStartupRuns.set(jobs.size());
+        for (DerivedDataJob job : jobs) {
+            taskScheduler.execute(() -> {
+                runJob(job);
+                pendingStartupRuns.decrementAndGet();
+                updateIdlePhase();
+            });
+        }
+        for (DerivedDataJob job : jobs) {
+            if (Objects.nonNull(job.getSchedule())) {
+                taskScheduler.schedule(() -> {
+                    runJob(job);
+                    updateIdlePhase();
+                }, triggerFor(job));
+            }
+        }
+    }
+
+    /**
+     * Returns a trigger for the schedule of a job. The next time is computed when
+     * the previous run has ended, so a run that takes longer than the interval
+     * skips the missed times instead of catching up on them.
+     */
+    private static Trigger triggerFor(DerivedDataJob job) {
+        CronExpression schedule = job.getSchedule();
+        return triggerContext -> {
+            ZonedDateTime next = schedule.next(ZonedDateTime.now());
+            if (Objects.isNull(next)) {
+                return null;
+            }
+            if (logger.isDebugEnabled()) {
+                long seconds = (Math.max(0, Duration.between(ZonedDateTime.now(), next).toMillis()) + 999) / 1000;
+                logger.debug("Next run of {} in {}s, at {}", job.getName(), seconds,
+                    next.toLocalDateTime().withNano(0));
+            }
+            return next.toInstant();
+        };
+    }
+
+    /**
+     * Parses a cron schedule. An empty schedule means to run only at startup. An
+     * invalid schedule is logged, and then the job also runs only at startup.
+     *
+     * @param expression
+     *            cron expression from the configuration
+     * @return the schedule, or {@code null}
+     */
+    static CronExpression parseSchedule(String expression) {
+        if (StringUtils.isBlank(expression)) {
+            return null;
+        }
+        try {
+            return CronExpression.parse(expression.trim());
+        } catch (IllegalArgumentException e) {
+            logger.error("Invalid cron expression \"{}\" ({}). The derived data is only checked at startup.",
+                expression, e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Returns how long to wait for the next scheduled run.
+     *
+     * @param schedule
+     *            the schedule
+     * @param now
+     *            current time
+     * @return the wait, or {@code null} if there is no next time
+     */
+    static Duration timeToNextCheck(CronExpression schedule, LocalDateTime now) {
+        LocalDateTime next = schedule.next(now);
+        return Objects.nonNull(next) ? Duration.between(now, next) : null;
+    }
+
+    /**
+     * Stops the background service. A running job is interrupted, and waited for a
+     * short time.
+     */
+    public synchronized void stop() {
+        if (Objects.isNull(scheduler)) {
+            return;
+        }
+        scheduler.shutdown();
+        scheduler = null;
+        phase = Phase.STOPPED;
+        logger.info("Background rebuild of derived data stopped");
+    }
+
+    /**
+     * Returns the state of the service.
+     *
+     * @return the state
+     */
+    public Phase getPhase() {
+        return phase;
+    }
+
+    /**
+     * Returns the name of the job that is running, or ran last.
+     *
+     * @return the name, or an empty string
+     */
+    public String getCurrentJobName() {
+        DerivedDataJob job = currentJob;
+        return Objects.nonNull(job) ? job.getName() : "";
+    }
+
+    /**
+     * Returns the step of the job that is running, or ran last.
+     *
+     * @return the step, or an empty string
+     */
+    public String getStep() {
+        DerivedDataJobContext context = currentContext;
+        return Objects.nonNull(context) ? context.getStep() : "";
+    }
+
+    /**
+     * Returns when the current step of the running job started. If this is long
+     * ago, the job may hang.
+     *
+     * @return start of the step, or {@code null} if no job ran yet
+     */
+    public Instant getStepSince() {
+        DerivedDataJobContext context = currentContext;
+        return Objects.nonNull(context) ? context.getStepSince() : null;
+    }
+
+    /**
+     * Returns the number of rows processed by the job that is running, or ran last.
+     *
+     * @return number of rows
+     */
+    public long getProcessedCount() {
+        DerivedDataJobContext context = currentContext;
+        return Objects.nonNull(context) ? context.getProcessedCount() : 0;
+    }
+
+    /**
+     * Returns the number of rows checked by the job that is running, or ran last.
+     *
+     * @return number of rows
+     */
+    public long getCheckedCount() {
+        DerivedDataJobContext context = currentContext;
+        return Objects.nonNull(context) ? context.getCheckedCount() : 0;
+    }
+
+    /**
+     * Returns the outcome of the runs of all jobs, in the order of the jobs.
+     *
+     * @return the status of each job
+     */
+    public List<JobStatus> getJobStatuses() {
+        List<JobStatus> result = new ArrayList<>();
+        for (DerivedDataJob job : jobs) {
+            result.add(statuses.getOrDefault(job, new JobStatus(job.getName(), null, null, null)));
+        }
+        return result;
+    }
+
+    /**
+     * Runs one job. Every error ends only this run of the job: it is logged and
+     * recorded in the status of the job.
+     */
+    private void runJob(DerivedDataJob job) {
+        phase = Phase.RUNNING;
+        currentJob = job;
+        DerivedDataJobContext context = new DerivedDataJobContext(batchSize, load, checkThreads, checkTimeoutSeconds);
+        currentContext = context;
+        long start = System.nanoTime();
+        JobStatus previous = statuses.getOrDefault(job, new JobStatus(job.getName(), null, null, null));
+        try {
+            job.run(context);
+            statuses.put(job,
+                new JobStatus(job.getName(), Instant.now(), previous.lastFailure(), previous.lastError()));
+            logger.info("{} checked in {}s: {} rows checked, {} rows updated", StringUtils.capitalize(job.getName()),
+                TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - start), context.getCheckedCount(),
+                context.getProcessedCount());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Throwable e) {
+            // every error, also an Error, must end only this run, not the background
+            // service
+            statuses.put(job, new JobStatus(job.getName(), previous.lastSuccess(), Instant.now(),
+                    e.getClass().getSimpleName() + ": " + e.getMessage()));
+            logger.error("Background rebuild of {} failed; it runs again on its schedule", job.getName(), e);
+        }
+    }
+
+    private void updateIdlePhase() {
+        if (phase == Phase.STOPPED) {
+            return;
+        }
+        phase = !anyScheduled && pendingStartupRuns.get() == 0 ? Phase.FINISHED : Phase.IDLE;
+    }
+}

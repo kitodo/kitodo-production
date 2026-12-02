@@ -11,9 +11,17 @@
 
 package org.kitodo.data.database.persistence;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 
+import jakarta.persistence.PersistenceException;
+
+import org.hibernate.Session;
 import org.kitodo.data.database.beans.Batch;
+import org.kitodo.data.database.beans.Process;
 import org.kitodo.data.database.exceptions.DAOException;
 
 /**
@@ -23,6 +31,21 @@ import org.kitodo.data.database.exceptions.DAOException;
  * @author Matthias Ronge &lt;matthias.ronge@zeutschel.de&gt;
  */
 public class BatchDAO extends BaseDAO<Batch> {
+
+    /**
+     * Saves a batch, and updates the search tokens of its processes, which contain
+     * the batch title.
+     *
+     * @param batch
+     *            batch to save
+     * @throws DAOException
+     *             if the batch cannot be saved
+     */
+    @Override
+    public void save(Batch batch) throws DAOException {
+        storeObject(batch);
+        DerivedDataRegistry.sourcesSaved(Process.class, getProcessIds(Collections.singletonList(batch.getId())));
+    }
 
     @Override
     public Batch getById(Integer id) throws DAOException {
@@ -51,7 +74,16 @@ public class BatchDAO extends BaseDAO<Batch> {
 
     @Override
     public void remove(Integer id) throws DAOException {
+        List<Integer> processIds = getProcessIds(Collections.singletonList(id));
         removeObject(Batch.class, id);
+        DerivedDataRegistry.sourcesSaved(Process.class, processIds);
+    }
+
+    @Override
+    public void remove(Batch batch) throws DAOException {
+        List<Integer> processIds = getProcessIds(Collections.singletonList(batch.getId()));
+        super.remove(batch);
+        DerivedDataRegistry.sourcesSaved(Process.class, processIds);
     }
 
     /**
@@ -65,8 +97,26 @@ public class BatchDAO extends BaseDAO<Batch> {
      *             thrown while performing the rollback
      */
     public void removeAll(Iterable<Integer> ids) throws DAOException {
-        for (Integer id : ids) {
+        List<Integer> batchIds = new ArrayList<>();
+        ids.forEach(batchIds::add);
+        List<Integer> processIds = getProcessIds(batchIds);
+        for (Integer id : batchIds) {
             removeObject(Batch.class, id);
+        }
+        DerivedDataRegistry.sourcesSaved(Process.class, processIds);
+    }
+
+    private static List<Integer> getProcessIds(Collection<Integer> batchIds) throws DAOException {
+        List<Integer> ids = batchIds.stream().filter(Objects::nonNull).toList();
+        if (ids.isEmpty()) {
+            return Collections.emptyList();
+        }
+        try (Session session = HibernateUtil.getSession()) {
+            return new ArrayList<>(
+                    session.createQuery("SELECT DISTINCT p.id FROM Batch b JOIN b.processes p WHERE b.id IN (:ids)",
+                        Integer.class).setParameter("ids", ids).list());
+        } catch (PersistenceException e) {
+            throw new DAOException(e);
         }
     }
 }

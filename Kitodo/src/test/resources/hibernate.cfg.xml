@@ -80,6 +80,7 @@
         <mapping class="org.kitodo.data.database.beans.LtpValidationConfiguration"/>
         <mapping class="org.kitodo.data.database.beans.MappingFile"/>
         <mapping class="org.kitodo.data.database.beans.Process"/>
+        <mapping class="org.kitodo.data.database.beans.DerivedProcess"/>
         <mapping class="org.kitodo.data.database.beans.Project"/>
         <mapping class="org.kitodo.data.database.beans.Property"/>
         <mapping class="org.kitodo.data.database.beans.Role"/>

@@ -1,0 +1,577 @@
+/*
+ * (c) Kitodo. Key to digital objects e. V. <contact@kitodo.org>
+ *
+ * This file is part of the Kitodo project.
+ *
+ * It is licensed under GNU General Public License version 3 or later.
+ *
+ * For the full copyright and license information, please read the
+ * GPL3-License.txt file that was distributed with this source code.
+ */
+
+package org.kitodo.data.database.derived;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import org.apache.commons.lang3.StringUtils;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.kitodo.config.KitodoConfig;
+
+/**
+ * Builds the search tokens of a process for the column
+ * {@code derived_process.tokens}, which has a FULLTEXT index on MariaDB.
+ *
+ * <p>
+ * Token scheme. All text is normalized to NFC, lower-cased and split at every
+ * character that is neither a letter nor a digit. The underscore is the only
+ * other character that MariaDB's fulltext parser treats as part of a word, and
+ * since normal words can never contain it, it is used as a marker. There are
+ * four kinds of tokens.
+ *
+ * <p>
+ * Plain words: words of length 3 or more of the process ID, project title,
+ * batch titles, task titles, comments, metadata values, metadata keys and their
+ * ruleset labels; for project and batch titles also the compound of all their
+ * words, for example {@code rarebooks} for the project title "Rare Books".
+ *
+ * <p>
+ * Title parts: every letter/digit group of the process title, marked with a
+ * leading underscore, for example {@code _pineseve}, for prefix search with
+ * {@code _pin*}.
+ *
+ * <p>
+ * Reversed title parts: the same groups reversed, marked with two underscores,
+ * for example {@code __evesenip}, for suffix search with {@code __eves*} (which
+ * finds titles ending in "seve").
+ *
+ * <p>
+ * Metadata pseudowords: key or ruleset label, an underscore and a word of the
+ * value, for example {@code titledocmain_berlin} and {@code maintitle_berlin}.
+ *
+ * <p>
+ * Limits. MariaDB does not index tokens longer than 84 characters, so longer
+ * tokens are truncated to 84 characters (marker included), and a warning is
+ * logged. The whole string must fit in a TEXT column (65,535 bytes); if it does
+ * not, the last tokens are left out and a warning is logged. The title tokens
+ * come first, the metadata last.
+ *
+ * <p>
+ * When the token scheme changes, increase
+ * {@link org.kitodo.data.database.beans.DerivedProcess#CURRENT_VERSION}, so
+ * that existing rows are regenerated.
+ *
+ * <p>
+ * The static methods for single tokens are meant to be used when building
+ * search queries, so that queries and stored tokens always agree.
+ */
+public final class ProcessTokens {
+    private static final Logger logger = LogManager.getLogger(ProcessTokens.class);
+
+    /**
+     * Minimum length of plain words. Matches MariaDB's default
+     * {@code innodb_ft_min_token_size}, which must not be raised.
+     */
+    public static final int MIN_WORD_LENGTH = 3;
+
+    /**
+     * Maximum token length in characters. This is a hard limit of MariaDB's InnoDB
+     * fulltext index ({@code innodb_ft_max_token_size} cannot be set higher).
+     */
+    public static final int MAX_TOKEN_LENGTH = 84;
+
+    /**
+     * Maximum length of the token string in bytes (UTF-8), the capacity of a TEXT
+     * column.
+     */
+    public static final int MAX_BYTES = 65_535;
+
+    static final String TITLE_MARKER = "_";
+    static final String REVERSED_TITLE_MARKER = "__";
+    static final String KEY_VALUE_SEPARATOR = "_";
+
+    private static final Pattern WORD_SEPARATOR = Pattern.compile("[^\\p{L}\\p{N}]+");
+    private static final Pattern NOT_LETTER_OR_DIGIT = Pattern.compile("[^\\p{L}\\p{N}]");
+
+    private static final String ANY_METADATA_MARKER = "mdWrap";
+    private static final Pattern METADATA_SECTIONS_PATTERN = Pattern
+            .compile("<mets:dmdSec.*?o(?: (?:xmlns|version)\\S+)*?>(.*?)</kitodo:k", Pattern.DOTALL);
+    private static final Pattern METADATA_PATTERN = Pattern.compile("name=\"([^\"]+)\">([^<]*)<", Pattern.DOTALL);
+    private static final Pattern RULESET_KEY_PATTERN = Pattern.compile("key id=\"([^\"]+)\"[^>]*>(.*?)</key>",
+        Pattern.DOTALL);
+    private static final Pattern RULESET_LABEL_PATTERN = Pattern.compile("<label[^>]*>([^<]+)", Pattern.DOTALL);
+    private static final Pattern OPTION_PATTERN = Pattern.compile("<option [^>]*>.*?</option>", Pattern.DOTALL);
+    private static final Pattern XML_ENTITY_PATTERN = Pattern.compile("&(#x[0-9a-fA-F]+|#[0-9]+|[a-z]+);");
+
+    private static final Map<Path, RulesetLabels> rulesetCache = new ConcurrentHashMap<>();
+
+    private final Integer processId;
+    private final Set<String> tokens = new LinkedHashSet<>();
+    private final List<String> problems = new ArrayList<>();
+    private Long metaXmlMtime;
+    private String joinedTokens;
+
+    /**
+     * Creates an empty token collection. Use {@link #of(Process)} to create the
+     * tokens of a process.
+     *
+     * @param processId
+     *            ID of the process, only used in log messages
+     */
+    ProcessTokens(Integer processId) {
+        this.processId = processId;
+    }
+
+    /**
+     * The data of a process that its search tokens are made of, except for the
+     * meta.xml file, which is read from disk. It is loaded with a few projection
+     * queries for many processes at once, see
+     * {@link org.kitodo.data.database.persistence.DerivedProcessDAO}.
+     *
+     * @param id
+     *            process ID
+     * @param title
+     *            process title
+     * @param projectTitle
+     *            project title, may be {@code null}
+     * @param rulesetFile
+     *            file name of the ruleset, may be {@code null}
+     * @param batchTitles
+     *            titles of the batches the process belongs to
+     * @param taskTitles
+     *            titles of the tasks of the process
+     * @param comments
+     *            comment messages
+     */
+    public record Source(Integer id, String title, String projectTitle, String rulesetFile, List<String> batchTitles,
+            List<String> taskTitles, List<String> comments) {
+    }
+
+    /**
+     * Creates the search tokens of a process. The meta.xml file and the ruleset are
+     * read from disk. If they cannot be read, the tokens are created without
+     * metadata.
+     *
+     * @param source
+     *            data of the process
+     * @return the tokens
+     */
+    public static ProcessTokens of(Source source) {
+        ProcessTokens result = new ProcessTokens(source.id());
+        result.addTitle(source.title());
+        if (Objects.nonNull(source.id())) {
+            result.tokens.add(source.id().toString());
+        }
+        result.addCompound(source.projectTitle());
+        for (String batchTitle : source.batchTitles()) {
+            result.addCompound(batchTitle);
+        }
+        for (String taskTitle : source.taskTitles()) {
+            result.addWords(taskTitle);
+        }
+        for (String comment : source.comments()) {
+            result.addWords(comment);
+        }
+        if (Objects.nonNull(source.id())) {
+            result.addMetadataFromFile(source.rulesetFile());
+        }
+        return result;
+    }
+
+    /**
+     * Returns the path of the meta.xml file of a process.
+     *
+     * @param processId
+     *            ID of the process
+     * @return path of the meta.xml file
+     */
+    public static Path getMetaXmlPath(Integer processId) {
+        return Paths.get(KitodoConfig.getKitodoDataDirectory(), processId.toString(), "meta.xml");
+    }
+
+    /**
+     * Returns the last modification time of a file in milliseconds since the epoch,
+     * or {@code null} if the file does not exist or cannot be read. This works the
+     * same way on all operating systems.
+     *
+     * @param path
+     *            file to check
+     * @return modification time, or {@code null}
+     */
+    public static Long getModificationTime(Path path) {
+        try {
+            return Files.getLastModifiedTime(path).toMillis();
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Normalizes a text and splits it into words. Words shorter than the minimum
+     * length are left out.
+     *
+     * @param text
+     *            text to split, may be {@code null}
+     * @return the words, lower case
+     */
+    public static List<String> words(String text) {
+        List<String> words = new ArrayList<>();
+        for (String word : splitNormalized(text)) {
+            if (word.codePointCount(0, word.length()) >= MIN_WORD_LENGTH) {
+                words.add(word);
+            }
+        }
+        return words;
+    }
+
+    /**
+     * Normalizes a metadata key or label: lower case, with everything removed that
+     * is neither a letter nor a digit. "Main title" becomes {@code maintitle}.
+     *
+     * @param key
+     *            key or label
+     * @return normalized key, may be empty
+     */
+    public static String normalizeKey(String key) {
+        return NOT_LETTER_OR_DIGIT.matcher(normalizeText(key)).replaceAll("");
+    }
+
+    /**
+     * Returns the token for a prefix search in the process title. The caller
+     * appends the wildcard.
+     *
+     * @param word
+     *            normalized word
+     * @return the token, for example {@code _pin}
+     */
+    public static String titlePrefix(String word) {
+        return TITLE_MARKER + word;
+    }
+
+    /**
+     * Returns the token for a suffix search in the process title. The caller
+     * appends the wildcard.
+     *
+     * @param word
+     *            normalized word
+     * @return the token, for example {@code __eves} for words ending in
+     *         {@code seve}
+     */
+    public static String titleSuffix(String word) {
+        return REVERSED_TITLE_MARKER + reverse(word);
+    }
+
+    /**
+     * Returns the pseudoword for a metadata key and a word of its value.
+     *
+     * @param normalizedKey
+     *            key or label, as returned by {@link #normalizeKey(String)}
+     * @param word
+     *            normalized word of the value
+     * @return the pseudoword, for example {@code titledocmain_berlin}
+     */
+    public static String keyValue(String normalizedKey, String word) {
+        return normalizedKey + KEY_VALUE_SEPARATOR + word;
+    }
+
+    /**
+     * Truncates a token to the maximum token length.
+     *
+     * @param token
+     *            token to truncate
+     * @return the token, at most {@link #MAX_TOKEN_LENGTH} characters long
+     */
+    public static String truncate(String token) {
+        if (token.codePointCount(0, token.length()) <= MAX_TOKEN_LENGTH) {
+            return token;
+        }
+        return token.substring(0, token.offsetByCodePoints(0, MAX_TOKEN_LENGTH));
+    }
+
+    /**
+     * Adds the tokens for a process title: each letter/digit group as prefix token
+     * and as reversed suffix token. Groups of any length are added; the minimum
+     * length is applied to the search terms.
+     */
+    void addTitle(String title) {
+        for (String group : splitNormalized(title)) {
+            add(titlePrefix(group));
+            add(titleSuffix(group));
+        }
+    }
+
+    /**
+     * Adds the plain words of a text.
+     */
+    void addWords(String text) {
+        for (String word : words(text)) {
+            add(word);
+        }
+    }
+
+    /**
+     * Adds the plain words of a text, and the compound of all its words.
+     */
+    void addCompound(String text) {
+        addWords(text);
+        String compound = String.join("", splitNormalized(text));
+        if (compound.codePointCount(0, compound.length()) >= MIN_WORD_LENGTH) {
+            add(compound);
+        }
+    }
+
+    /**
+     * Adds the tokens for one metadata entry: the plain words of the value, the key
+     * and its labels as plain words, and the pseudowords of key and labels with
+     * each word of the value. Pseudowords are created for value words of any
+     * length, so that searches like {@code volume:2} are possible.
+     */
+    void addMetadata(String key, String value, Collection<String> labels) {
+        List<String> keys = new ArrayList<>();
+        keys.add(normalizeKey(key));
+        keys.addAll(labels);
+        keys.removeIf(String::isEmpty);
+        List<String> valueWords = splitNormalized(value);
+        for (String word : valueWords) {
+            if (word.codePointCount(0, word.length()) >= MIN_WORD_LENGTH) {
+                add(word);
+            }
+        }
+        for (String normalizedKey : keys) {
+            if (normalizedKey.codePointCount(0, normalizedKey.length()) >= MIN_WORD_LENGTH) {
+                add(normalizedKey);
+            }
+            for (String word : valueWords) {
+                add(keyValue(normalizedKey, word));
+            }
+        }
+    }
+
+    private void add(String token) {
+        String truncated = truncate(token);
+        if (truncated.length() < token.length()) {
+            logger.warn("Search token of process {} is longer than {} characters and was truncated: {}", processId,
+                MAX_TOKEN_LENGTH, token);
+            problems.add("search token truncated to " + MAX_TOKEN_LENGTH + " characters: " + truncated);
+        }
+        tokens.add(truncated);
+    }
+
+    private void addMetadataFromFile(String rulesetFile) {
+        Path path = null;
+        try {
+            path = getMetaXmlPath(processId);
+            // read the time stamp before the file, so a concurrent change is
+            // detected later
+            metaXmlMtime = getModificationTime(path);
+            if (Objects.isNull(metaXmlMtime)) {
+                logger.debug("No metadata file for process {}: {}", processId, path);
+                problems.add("no meta.xml file: " + path);
+                return;
+            }
+            String metaXml = Files.readString(path, StandardCharsets.UTF_8);
+            if (!metaXml.contains(ANY_METADATA_MARKER)) {
+                return;
+            }
+            RulesetLabels ruleset = getRulesetLabels(rulesetFile);
+            if (!ruleset.readable()) {
+                problems.add("cannot read ruleset " + rulesetFile + ", so metadata labels are missing");
+            }
+            Map<String, Collection<String>> labels = ruleset.labels();
+            Matcher sections = METADATA_SECTIONS_PATTERN.matcher(metaXml);
+            while (sections.find()) {
+                Matcher entries = METADATA_PATTERN.matcher(sections.group(1));
+                while (entries.find()) {
+                    String key = decodeXml(entries.group(1));
+                    addMetadata(key, decodeXml(entries.group(2)),
+                        labels.getOrDefault(normalizeKey(key), Collections.emptyList()));
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            logger.warn("Cannot read metadata of process {} from {}: {}", processId, path, e.getMessage());
+            logger.debug(e);
+            problems.add("cannot read meta.xml " + path + ": " + e.getClass().getSimpleName() + " " + e.getMessage());
+        }
+    }
+
+    /**
+     * Returns the tokens as a space-separated string that fits in a TEXT column. If
+     * the tokens are too long, the last ones are left out and a warning is logged.
+     *
+     * @return the tokens
+     */
+    public String getTokens() {
+        if (Objects.nonNull(joinedTokens)) {
+            return joinedTokens;
+        }
+        StringBuilder result = new StringBuilder();
+        int bytes = 0;
+        int written = 0;
+        for (String token : tokens) {
+            int tokenBytes = token.getBytes(StandardCharsets.UTF_8).length + (written > 0 ? 1 : 0);
+            if (bytes + tokenBytes > MAX_BYTES) {
+                logger.warn("Search tokens of process {} exceed {} bytes; {} of {} tokens were left out", processId,
+                    MAX_BYTES, tokens.size() - written, tokens.size());
+                problems.add("search tokens exceed " + MAX_BYTES + " bytes; " + (tokens.size() - written) + " of "
+                        + tokens.size() + " tokens were left out");
+                break;
+            }
+            if (written > 0) {
+                result.append(' ');
+            }
+            result.append(token);
+            bytes += tokenBytes;
+            written++;
+        }
+        joinedTokens = result.toString();
+        return joinedTokens;
+    }
+
+    /**
+     * Returns the problems found while creating the tokens, for example a missing
+     * or unreadable meta.xml file, or truncated tokens. If there are any, the
+     * tokens are incomplete.
+     *
+     * @return the problems, may be empty
+     */
+    public List<String> getProblems() {
+        getTokens();
+        return Collections.unmodifiableList(problems);
+    }
+
+    /**
+     * Returns the modification time of meta.xml as seen when the tokens were
+     * created.
+     *
+     * @return modification time in milliseconds since the epoch, or {@code null} if
+     *         there was no file
+     */
+    public Long getMetaXmlMtime() {
+        return metaXmlMtime;
+    }
+
+    /**
+     * Returns the tokens as a set, for tests.
+     */
+    Set<String> getTokenSet() {
+        return Collections.unmodifiableSet(tokens);
+    }
+
+    private static String normalizeText(String text) {
+        return Normalizer.normalize(Objects.toString(text, ""), Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
+    }
+
+    private static List<String> splitNormalized(String text) {
+        List<String> words = new ArrayList<>();
+        for (String word : WORD_SEPARATOR.split(normalizeText(text))) {
+            if (!word.isEmpty()) {
+                words.add(word);
+            }
+        }
+        return words;
+    }
+
+    private static String reverse(String word) {
+        return new StringBuilder(word).reverse().toString();
+    }
+
+    /**
+     * Decodes the five predefined XML entities and numeric character references.
+     */
+    static String decodeXml(String text) {
+        if (!text.contains("&")) {
+            return text;
+        }
+        Matcher matcher = XML_ENTITY_PATTERN.matcher(text);
+        StringBuilder result = new StringBuilder();
+        while (matcher.find()) {
+            String entity = matcher.group(1);
+            String replacement = switch (entity) {
+                case "amp" -> "&";
+                case "lt" -> "<";
+                case "gt" -> ">";
+                case "quot" -> "\"";
+                case "apos" -> "'";
+                default -> decodeNumericReference(entity, matcher.group());
+            };
+            matcher.appendReplacement(result, Matcher.quoteReplacement(replacement));
+        }
+        matcher.appendTail(result);
+        return result.toString();
+    }
+
+    private static String decodeNumericReference(String entity, String original) {
+        try {
+            if (entity.startsWith("#x")) {
+                return Character.toString(Integer.parseInt(entity.substring(2), 16));
+            } else if (entity.startsWith("#")) {
+                return Character.toString(Integer.parseInt(entity.substring(1)));
+            }
+        } catch (IllegalArgumentException e) {
+            // not a valid code point, keep as is
+        }
+        return original;
+    }
+
+    /**
+     * Returns the labels of the ruleset keys, normalized like keys. The result is
+     * cached and reloaded when the ruleset file changes.
+     */
+    private static RulesetLabels getRulesetLabels(String file) {
+        if (StringUtils.isBlank(file)) {
+            return new RulesetLabels(null, Collections.emptyMap(), true);
+        }
+        Path path = Paths.get(KitodoConfig.getParameter("directory.rulesets"), file);
+        Long mtime = getModificationTime(path);
+        RulesetLabels cached = rulesetCache.get(path);
+        if (Objects.nonNull(cached) && Objects.equals(cached.mtime(), mtime)) {
+            return cached;
+        }
+        Map<String, Collection<String>> labels = new ConcurrentHashMap<>();
+        boolean readable = true;
+        try {
+            String ruleset = Files.readString(path, StandardCharsets.UTF_8);
+            Matcher keys = RULESET_KEY_PATTERN.matcher(ruleset);
+            while (keys.find()) {
+                String content = OPTION_PATTERN.matcher(keys.group(2)).replaceAll("");
+                Matcher labelMatcher = RULESET_LABEL_PATTERN.matcher(content);
+                Set<String> keyLabels = new HashSet<>();
+                while (labelMatcher.find()) {
+                    String label = normalizeKey(decodeXml(labelMatcher.group(1)));
+                    if (!label.isEmpty()) {
+                        keyLabels.add(label);
+                    }
+                }
+                labels.put(normalizeKey(decodeXml(keys.group(1))), keyLabels);
+            }
+        } catch (IOException | RuntimeException e) {
+            logger.warn("Cannot read ruleset {}: {}", path, e.getMessage());
+            logger.debug(e);
+            readable = false;
+        }
+        RulesetLabels result = new RulesetLabels(mtime, labels, readable);
+        rulesetCache.put(path, result);
+        return result;
+    }
+
+    private record RulesetLabels(Long mtime, Map<String, Collection<String>> labels, boolean readable) {
+    }
+}

@@ -1,0 +1,377 @@
+/*
+ * (c) Kitodo. Key to digital objects e. V. <contact@kitodo.org>
+ *
+ * This file is part of the Kitodo project.
+ *
+ * It is licensed under GNU General Public License version 3 or later.
+ *
+ * For the full copyright and license information, please read the
+ * GPL3-License.txt file that was distributed with this source code.
+ */
+
+package org.kitodo.data.database.persistence;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import org.hibernate.Session;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.kitodo.MockIndex;
+import org.kitodo.data.database.beans.DerivedProcess;
+import org.kitodo.data.database.beans.Process;
+import org.kitodo.data.database.derived.ProcessDerivation;
+import org.kitodo.data.database.derived.ProcessTokens;
+import org.kitodo.data.database.enums.DerivationStatus;
+import org.kitodo.data.database.exceptions.DAOException;
+
+public class DerivedProcessDaoIT {
+
+    private final DerivedDAO<DerivedProcess> derivedProcessDAO = DerivedDataRegistry.get(DerivedProcess.class);
+
+    @BeforeAll
+    public static void setUp() throws Exception {
+        MockIndex.startNode();
+    }
+
+    @AfterAll
+    public static void tearDown() throws Exception {
+        MockIndex.stopNode();
+    }
+
+    @BeforeEach
+    public void insertTokens() throws DAOException {
+        try (Session session = HibernateUtil.getSession()) {
+            session.beginTransaction();
+            session.createMutationQuery("DELETE FROM DerivedProcess").executeUpdate();
+            session.getTransaction().commit();
+        }
+        derivedProcessDAO.save(new DerivedProcess(101, "_pineseve __evesenip berlin titledocmain_berlin", null));
+        derivedProcessDAO.save(new DerivedProcess(102, "xpineseve berlinx dresden", 1234L));
+        derivedProcessDAO.save(new DerivedProcess(103, "", null));
+    }
+
+    @Test
+    public void shouldUpdateExistingRow() throws DAOException {
+        derivedProcessDAO.save(new DerivedProcess(103, "leipzig", 42L));
+        DerivedProcess row = derivedProcessDAO.getById(103);
+        assertEquals("leipzig", row.getTokens());
+        assertEquals(42L, row.getMetaXmlMtime());
+        assertEquals(DerivedProcess.CURRENT_VERSION, row.getDerivedVersion());
+        assertNotNull(row.getDerivedAt());
+        assertEquals(3, derivedProcessDAO.count());
+    }
+
+    @Test
+    public void shouldMatchWholeTokensOnly() {
+        assertEquals(List.of(101), find("fulltext_match(d.tokens, :t)", "berlin"));
+        assertEquals(List.of(102), find("fulltext_match(d.tokens, :t)", "berlinx"));
+        assertEquals(List.of(102), find("fulltext_match(d.tokens, :t)", "dresden"));
+        assertEquals(List.of(101), find("fulltext_match(d.tokens, :t)", "titledocmain_berlin"));
+        assertEquals(List.of(), find("fulltext_match(d.tokens, :t)", "berl"));
+    }
+
+    @Test
+    public void shouldNotTreatUnderscoreAsWildcard() {
+        // with an unescaped LIKE, "_pineseve" would also match "xpineseve"
+        assertEquals(List.of(101), find("fulltext_match(d.tokens, :t)", "_pineseve"));
+        assertEquals(List.of(), find("fulltext_match(d.tokens, :t)", "titledocmainxberlin"));
+    }
+
+    @Test
+    public void shouldMatchPrefixes() {
+        assertEquals(List.of(101), find("fulltext_prefix(d.tokens, :t)", ProcessTokens.titlePrefix("pin")));
+        assertEquals(List.of(101), find("fulltext_prefix(d.tokens, :t)", ProcessTokens.titleSuffix("seve")));
+        assertEquals(List.of(101, 102), find("fulltext_prefix(d.tokens, :t)", "berl"));
+        assertEquals(List.of(), find("fulltext_prefix(d.tokens, :t)", "erlin"));
+    }
+
+    @Test
+    public void shouldNegateAndCombine() {
+        assertEquals(List.of(102, 103), find("NOT fulltext_match(d.tokens, :t)", "berlin"));
+        assertEquals(List.of(101, 102),
+            find("(fulltext_match(d.tokens, :t) OR fulltext_match(d.tokens, 'dresden'))", "berlin"));
+        assertEquals(List.of(101),
+            find("fulltext_match(d.tokens, :t) AND NOT fulltext_prefix(d.tokens, 'dres')", "berlin"));
+    }
+
+    @Test
+    public void shouldGiveCorrectResultsWhenComparedToTrue() {
+        // not recommended, as it does not use the index on MariaDB, but must not give
+        // wrong results
+        assertEquals(List.of(101), find("fulltext_match(d.tokens, :t) = true", "berlin"));
+    }
+
+    @Test
+    public void shouldWorkInEntityJoinWithProcess() throws DAOException {
+        Process process = new Process();
+        process.setTitle("PineSeve_313539383");
+        ProcessDAO processDAO = new ProcessDAO();
+        processDAO.save(process);
+        try (Session session = HibernateUtil.getSession()) {
+            List<Integer> ids = session
+                    .createQuery("SELECT p.id FROM Process p JOIN DerivedProcess d "
+                            + "ON d.id = p.id WHERE fulltext_prefix(d.tokens, :t)",
+                        Integer.class)
+                    .setParameter("t", ProcessTokens.titleSuffix("9383")).list();
+            assertEquals(List.of(process.getId()), ids);
+        } finally {
+            processDAO.remove(process);
+        }
+    }
+
+    @Test
+    public void shouldDeriveOnSaveAndRemoveWithProcess() throws DAOException {
+        Process process = new Process();
+        process.setTitle("Derive_Me");
+        ProcessDAO processDAO = new ProcessDAO();
+        processDAO.save(process);
+        Integer id = process.getId();
+
+        DerivedProcess row = derivedProcessDAO.getById(id);
+        assertNotNull(row, "Row should be written when the process is saved");
+        assertTrue(row.getTokens().contains("_derive"));
+        assertTrue(row.getTokens().contains(id.toString()));
+
+        process.setTitle("Renamed_Process");
+        processDAO.save(process);
+        row = derivedProcessDAO.getById(id);
+        assertTrue(row.getTokens().contains("_renamed"));
+        assertTrue(!row.getTokens().contains("_derive"));
+
+        processDAO.remove(process);
+        assertNull(derivedProcessDAO.getById(id), "Row should be removed with the process");
+    }
+
+    @Test
+    public void shouldFindProcessesWithoutRow() throws DAOException {
+        Process process = new Process();
+        process.setTitle("Without_Row");
+        ProcessDAO processDAO = new ProcessDAO();
+        processDAO.save(process);
+        try {
+            derivedProcessDAO.remove(List.of(process.getId()));
+            assertEquals(List.of(process.getId()), derivedProcessDAO.getIdsWithoutRow(0, 10));
+            assertEquals(List.of(), derivedProcessDAO.getIdsWithoutRow(process.getId(), 10));
+
+            derivedProcessDAO.derive(List.of(process.getId()));
+            assertEquals(List.of(), derivedProcessDAO.getIdsWithoutRow(0, 10));
+        } finally {
+            processDAO.remove(process);
+        }
+    }
+
+    @Test
+    public void shouldWriteTheSameNewRowsConcurrently() throws Exception {
+        // several threads insert the same new rows at the same time: the upsert
+        // must retry instead of failing on the duplicate key
+        ExecutorService executor = Executors.newFixedThreadPool(8);
+        try {
+            List<Callable<Void>> writers = new ArrayList<>();
+            for (int thread = 0; thread < 8; thread++) {
+                final int writer = thread;
+                writers.add(() -> {
+                    for (int id = 1001; id <= 1050; id++) {
+                        derivedProcessDAO.save(new DerivedProcess(id, "writer" + writer, null));
+                    }
+                    return null;
+                });
+            }
+            for (Future<Void> result : executor.invokeAll(writers)) {
+                result.get();
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+        assertEquals(53, derivedProcessDAO.count());
+        assertTrue(derivedProcessDAO.getById(1050).getTokens().startsWith("writer"));
+    }
+
+    @Test
+    public void shouldReturnStoredModificationTimes() throws DAOException {
+        List<Object[]> rows = derivedProcessDAO.getFingerprints(101, 10);
+        assertEquals(2, rows.size());
+        assertEquals(102, rows.get(0)[0]);
+        assertEquals(1234L, rows.get(0)[1]);
+        assertEquals(103, rows.get(1)[0]);
+        assertNull(rows.get(1)[1]);
+        assertEquals(List.of(), derivedProcessDAO.getIdsOfOutdatedRows(0, 10));
+    }
+
+    @Test
+    public void shouldStoreAndFindFailedRows() throws DAOException {
+        derivedProcessDAO.save(DerivedProcess.failed(104, "IllegalStateException: broken"));
+        assertEquals(List.of(104), derivedProcessDAO.getIdsOfFailedRows(0, 10));
+        assertEquals(Map.of(DerivationStatus.OK, 3L, DerivationStatus.FAILED, 1L), derivedProcessDAO.countByStatus());
+        // failed rows are tried again anyway, so their fingerprints are not checked
+        assertTrue(derivedProcessDAO.getFingerprints(0, 10).stream().noneMatch(row -> row[0].equals(104)));
+        assertEquals("IllegalStateException: broken", derivedProcessDAO.getById(104).getDerivedError());
+    }
+
+    @Test
+    public void shouldIsolateFailingRows() throws DAOException {
+        ProcessDAO processDAO = new ProcessDAO();
+        List<Process> processes = new ArrayList<>();
+        for (String title : List.of("First_Process", "Broken_Process", "Third_Process")) {
+            Process process = new Process();
+            process.setTitle(title);
+            processDAO.save(process);
+            processes.add(process);
+        }
+        Integer brokenId = processes.get(1).getId();
+        // a derivation that fails for any chunk containing the broken process
+        DerivedDAO<DerivedProcess> dao = new DerivedDAO<>(new ProcessDerivation() {
+            @Override
+            public List<DerivedProcess> derive(List<Integer> processIds) throws DAOException {
+                if (processIds.contains(brokenId)) {
+                    throw new IllegalStateException("broken process");
+                }
+                return super.derive(processIds);
+            }
+        });
+        try {
+            dao.derive(processes.stream().map(Process::getId).toList());
+            assertEquals(DerivationStatus.FAILED, dao.getById(brokenId).getDerivedStatus());
+            assertEquals("IllegalStateException: broken process", dao.getById(brokenId).getDerivedError());
+            // the row derived when the process was saved keeps its data
+            assertTrue(dao.getById(brokenId).getTokens().contains("_broken"));
+            assertTrue(dao.getById(processes.get(0).getId()).getTokens().contains("_first"));
+            assertTrue(dao.getById(processes.get(2).getId()).getTokens().contains("_third"));
+            assertEquals(List.of(brokenId), dao.getIdsOfFailedRows(0, Integer.MAX_VALUE));
+        } finally {
+            for (Process process : processes) {
+                processDAO.remove(process);
+            }
+        }
+    }
+
+    @Test
+    public void shouldMarkProcessWithoutMetadataFileAsDegraded() throws DAOException {
+        Process process = new Process();
+        process.setTitle("Without_Metadata");
+        ProcessDAO processDAO = new ProcessDAO();
+        processDAO.save(process);
+        try {
+            DerivedProcess row = derivedProcessDAO.getById(process.getId());
+            assertEquals(DerivationStatus.DEGRADED, row.getDerivedStatus());
+            assertTrue(row.getDerivedError().contains("meta.xml"), row.getDerivedError());
+            assertTrue(row.getTokens().contains("_metadata"));
+        } finally {
+            processDAO.remove(process);
+        }
+    }
+
+    @Test
+    public void shouldWriteTheLatestDataWhenSaveRacesWithBackgroundJob() throws Exception {
+        ProcessDAO processDAO = new ProcessDAO();
+        Process process = new Process();
+        process.setTitle("Old_Title");
+        processDAO.save(process);
+        CountDownLatch oldDataRead = new CountDownLatch(1);
+        CountDownLatch proceed = new CountDownLatch(1);
+        // like the background job: reads the process, then is slow to write
+        DerivedDAO<DerivedProcess> slowDAO = new DerivedDAO<>(new ProcessDerivation() {
+            @Override
+            public List<DerivedProcess> derive(List<Integer> processIds) throws DAOException {
+                List<DerivedProcess> rows = super.derive(processIds);
+                oldDataRead.countDown();
+                try {
+                    proceed.await(10, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return rows;
+            }
+        });
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> backgroundJob = executor.submit(() -> {
+                slowDAO.derive(List.of(process.getId()));
+                return null;
+            });
+            assertTrue(oldDataRead.await(10, TimeUnit.SECONDS));
+            // a user saves a change while the background job holds old data
+            Future<?> userSave = executor.submit(() -> {
+                process.setTitle("New_Title");
+                processDAO.save(process);
+                return null;
+            });
+            Thread.sleep(500);
+            assertFalse(userSave.isDone(), "The save should wait for the background job to write");
+            proceed.countDown();
+            backgroundJob.get(10, TimeUnit.SECONDS);
+            userSave.get(10, TimeUnit.SECONDS);
+
+            String tokens = derivedProcessDAO.getById(process.getId()).getTokens();
+            assertTrue(tokens.contains("_new"), tokens);
+            assertFalse(tokens.contains("_old"), tokens);
+        } finally {
+            proceed.countDown();
+            executor.shutdownNow();
+            processDAO.remove(process);
+        }
+    }
+
+    @Test
+    public void shouldKeepDataWhenMarkingRowsAsFailed() throws DAOException {
+        derivedProcessDAO.markFailed(Map.of(101, "LockTimeoutException: try again", 105, "no row yet"));
+
+        DerivedProcess existing = derivedProcessDAO.getById(101);
+        assertEquals(DerivationStatus.FAILED, existing.getDerivedStatus());
+        assertEquals("LockTimeoutException: try again", existing.getDerivedError());
+        assertEquals("_pineseve __evesenip berlin titledocmain_berlin", existing.getTokens());
+        assertEquals(List.of(101), find("fulltext_match(d.tokens, :t)", "berlin"));
+
+        DerivedProcess created = derivedProcessDAO.getById(105);
+        assertEquals(DerivationStatus.FAILED, created.getDerivedStatus());
+        assertEquals("", created.getTokens());
+        assertEquals(List.of(101, 105), derivedProcessDAO.getIdsOfFailedRows(0, 10));
+    }
+
+    @Test
+    public void shouldMarkRowAsFailedWhenDerivingAfterSaveFails() throws DAOException {
+        ProcessDAO processDAO = new ProcessDAO();
+        Process process = new Process();
+        process.setTitle("Saved_Before");
+        processDAO.save(process);
+        // like a database error while reading the source data
+        DerivedDAO<DerivedProcess> failingDAO = new DerivedDAO<>(new ProcessDerivation() {
+            @Override
+            public List<DerivedProcess> derive(List<Integer> processIds) throws DAOException {
+                throw new DAOException("database not available");
+            }
+        });
+        try {
+            failingDAO.deriveAfterSave(List.of(process.getId()));
+            DerivedProcess row = derivedProcessDAO.getById(process.getId());
+            assertNotNull(row, "The row must not be removed");
+            assertEquals(DerivationStatus.FAILED, row.getDerivedStatus());
+            assertEquals("DAOException: database not available", row.getDerivedError());
+            assertTrue(row.getTokens().contains("_saved"), row.getTokens());
+        } finally {
+            processDAO.remove(process);
+        }
+    }
+
+    private static List<Integer> find(String condition, String token) {
+        try (Session session = HibernateUtil.getSession()) {
+            return session.createQuery("SELECT d.id FROM DerivedProcess d WHERE " + condition + " ORDER BY d.id",
+                Integer.class).setParameter("t", token).list();
+        }
+    }
+}
