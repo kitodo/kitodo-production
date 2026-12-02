@@ -17,6 +17,7 @@ import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.CoreMatchers.not;
 import static org.hamcrest.CoreMatchers.startsWith;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.Arrays;
 import java.util.Collection;
@@ -243,5 +244,86 @@ public class BeanQueryTest {
         BeanQuery beanQuery = new BeanQuery(Process.class);
         assertThat("should construct HQL distinct query", beanQuery.formQueryForDistinct("title", false), is(equalTo(
             "SELECT DISTINCT process.title FROM Process AS process")));
+    }
+
+    @Test
+    public void shouldApplyFulltextFreeSearch() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("Berlin");
+        beanQuery.applyFulltextRestriction("id");
+        String query = beanQuery.formQueryForAll();
+        assertThat("should join the derived table", query, containsString(
+            "INNER JOIN DerivedProcess derivedProcess ON derivedProcess.id = process.id"));
+        assertThat("should search word, title prefix and title suffix", query, containsString(
+            "WHERE (fulltext_match(derivedProcess.tokens, :fulltext)"
+                    + " OR fulltext_prefix(derivedProcess.tokens, :fulltext2)"
+                    + " OR fulltext_prefix(derivedProcess.tokens, :fulltext3))"));
+        Map<String, Object> parameters = beanQuery.getQueryParameters();
+        assertThat(parameters.get("fulltext"), is("berlin"));
+        assertThat(parameters.get("fulltext2"), is("_berlin"));
+        assertThat(parameters.get("fulltext3"), is("__nilreb"));
+    }
+
+    @Test
+    public void shouldApplyNegatedFulltextTitleSearchToTasks() {
+        BeanQuery beanQuery = new BeanQuery(Task.class);
+        beanQuery.restrictWithUserFilterString("-process:Berlin");
+        beanQuery.applyFulltextRestriction("process.id");
+        String query = beanQuery.formQueryForAll();
+        assertThat("should join the derived table", query, containsString(
+            "INNER JOIN DerivedProcess derivedProcess ON derivedProcess.id = task.process.id"));
+        assertThat("should exclude title prefix and title suffix", query, containsString(
+            "NOT (fulltext_prefix(derivedProcess.tokens, :fulltext)"
+                    + " OR fulltext_prefix(derivedProcess.tokens, :fulltext2))"));
+        assertThat(beanQuery.getQueryParameters().get("fulltext"), is("_berlin"));
+    }
+
+    @Test
+    public void shouldApplyNegationAfterTheColon() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("search:-Berlin");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should exclude the word", beanQuery.formQueryForAll(), containsString(
+            "WHERE NOT (fulltext_match(derivedProcess.tokens, :fulltext)"));
+    }
+
+    @Test
+    public void shouldApplyFulltextMetadataSearch() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("\"TitleDocMain:Berlin 2\"");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should require all words of the value", beanQuery.formQueryForAll(), containsString(
+            "WHERE (fulltext_match(derivedProcess.tokens, :fulltext)"
+                    + " AND fulltext_match(derivedProcess.tokens, :fulltext2))"));
+        Map<String, Object> parameters = beanQuery.getQueryParameters();
+        assertThat(parameters.get("fulltext"), is("titledocmain_berlin"));
+        assertThat("should keep short value words", parameters.get("fulltext2"), is("titledocmain_2"));
+    }
+
+    @Test
+    public void shouldApplyFulltextFiltersAsAlternatives() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.setFulltextFiltersAsAlternatives();
+        beanQuery.restrictWithUserFilterString("\"TitleDocMain:Berlin\" \"CatalogIDDigital:123\"");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should combine the filters with OR", beanQuery.formQueryForAll(), containsString(
+            "WHERE (fulltext_match(derivedProcess.tokens, :fulltext)"
+                    + " OR fulltext_match(derivedProcess.tokens, :fulltext2))"));
+    }
+
+    @Test
+    public void shouldIgnoreTooShortFulltextWords() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("ab");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should not join the derived table", beanQuery.formQueryForAll(), is(equalTo(
+            "FROM Process AS process ORDER BY process.id ASC")));
+    }
+
+    @Test
+    public void shouldRequireFulltextRestrictionToBeApplied() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("Berlin");
+        assertThrows(IllegalStateException.class, beanQuery::getQueryParameters);
     }
 }

@@ -234,8 +234,27 @@ public final class ProcessTokens {
      */
     public static List<String> words(String text) {
         List<String> words = new ArrayList<>();
-        for (String word : splitNormalized(text)) {
+        for (String word : splitWords(text)) {
             if (word.codePointCount(0, word.length()) >= MIN_WORD_LENGTH) {
+                words.add(word);
+            }
+        }
+        return words;
+    }
+
+    /**
+     * Normalizes a text and splits it into words of any length, like
+     * {@link #words(String)}, but without the minimum length. Used for the values
+     * of metadata pseudowords, which are created for words of any length.
+     *
+     * @param text
+     *            text to split, may be {@code null}
+     * @return the words, lower case
+     */
+    public static List<String> splitWords(String text) {
+        List<String> words = new ArrayList<>();
+        for (String word : WORD_SEPARATOR.split(normalizeText(text))) {
+            if (!word.isEmpty()) {
                 words.add(word);
             }
         }
@@ -312,7 +331,7 @@ public final class ProcessTokens {
      * length is applied to the search terms.
      */
     void addTitle(String title) {
-        for (String group : splitNormalized(title)) {
+        for (String group : splitWords(title)) {
             add(titlePrefix(group));
             add(titleSuffix(group));
         }
@@ -332,7 +351,7 @@ public final class ProcessTokens {
      */
     void addCompound(String text) {
         addWords(text);
-        String compound = String.join("", splitNormalized(text));
+        String compound = String.join("", splitWords(text));
         if (compound.codePointCount(0, compound.length()) >= MIN_WORD_LENGTH) {
             add(compound);
         }
@@ -349,7 +368,7 @@ public final class ProcessTokens {
         keys.add(normalizeKey(key));
         keys.addAll(labels);
         keys.removeIf(String::isEmpty);
-        List<String> valueWords = splitNormalized(value);
+        List<String> valueWords = splitWords(value);
         for (String word : valueWords) {
             if (word.codePointCount(0, word.length()) >= MIN_WORD_LENGTH) {
                 add(word);
@@ -477,16 +496,6 @@ public final class ProcessTokens {
 
     private static String normalizeText(String text) {
         return Normalizer.normalize(Objects.toString(text, ""), Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
-    }
-
-    private static List<String> splitNormalized(String text) {
-        List<String> words = new ArrayList<>();
-        for (String word : WORD_SEPARATOR.split(normalizeText(text))) {
-            if (!word.isEmpty()) {
-                words.add(word);
-            }
-        }
-        return words;
     }
 
     private static String reverse(String word) {

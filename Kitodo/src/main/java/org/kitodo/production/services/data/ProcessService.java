@@ -307,7 +307,7 @@ public class ProcessService extends BaseBeanService<Process, ProcessDAO> {
         if (!showInactiveProjects) {
             query.addBooleanRestriction("project.active", Boolean.TRUE);
         }
-        query.applyIndexRestriction(FIELD_ID);
+        query.applyFulltextRestriction(FIELD_ID);
         return query;
     }
 
@@ -473,7 +473,7 @@ public class ProcessService extends BaseBeanService<Process, ProcessDAO> {
     public List<Process> findByMetadata(Map<String, String> metadata, boolean exactMatch) throws DAOException {
         BeanQuery query = new BeanQuery(Process.class);
         if (!exactMatch) {
-            query.setIndexFiltersAsAlternatives();
+            query.setFulltextFiltersAsAlternatives();
         }
         query.restrictToClient(ServiceManager.getUserService().getSessionClientId());
         Collection<Integer> projectIDs = ServiceManager.getUserService().getCurrentUser().getProjects().stream().filter(
@@ -482,7 +482,7 @@ public class ProcessService extends BaseBeanService<Process, ProcessDAO> {
         query.restrictWithUserFilterString(metadata.entrySet().stream().map(entry -> '"' + entry.getKey() + ':' + entry
                 .getValue() + '"').collect(Collectors.joining(" ")));
         query.setUnordered();
-        query.applyIndexRestriction(FIELD_ID);
+        query.applyFulltextRestriction(FIELD_ID);
         return getByQuery(query.formQueryForAll(), query.getQueryParameters());
     }
 
@@ -507,13 +507,13 @@ public class ProcessService extends BaseBeanService<Process, ProcessDAO> {
     public List<Process> findByMetadataInAllProjects(Map<String, String> metadata, boolean exactMatch) {
         BeanQuery query = new BeanQuery(Process.class);
         if (!exactMatch) {
-            query.setIndexFiltersAsAlternatives();
+            query.setFulltextFiltersAsAlternatives();
         }
         query.restrictToClient(ServiceManager.getUserService().getSessionClientId());
         query.restrictWithUserFilterString(metadata.entrySet().stream().map(entry -> '"' + entry.getKey() + ':' + entry
                 .getValue() + '"').collect(Collectors.joining(" ")));
         query.setUnordered();
-        query.applyIndexRestriction(FIELD_ID);
+        query.applyFulltextRestriction(FIELD_ID);
         return getByQuery(query.formQueryForAll(), query.getQueryParameters());
     }
 
@@ -678,7 +678,7 @@ public class ProcessService extends BaseBeanService<Process, ProcessDAO> {
                 .filter(project -> showInactiveProjects || project.isActive()).map(Project::getId)
                 .collect(Collectors.toList());
         query.restrictToProjects(projectIDs);
-        query.applyIndexRestriction(FIELD_ID);
+        query.applyFulltextRestriction(FIELD_ID);
         return getByQuery(query.formQueryForAll(), query.getQueryParameters());
     }
 
@@ -2601,7 +2601,7 @@ public class ProcessService extends BaseBeanService<Process, ProcessDAO> {
                 .filter(project -> includeInactiveProjects || project.isActive()).map(project -> project.getId())
                 .collect(Collectors.toList());
         query.restrictToProjects(projectIDs);
-        query.applyIndexRestriction(FIELD_ID);
+        query.applyFulltextRestriction(FIELD_ID);
         query.addInnerJoin("project proj");
         query.defineSorting("id", SortOrder.ASCENDING);
 

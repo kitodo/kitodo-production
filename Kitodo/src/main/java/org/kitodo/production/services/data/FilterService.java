@@ -365,7 +365,9 @@ public class FilterService extends BaseBeanService<Filter, FilterDAO> {
      * processed as one search token.
      * 
      * <p>
-     * Search syntax: A preceding minus sign indicates {@code not}-search. The
+     * Search syntax: A preceding minus sign indicates {@code not}-search; in a
+     * fielded search, the minus sign may also follow the colon, as in
+     * {@code search:-word}. The
      * search query can be either be words, or a fielded search. A search field
      * is preceded by its name and a colon. There are index search fields for
      * metadata, which are searched for using pseudowords in the index, and
@@ -388,11 +390,15 @@ public class FilterService extends BaseBeanService<Filter, FilterDAO> {
 
         int colon = item.indexOf(":");
         if (colon < 0) {
-            return indexed ? new IndexQueryPart(FilterField.SEARCH, item, operand)
+            return indexed ? new FulltextQueryPart(FilterField.SEARCH, item, operand)
                     : new DatabaseQueryPart(FilterField.SEARCH, item, operand);
         }
         String fieldName = item.substring(0, colon).toLowerCase();
         String value = item.substring(colon + 1);
+        if (value.startsWith(NOT_SEARCH_PREFIX)) {
+            value = value.substring(1);
+            operand = false;
+        }
         FilterField filterField = FilterField.ofString(fieldName);
         if (Objects.isNull(filterField)) {
             if (Objects.equals(fieldName, "property") || Objects.equals(fieldName, "eigenschaft")) {
@@ -405,7 +411,7 @@ public class FilterService extends BaseBeanService<Filter, FilterDAO> {
                     value = "";
                 }
             }
-            return new IndexQueryPart(fieldName, FilterField.SEARCH, value, operand);
+            return new FulltextQueryPart(fieldName, FilterField.SEARCH, value, operand);
         }
 
         Matcher idSearch = ID_SEARCH_PATTERN.matcher(value);
@@ -416,7 +422,7 @@ public class FilterService extends BaseBeanService<Filter, FilterDAO> {
         }
 
         if (indexed && Objects.nonNull(filterField.getSearchField())) {
-            return new IndexQueryPart(filterField, value, operand);
+            return new FulltextQueryPart(filterField, value, operand);
         } else if (Objects.equals(filterField, FilterField.PROCESS_ID) && value.matches(".*\\d.*"))  {
             return new DatabaseIdQueryPart(filterField, value, operand);
         } else {

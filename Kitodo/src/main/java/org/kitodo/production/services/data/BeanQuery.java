@@ -15,7 +15,6 @@ import java.text.CharacterIterator;
 import java.text.StringCharacterIterator;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,12 +26,12 @@ import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.Pair;
 import org.kitodo.data.database.beans.BaseBean;
+import org.kitodo.data.database.beans.DerivedProcess;
 import org.kitodo.data.database.beans.Process;
 import org.kitodo.data.database.beans.Role;
 import org.kitodo.data.database.beans.Task;
 import org.kitodo.production.enums.ProcessState;
 import org.kitodo.production.services.ServiceManager;
-import org.kitodo.production.services.index.IndexingService;
 import org.primefaces.model.SortOrder;
 
 /**
@@ -40,7 +39,7 @@ import org.primefaces.model.SortOrder;
  */
 public class BeanQuery {
     private static final Pattern EXPLICIT_ID_SEARCH = Pattern.compile("id:(\\d+)");
-    private static final Collection<Integer> NO_HIT = Collections.singletonList(0);
+    private static final String FULLTEXT_ALIAS = "derivedProcess";
     private static final String JOIN_LAST_TASK = "process.tasks lastTask WITH "
             + "(lastTask.processingBegin IS NOT NULL OR lastTask.processingEnd IS NOT NULL) "
             + "AND (CASE WHEN lastTask.processingBegin IS NOT NULL AND lastTask.processingEnd IS NOT NULL "
@@ -53,7 +52,6 @@ public class BeanQuery {
             + "ELSE task.processingEnd END) FROM Task task WHERE task.process = process "
             + "AND (task.processingBegin IS NOT NULL OR task.processingEnd IS NOT NULL))";
     private final FilterService filterService = ServiceManager.getFilterService();
-    private final IndexingService indexingService = ServiceManager.getIndexingService();
     private final Class<? extends BaseBean> beanClass;
     private final String className;
     private final String varName;
@@ -61,9 +59,9 @@ public class BeanQuery {
     private final Collection<String> leftJoins = new ArrayList<>();
     private final Collection<String> restrictions = new ArrayList<>();
     private final List<String> restrictionAlternatives = new ArrayList<>();
-    private boolean indexFiltersAsAlternatives = false;
+    private boolean fulltextFiltersAsAlternatives = false;
     private Pair<String, String> sorting;
-    private final List<IndexQueryTerm> indexQueries = new ArrayList<>();
+    private final List<FulltextQueryPart> fulltextQueries = new ArrayList<>();
     private final Map<String, Object> parameters = new HashMap<>();
 
     /**
@@ -243,34 +241,47 @@ public class BeanQuery {
     }
 
     /**
-     * Applies a restriction based on index search results to the given field.
+     * Applies the fulltext filters entered by the user. The query is joined with
+     * the derived table {@code derived_process}, and the filters become conditions
+     * on its fulltext column. Processes that do not have a row in that table yet
+     * are not found by a fulltext search; the rows are created when a process is
+     * saved and by the background job.
      *
-     * <p>If index queries were defined, this performs a search in the index and
-     * restricts the query to the resulting IDs. If the index search yields no hits,
-     * a non-matching ID set is applied to ensure the query returns no results.</p>
+     * <p>
+     * If there are no fulltext filters, nothing is added.
      *
-     * <p>If no index queries were defined, no restriction is added.</p>
-     *
-     * @param field the entity field to restrict (e.g. "id" or "process.id")
+     * @param field
+     *            the field of the queried bean that holds the process ID, for
+     *            example "id" for processes or "process.id" for tasks
      */
-    public void applyIndexRestriction(String field) {
-        if (indexQueries.isEmpty()) {
+    public void applyFulltextRestriction(String field) {
+        if (fulltextQueries.isEmpty()) {
             return;
         }
-        Collection<Integer> ids = performIndexSearches();
-        addInCollectionRestriction(field, ids);
+        List<String> conditions = new ArrayList<>();
+        for (FulltextQueryPart fulltextQuery : fulltextQueries) {
+            String condition = fulltextQuery.formCondition(FULLTEXT_ALIAS + ".tokens", this::addFulltextParameter);
+            if (Objects.nonNull(condition)) {
+                conditions.add(condition);
+            }
+        }
+        fulltextQueries.clear();
+        if (conditions.isEmpty()) {
+            return;
+        }
+        innerJoins.add(DerivedProcess.class.getSimpleName() + ' ' + FULLTEXT_ALIAS + " ON " + FULLTEXT_ALIAS
+                + ".id = " + varName + '.' + field);
+        if (conditions.size() == 1) {
+            restrictions.add(conditions.getFirst());
+        } else {
+            restrictions.add('(' + String.join(fulltextFiltersAsAlternatives ? " OR " : " AND ", conditions) + ')');
+        }
     }
 
-    /**
-     * Executes all collected index query terms as a single combined index search
-     * and returns the matching process IDs. If no hits are found, a non-matching
-     * ID collection is returned by the caller.
-     */
-    private Collection<Integer> performIndexSearches() {
-        Collection<Integer> ids =
-                indexingService.searchIds(Process.class, indexQueries);
-        indexQueries.clear();
-        return ids.isEmpty() ? NO_HIT : ids;
+    private String addFulltextParameter(String token) {
+        String parameterName = uniqueParameterName("fulltext");
+        parameters.put(parameterName, token);
+        return ':' + parameterName;
     }
 
     /**
@@ -371,8 +382,7 @@ public class BeanQuery {
                         databaseSearchQueryPart.addParameters(parameterName, parameters);
                     }
                 } else {
-                    IndexQueryPart indexQueryPart = (IndexQueryPart) searchFilter;
-                    indexQueryPart.putQueryParameters(indexQueries);
+                    fulltextQueries.add((FulltextQueryPart) searchFilter);
                 }
             }
             if (groupFilters.size() == 1) {
@@ -396,10 +406,11 @@ public class BeanQuery {
     }
 
     /**
-     * Sets a flag that multiple index query filters are formed as an OR query.
+     * Sets a flag that multiple fulltext filters are formed as an OR query: a hit
+     * must match one of them instead of all of them.
      */
-    public void setIndexFiltersAsAlternatives() {
-        this.indexFiltersAsAlternatives = true;
+    public void setFulltextFiltersAsAlternatives() {
+        this.fulltextFiltersAsAlternatives = true;
     }
 
     /**
@@ -506,11 +517,12 @@ public class BeanQuery {
      * 
      * @return the query parameters
      * @throws IllegalStateException
-     *             if index queries still need to be made for parameterization
+     *             if fulltext filters were entered, but not applied with
+     *             {@link #applyFulltextRestriction(String)}
      */
     public Map<String, Object> getQueryParameters() {
-        if (!indexQueries.isEmpty()) {
-            throw new IllegalStateException("index searches not yet performed");
+        if (!fulltextQueries.isEmpty()) {
+            throw new IllegalStateException("fulltext filters not yet applied");
         }
         return parameters;
     }
