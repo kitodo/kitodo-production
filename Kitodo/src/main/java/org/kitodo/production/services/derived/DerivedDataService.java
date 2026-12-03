@@ -150,10 +150,12 @@ public class DerivedDataService {
     }
 
     /**
-     * Starts the background service, if it is enabled in the configuration and not
-     * already running.
+     * Passes the options for reading files to the derivations, and starts the
+     * background service, if it is enabled in the configuration and not already
+     * running.
      */
     public synchronized void startIfEnabled() {
+        applyIngestOptions();
         if (!isEnabled()) {
             logger.info("Background rebuild of derived data is switched off");
             return;
@@ -233,6 +235,20 @@ public class DerivedDataService {
      */
     public boolean isQueued(DerivedDataJob job) {
         return queued.contains(job);
+    }
+
+    /**
+     * Passes the options for reading external data to all derivations. This is
+     * done even if the background rebuild is switched off, as the options also
+     * apply when processes are saved.
+     */
+    private static void applyIngestOptions() {
+        int threads = ConfigCore.getIntParameterOrDefaultValue(ParameterCore.DERIVED_DATA_REBUILD_INGEST_THREADS);
+        int timeoutSeconds = ConfigCore.getIntParameterOrDefaultValue(
+            ParameterCore.DERIVED_DATA_REBUILD_INGEST_TIMEOUT);
+        for (DerivedDAO<?> dao : DerivedDataRegistry.getAll()) {
+            dao.getDerivation().setIngestOptions(threads, timeoutSeconds);
+        }
     }
 
     private List<DerivedDataJob> createJobs(CronExpression checkSchedule) {

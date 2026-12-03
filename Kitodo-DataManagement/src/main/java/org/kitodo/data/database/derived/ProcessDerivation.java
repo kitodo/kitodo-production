@@ -13,14 +13,24 @@ package org.kitodo.data.database.derived;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CompletionService;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorCompletionService;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 
 import jakarta.persistence.PersistenceException;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.hibernate.Session;
 import org.kitodo.data.database.beans.DerivedProcess;
 import org.kitodo.data.database.beans.Process;
@@ -34,6 +44,29 @@ import org.kitodo.data.database.persistence.HibernateUtil;
  * outside of Kitodo are found by the background job.
  */
 public class ProcessDerivation implements Derivation<DerivedProcess> {
+    private static final Logger logger = LogManager.getLogger(ProcessDerivation.class);
+
+    private static final int DEFAULT_INGEST_THREADS = 4;
+    private static final int DEFAULT_INGEST_TIMEOUT_SECONDS = 60;
+
+    private final Function<ProcessTokens.Source, DerivedProcess> rowComputer;
+    private volatile int ingestThreads = DEFAULT_INGEST_THREADS;
+    private volatile int ingestTimeoutSeconds = DEFAULT_INGEST_TIMEOUT_SECONDS;
+
+    /**
+     * Creates the derivation of process data.
+     */
+    public ProcessDerivation() {
+        this.rowComputer = ProcessDerivation::computeRow;
+    }
+
+    /**
+     * Creates the derivation with another way to compute a row, for tests that
+     * simulate slow or hanging files.
+     */
+    ProcessDerivation(Function<ProcessTokens.Source, DerivedProcess> rowComputer) {
+        this.rowComputer = rowComputer;
+    }
 
     @Override
     public Class<DerivedProcess> getBeanClass() {
@@ -51,25 +84,99 @@ public class ProcessDerivation implements Derivation<DerivedProcess> {
     }
 
     /**
+     * Sets how many threads read the meta.xml files, and how many seconds to wait
+     * for the next file to be read.
+     */
+    @Override
+    public void setIngestOptions(int threads, int timeoutSeconds) {
+        this.ingestThreads = Math.max(1, threads);
+        this.ingestTimeoutSeconds = Math.max(1, timeoutSeconds);
+    }
+
+    /**
      * Computes the rows. The data of the processes is read with four projection
      * queries in a short read-only session, then the tokens are built without
-     * database access (this reads the meta.xml files). Problems such as an
+     * database access, by several threads in parallel, as reading the meta.xml
+     * files from a network drive mostly means waiting. Problems such as an
      * unreadable meta.xml file make the row degraded; an unexpected error for one
      * process makes only its row failed.
      */
     @Override
     public List<DerivedProcess> derive(List<Integer> processIds) throws DAOException {
-        List<DerivedProcess> rows = new ArrayList<>(processIds.size());
-        for (ProcessTokens.Source source : loadSources(processIds)) {
-            try {
-                ProcessTokens tokens = ProcessTokens.of(source);
-                rows.add(new DerivedProcess(source.id(), tokens.getTokens(), tokens.getMetaXmlMtime(),
-                        tokens.getProblems()));
-            } catch (RuntimeException e) {
-                rows.add(failed(source.id(), Derivation.describe(e)));
-            }
+        return computeRows(new ArrayList<>(loadSources(processIds)));
+    }
+
+    /**
+     * Computes the rows of the given processes in parallel, in their order. If no
+     * row is finished for the configured time, the drive is considered not
+     * responding: the rows not yet finished are returned as failed, so that they
+     * keep their data and are derived again in the next run, and the waiting
+     * threads are abandoned, as blocked file access cannot be interrupted.
+     */
+    List<DerivedProcess> computeRows(List<ProcessTokens.Source> sources) {
+        if (sources.isEmpty()) {
+            return List.of();
         }
-        return rows;
+        int timeoutSeconds = ingestTimeoutSeconds;
+        ExecutorService executor = Executors.newFixedThreadPool(Math.min(ingestThreads, sources.size()),
+            runnable -> {
+                Thread reader = new Thread(runnable, "DerivedData-read");
+                reader.setDaemon(true);
+                return reader;
+            });
+        Map<Integer, DerivedProcess> rows = new HashMap<>();
+        try {
+            CompletionService<DerivedProcess> completion = new ExecutorCompletionService<>(executor);
+            for (ProcessTokens.Source source : sources) {
+                completion.submit(() -> computeRowSafely(source));
+            }
+            while (rows.size() < sources.size()) {
+                Future<DerivedProcess> finished = completion.poll(timeoutSeconds, TimeUnit.SECONDS);
+                if (Objects.isNull(finished)) {
+                    logger.warn("No meta.xml file could be read for {} seconds, {} processes are derived again "
+                            + "in the next run", timeoutSeconds, sources.size() - rows.size());
+                    break;
+                }
+                DerivedProcess row = getResult(finished);
+                rows.put(row.getId(), row);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            executor.shutdownNow();
+        }
+        List<DerivedProcess> result = new ArrayList<>(sources.size());
+        for (ProcessTokens.Source source : sources) {
+            DerivedProcess row = rows.get(source.id());
+            result.add(Objects.nonNull(row) ? row
+                    : failed(source.id(), "reading meta.xml did not finish within " + timeoutSeconds + " seconds"));
+        }
+        return result;
+    }
+
+    private DerivedProcess computeRowSafely(ProcessTokens.Source source) {
+        try {
+            return rowComputer.apply(source);
+        } catch (RuntimeException e) {
+            return failed(source.id(), Derivation.describe(e));
+        }
+    }
+
+    private static DerivedProcess getResult(Future<DerivedProcess> finished) throws InterruptedException {
+        try {
+            return finished.get();
+        } catch (ExecutionException e) {
+            // only errors get here, as runtime exceptions become failed rows
+            if (e.getCause() instanceof Error error) {
+                throw error;
+            }
+            throw new IllegalStateException(e.getCause());
+        }
+    }
+
+    private static DerivedProcess computeRow(ProcessTokens.Source source) {
+        ProcessTokens tokens = ProcessTokens.of(source);
+        return new DerivedProcess(source.id(), tokens.getTokens(), tokens.getMetaXmlMtime(), tokens.getProblems());
     }
 
     @Override

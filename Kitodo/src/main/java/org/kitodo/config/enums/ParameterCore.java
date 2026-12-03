@@ -739,6 +739,21 @@ public enum ParameterCore implements ParameterInterface {
     DERIVED_DATA_REBUILD_INGEST_BATCH(new Parameter<>("derivedData.rebuild.ingest.batch", 500)),
 
     /**
+     * Number of threads that read meta.xml files in parallel while deriving rows,
+     * in the background job and when processes are saved. On a network drive,
+     * parallel reading is much faster. Integer, defaults to 4.
+     */
+    DERIVED_DATA_REBUILD_INGEST_THREADS(new Parameter<>("derivedData.rebuild.ingest.threads", 4)),
+
+    /**
+     * Seconds to wait for the next meta.xml file to be read while deriving rows.
+     * If a network drive does not respond, the remaining rows are marked as failed,
+     * keep their data, and are derived again in the next run. Integer, defaults to
+     * 60.
+     */
+    DERIVED_DATA_REBUILD_INGEST_TIMEOUT(new Parameter<>("derivedData.rebuild.ingest.timeout", 60)),
+
+    /**
      * Number of threads that check meta.xml modification times in parallel. On a
      * network drive, parallel checks are much faster. Integer, defaults to 4.
      */

@@ -103,6 +103,20 @@ public interface Derivation<T extends DerivedBean> {
     }
 
     /**
+     * Sets how external data, such as files, is read while deriving rows: with how
+     * many threads in parallel, and how many seconds to wait for the next result
+     * before the reading is given up and the remaining rows are returned as
+     * failed. Derivations that read no external data ignore this.
+     *
+     * @param threads
+     *            number of threads
+     * @param timeoutSeconds
+     *            seconds to wait for the next result
+     */
+    default void setIngestOptions(int threads, int timeoutSeconds) {
+    }
+
+    /**
      * Returns the name of the bean attribute that holds the fingerprint of external
      * data, or {@code null} if the derived data depends only on the database.
      *
