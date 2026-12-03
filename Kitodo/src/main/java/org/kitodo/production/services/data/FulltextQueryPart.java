@@ -13,6 +13,7 @@ package org.kitodo.production.services.data;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.UnaryOperator;
 
 import org.kitodo.data.database.derived.ProcessTokens;
@@ -38,7 +39,8 @@ import org.kitodo.data.database.functions.FulltextFunctionContributor;
  *
  * <p>
  * All words of one part must match. If the part is negated, none of the
- * processes found by it is a hit.
+ * processes found by it is a hit. How several parts are combined is described
+ * at {@link BeanQuery#applyFulltextRestriction(String)}.
  */
 class FulltextQueryPart implements UserSpecifiedFilter {
 
@@ -89,6 +91,24 @@ class FulltextQueryPart implements UserSpecifiedFilter {
     @Override
     public FilterField getFilterField() {
         return filterField;
+    }
+
+    /**
+     * Returns the group of alternatives this part belongs to. Positive parts for
+     * the same field, or for the same metadata key, are alternatives: one of them
+     * must match. Free search parts and negated parts belong to no group, each
+     * of them must match on its own.
+     *
+     * @return the group, or {@code null} if the part must match on its own
+     */
+    String getAlternativesGroup() {
+        if (!operand) {
+            return null;
+        }
+        if (Objects.nonNull(key)) {
+            return "key:" + key;
+        }
+        return filterField == FilterField.SEARCH ? null : filterField.name();
     }
 
     /**

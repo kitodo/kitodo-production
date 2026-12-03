@@ -256,8 +256,9 @@ public class FilterService extends BaseBeanService<Filter, FilterDAO> {
     /**
      * Parses a filter string of the user search query. The resulting map
      * consists of user filters grouped by filter fields. If there are multiple
-     * search queries for the same field, these are to be ORed. One user filter
-     * can contain multiple search terms, which are ANDed in the index, or
+     * search queries for the same field, these are to be ORed; negated queries
+     * and free search words are to be ANDed. One user filter can contain
+     * multiple search terms, which are ANDed in the fulltext search, or
      * searched in whole in the database.
      * 
      * @param filterString
@@ -309,10 +310,7 @@ public class FilterService extends BaseBeanService<Filter, FilterDAO> {
         }
         trimRight(tokenCollector);
         if (tokenCollector.length() > 0) {
-            UserSpecifiedFilter userSpecifiedFilter = parseQueryPart(tokenCollector.toString(), indexed);
-            if (Objects.nonNull(userSpecifiedFilter)) {
-                userSpecifiedFilters.add(userSpecifiedFilter);
-            }
+            userSpecifiedFilters.addAll(parseParentheses(tokenCollector, indexed));
         }
         logger.debug("\"{}\" -> {}", filter, userSpecifiedFilters);
         return userSpecifiedFilters;

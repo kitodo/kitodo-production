@@ -16,6 +16,7 @@ import java.text.StringCharacterIterator;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -248,6 +249,12 @@ public class BeanQuery {
      * saved and by the background job.
      *
      * <p>
+     * Filters for the same field, for example {@code "process:First"} and
+     * {@code "process:Second"}, or the same metadata key, are alternatives: one
+     * of them must match. All other filters must match: free words, filters for
+     * different fields, and negated filters.
+     *
+     * <p>
      * If there are no fulltext filters, nothing is added.
      *
      * @param field
@@ -258,14 +265,21 @@ public class BeanQuery {
         if (fulltextQueries.isEmpty()) {
             return;
         }
-        List<String> conditions = new ArrayList<>();
+        Map<String, List<String>> groups = new LinkedHashMap<>();
         for (FulltextQueryPart fulltextQuery : fulltextQueries) {
             String condition = fulltextQuery.formCondition(FULLTEXT_ALIAS + ".tokens", this::addFulltextParameter);
             if (Objects.nonNull(condition)) {
-                conditions.add(condition);
+                String group = Objects.requireNonNullElse(fulltextQuery.getAlternativesGroup(),
+                    "#" + groups.size());
+                groups.computeIfAbsent(group, unused -> new ArrayList<>()).add(condition);
             }
         }
         fulltextQueries.clear();
+        List<String> conditions = new ArrayList<>();
+        for (List<String> alternatives : groups.values()) {
+            conditions.add(alternatives.size() == 1 ? alternatives.getFirst()
+                    : '(' + String.join(" OR ", alternatives) + ')');
+        }
         if (conditions.isEmpty()) {
             return;
         }
@@ -375,8 +389,11 @@ public class BeanQuery {
                     String query = databaseSearchQueryPart.getDatabaseQuery(className, varName, parameterName);
                     if (query.contains(" AS ")) {
                         innerJoins.add(query);
-                    } else {
+                    } else if (databaseSearchQueryPart.isOperand()) {
                         groupFilters.add(query);
+                    } else {
+                        // each negated filter excludes its hits, also if the field is repeated
+                        restrictions.add(query);
                     }
                     if (!Objects.equals(query, DatabaseQueryPart.SQL_FALSE)) {
                         databaseSearchQueryPart.addParameters(parameterName, parameters);

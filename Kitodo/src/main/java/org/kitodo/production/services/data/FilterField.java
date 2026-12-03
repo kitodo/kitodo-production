@@ -31,7 +31,7 @@ enum FilterField {
             null),
     PROJECT_LOOSE("project.title", "process.project.title", LikeSearch.ALWAYS_RIGHT, "project.id", "process.project.id",
             null, null),
-    BATCH("process.batches AS batch WITH batch.title", "process.batches AS batch WITH batch.title",
+    BATCH("batches AS batch WITH batch.title", "process.batches AS batch WITH batch.title",
             LikeSearch.NO, "batches AS batch WITH batch.id", "process.batches AS batch WITH batch.id", null, null),
     TASK("EXISTS (SELECT 1 FROM Task task WHERE task.process = ~ AND task.title = :#)",
             "title", LikeSearch.NO, "tasks AS task WITH task.id", "id", null, null),
