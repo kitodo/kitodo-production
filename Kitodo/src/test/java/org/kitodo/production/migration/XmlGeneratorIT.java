@@ -27,7 +27,6 @@ public class XmlGeneratorIT {
 
     @BeforeAll
     public static void prepareDatabase() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
 
         template = ServiceManager.getTemplateService().getById(1);
@@ -35,7 +34,6 @@ public class XmlGeneratorIT {
 
     @AfterAll
     public static void cleanDatabase() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 

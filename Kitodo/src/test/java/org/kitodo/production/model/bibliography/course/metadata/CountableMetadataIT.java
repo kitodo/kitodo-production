@@ -65,7 +65,6 @@ public class CountableMetadataIT {
 
     @BeforeAll
     public static void setup() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
         MockDatabase.setUpAwaitility();
         User userOne = ServiceManager.getUserService().getById(1);
@@ -74,7 +73,6 @@ public class CountableMetadataIT {
 
     @AfterAll
     public static void tearDown() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 

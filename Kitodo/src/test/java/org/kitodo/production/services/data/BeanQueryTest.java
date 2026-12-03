@@ -312,6 +312,60 @@ public class BeanQueryTest {
     }
 
     @Test
+    public void shouldCombineRepeatedFulltextFieldsAsAlternatives() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("\"TitleDocMain:Berlin\" \"titledocmain:Hamburg\" process:Map");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should OR the same key and AND the other field", beanQuery.formQueryForAll(), containsString(
+            "WHERE ((fulltext_match(derivedProcess.tokens, :fulltext)"
+                    + " OR fulltext_match(derivedProcess.tokens, :fulltext2))"
+                    + " AND (fulltext_prefix(derivedProcess.tokens, :fulltext3)"
+                    + " OR fulltext_prefix(derivedProcess.tokens, :fulltext4)))"));
+    }
+
+    @Test
+    public void shouldSplitAlternativesInTheLastFilter() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("\"process:Map|process:Atlas\"");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should OR both titles", beanQuery.formQueryForAll(), containsString(
+            "WHERE ((fulltext_prefix(derivedProcess.tokens, :fulltext)"
+                    + " OR fulltext_prefix(derivedProcess.tokens, :fulltext2))"
+                    + " OR (fulltext_prefix(derivedProcess.tokens, :fulltext3)"
+                    + " OR fulltext_prefix(derivedProcess.tokens, :fulltext4)))"));
+    }
+
+    @Test
+    public void shouldRequireAllFreeWordsAndAllNegatedFilters() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("\"process:Map|process:Atlas\" -process:Berlin -process:Hamburg");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should OR the titles and exclude each negated title", beanQuery.formQueryForAll(),
+            containsString("WHERE (((fulltext_prefix(derivedProcess.tokens, :fulltext)"
+                    + " OR fulltext_prefix(derivedProcess.tokens, :fulltext2))"
+                    + " OR (fulltext_prefix(derivedProcess.tokens, :fulltext3)"
+                    + " OR fulltext_prefix(derivedProcess.tokens, :fulltext4)))"
+                    + " AND NOT (fulltext_prefix(derivedProcess.tokens, :fulltext5)"
+                    + " OR fulltext_prefix(derivedProcess.tokens, :fulltext6))"
+                    + " AND NOT (fulltext_prefix(derivedProcess.tokens, :fulltext7)"
+                    + " OR fulltext_prefix(derivedProcess.tokens, :fulltext8)))"));
+
+        BeanQuery freeWords = new BeanQuery(Process.class);
+        freeWords.restrictWithUserFilterString("Berlin Hamburg");
+        freeWords.applyFulltextRestriction("id");
+        assertThat("should require both free words", freeWords.formQueryForAll(), containsString(
+            "fulltext_prefix(derivedProcess.tokens, :fulltext3)) AND (fulltext_match(derivedProcess.tokens,"
+                    + " :fulltext4)"));
+    }
+
+    @Test
+    public void shouldExcludeEachNegatedDatabaseFilter() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("-id:1 -id:2");
+        assertThat("should not OR negated filters", beanQuery.formQueryForAll(), not(containsString(" OR ")));
+    }
+
+    @Test
     public void shouldIgnoreTooShortFulltextWords() {
         BeanQuery beanQuery = new BeanQuery(Process.class);
         beanQuery.restrictWithUserFilterString("ab");

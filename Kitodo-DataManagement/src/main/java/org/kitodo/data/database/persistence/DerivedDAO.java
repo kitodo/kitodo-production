@@ -77,6 +77,11 @@ public class DerivedDAO<T extends DerivedBean> {
     private static final int DELETE_CHUNK_SIZE = 1000;
 
     /**
+     * Range of IDs marked as outdated in one statement.
+     */
+    private static final int MARK_CHUNK_SIZE = 10_000;
+
+    /**
      * One lock per derived table, shared by all DAOs of the table.
      */
     private static final Map<Class<?>, ReentrantLock> LOCKS = new ConcurrentHashMap<>();
@@ -436,6 +441,67 @@ public class DerivedDAO<T extends DerivedBean> {
     }
 
     /**
+     * Counts the source rows that have no derived row yet.
+     *
+     * @return number of source rows
+     * @throws DAOException
+     *             if the database cannot be accessed
+     */
+    public long countWithoutRow() throws DAOException {
+        return count("SELECT COUNT(*) FROM " + sourceEntity + " s WHERE NOT EXISTS (SELECT 1 FROM " + beanEntity
+                + " d WHERE d.id = s.id)", Map.of());
+    }
+
+    /**
+     * Counts the rows created by an older version of the derivation logic.
+     *
+     * @return number of rows
+     * @throws DAOException
+     *             if the database cannot be accessed
+     */
+    public long countOutdated() throws DAOException {
+        return count("SELECT COUNT(*) FROM " + beanEntity + " d WHERE d.derivedVersion < :version",
+            Map.of("version", derivation.getCurrentVersion()));
+    }
+
+    /**
+     * Marks all rows as outdated, so that the background job derives them again.
+     * The rows keep their data until then, so searches still work. The rows are
+     * updated in chunks, each in its own short transaction.
+     *
+     * @return number of rows marked
+     * @throws DAOException
+     *             if the database cannot be accessed
+     */
+    public long markAllOutdated() throws DAOException {
+        long marked = 0;
+        try (Session session = HibernateUtil.getSession()) {
+            Integer maxId = session.createQuery("SELECT MAX(d.id) FROM " + beanEntity + " d", Integer.class)
+                    .getSingleResult();
+            if (Objects.isNull(maxId)) {
+                return 0;
+            }
+            for (int fromId = 0; fromId < maxId; fromId += MARK_CHUNK_SIZE) {
+                lock.lock();
+                try {
+                    Transaction transaction = session.beginTransaction();
+                    marked += session
+                            .createMutationQuery("UPDATE " + beanEntity + " d SET d.derivedVersion = 0 "
+                                    + "WHERE d.id > :fromId AND d.id <= :toId")
+                            .setParameter("fromId", fromId).setParameter("toId", fromId + MARK_CHUNK_SIZE)
+                            .executeUpdate();
+                    transaction.commit();
+                } finally {
+                    lock.unlock();
+                }
+            }
+            return marked;
+        } catch (PersistenceException e) {
+            throw new DAOException(e);
+        }
+    }
+
+    /**
      * Returns IDs and the stored fingerprints of external data, in ascending order
      * of the IDs. Failed rows are left out, as they are tried again anyway. Returns
      * an empty list if the derivation has no fingerprint of external data.
@@ -475,6 +541,16 @@ public class DerivedDAO<T extends DerivedBean> {
     public long count() throws DAOException {
         try (Session session = HibernateUtil.getSession()) {
             return session.createQuery("SELECT COUNT(*) FROM " + beanEntity, Long.class).getSingleResult();
+        } catch (PersistenceException e) {
+            throw new DAOException(e);
+        }
+    }
+
+    private static long count(String hql, Map<String, Object> parameters) throws DAOException {
+        try (Session session = HibernateUtil.getSession()) {
+            var query = session.createQuery(hql, Long.class);
+            parameters.forEach(query::setParameter);
+            return query.getSingleResult();
         } catch (PersistenceException e) {
             throw new DAOException(e);
         }

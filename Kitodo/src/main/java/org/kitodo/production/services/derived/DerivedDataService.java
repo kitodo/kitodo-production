@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
@@ -58,6 +59,11 @@ import org.springframework.scheduling.support.CronExpression;
  * Saving source data updates the derived data immediately; the jobs catch up on
  * everything else, such as missing rows, rows of an older version, failed rows,
  * and changes made outside of Kitodo.
+ *
+ * <p>
+ * Administrators can also run a job at once, or request a full rebuild of a
+ * table, see {@link #runNow(DerivedDataJob)}. This also works when the
+ * background rebuild is switched off; then jobs run only on request.
  *
  * <p>
  * The jobs work in steps, each with short transactions, and pause after each
@@ -100,6 +106,7 @@ public class DerivedDataService {
     private final List<DerivedDataJob> additionalJobs = new CopyOnWriteArrayList<>();
     private final Map<DerivedDataJob, JobStatus> statuses = new ConcurrentHashMap<>();
     private final AtomicInteger pendingStartupRuns = new AtomicInteger();
+    private final Set<DerivedDataJob> queued = ConcurrentHashMap.newKeySet();
     private volatile List<DerivedDataJob> jobs = List.of();
     private volatile Phase phase = Phase.NOT_STARTED;
     private volatile DerivedDataJob currentJob;
@@ -134,11 +141,20 @@ public class DerivedDataService {
     }
 
     /**
+     * Returns whether the background rebuild is switched on in the configuration.
+     *
+     * @return whether jobs run at startup and on their schedule
+     */
+    public boolean isEnabled() {
+        return ConfigCore.getBooleanParameterOrDefaultValue(ParameterCore.DERIVED_DATA_BACKGROUND_REBUILD);
+    }
+
+    /**
      * Starts the background service, if it is enabled in the configuration and not
      * already running.
      */
     public synchronized void startIfEnabled() {
-        if (!ConfigCore.getBooleanParameterOrDefaultValue(ParameterCore.DERIVED_DATA_BACKGROUND_REBUILD)) {
+        if (!isEnabled()) {
             logger.info("Background rebuild of derived data is switched off");
             return;
         }
@@ -147,17 +163,89 @@ public class DerivedDataService {
         }
         CronExpression checkSchedule = parseSchedule(
             ConfigCore.getParameterOrDefaultValue(ParameterCore.DERIVED_DATA_BACKGROUND_REBUILD_CHECK_SCHEDULE));
+        start(createJobs(checkSchedule), true);
+    }
+
+    /**
+     * Runs a job as soon as the background thread is free. If the job is already
+     * waiting to run, nothing happens. If the background rebuild is switched off,
+     * the background thread is started for jobs on request only.
+     *
+     * @param job
+     *            one of the jobs returned by {@link #getJobs()}
+     * @return whether the job was queued; {@code false} if it was already waiting,
+     *         or if the service was stopped
+     */
+    public synchronized boolean runNow(DerivedDataJob job) {
+        if (phase == Phase.STOPPED) {
+            return false;
+        }
+        if (Objects.isNull(scheduler)) {
+            start(getJobs(), false);
+        }
+        if (!jobs.contains(job) || !queued.add(job)) {
+            return false;
+        }
+        scheduler.execute(() -> {
+            queued.remove(job);
+            runJob(job);
+            updateIdlePhase();
+        });
+        return true;
+    }
+
+    /**
+     * Returns the jobs. If the service has not been started, these are the jobs it
+     * would run, without schedule.
+     *
+     * @return the jobs
+     */
+    public synchronized List<DerivedDataJob> getJobs() {
+        if (jobs.isEmpty() && Objects.isNull(scheduler)) {
+            jobs = createJobs(null);
+        }
+        return jobs;
+    }
+
+    /**
+     * Returns whether a job is running now.
+     *
+     * @param job
+     *            the job
+     * @return whether it is running
+     */
+    public boolean isRunning(DerivedDataJob job) {
+        return phase == Phase.RUNNING && currentJob == job;
+    }
+
+    /**
+     * Returns whether a job is waiting to run on request.
+     *
+     * @param job
+     *            the job
+     * @return whether it is waiting
+     */
+    public boolean isQueued(DerivedDataJob job) {
+        return queued.contains(job);
+    }
+
+    private List<DerivedDataJob> createJobs(CronExpression checkSchedule) {
         List<DerivedDataJob> allJobs = new ArrayList<>();
         for (DerivedDAO<?> dao : DerivedDataRegistry.getAll()) {
             allJobs.add(new DerivedTableJob(dao, checkSchedule));
         }
         allJobs.addAll(additionalJobs);
-        start(allJobs,
+        return allJobs;
+    }
+
+    private void start(List<DerivedDataJob> jobsToRun, boolean runAtStartup) {
+        start(jobsToRun,
             ConfigCore.getIntParameterOrDefaultValue(ParameterCore.DERIVED_DATA_BACKGROUND_REBUILD_BATCH_SIZE),
             ConfigCore.getIntParameterOrDefaultValue(ParameterCore.DERIVED_DATA_BACKGROUND_REBUILD_LOAD),
             ConfigCore.getIntParameterOrDefaultValue(ParameterCore.DERIVED_DATA_BACKGROUND_REBUILD_CHECK_THREADS),
             ConfigCore.getIntParameterOrDefaultValue(
-                ParameterCore.DERIVED_DATA_BACKGROUND_REBUILD_CHECK_TIMEOUT_SECONDS));
+                ParameterCore.DERIVED_DATA_BACKGROUND_REBUILD_CHECK_TIMEOUT_SECONDS),
+            runAtStartup);
     }
 
     /**
@@ -166,6 +254,16 @@ public class DerivedDataService {
      */
     synchronized void start(List<DerivedDataJob> jobsToRun, int batchSize, int load, int checkThreads,
             int checkTimeoutSeconds) {
+        start(jobsToRun, batchSize, load, checkThreads, checkTimeoutSeconds, true);
+    }
+
+    /**
+     * Starts the background thread for the given jobs. If {@code runAtStartup} is
+     * set, each job runs once now, in the given order, and then on its schedule;
+     * otherwise, jobs run only on request.
+     */
+    synchronized void start(List<DerivedDataJob> jobsToRun, int batchSize, int load, int checkThreads,
+            int checkTimeoutSeconds, boolean runAtStartup) {
         this.batchSize = batchSize;
         this.load = load;
         this.checkThreads = checkThreads;
@@ -182,8 +280,12 @@ public class DerivedDataService {
         taskScheduler.setErrorHandler(error -> logger.error("Unexpected error in background job", error));
         taskScheduler.initialize();
         scheduler = taskScheduler;
-        phase = Phase.RUNNING;
         anyScheduled = jobs.stream().anyMatch(job -> Objects.nonNull(job.getSchedule()));
+        if (!runAtStartup) {
+            phase = Phase.IDLE;
+            return;
+        }
+        phase = Phase.RUNNING;
         pendingStartupRuns.set(jobs.size());
         for (DerivedDataJob job : jobs) {
             taskScheduler.execute(() -> {

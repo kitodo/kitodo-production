@@ -269,8 +269,6 @@ public class ProcessService extends BaseBeanService<Process, ProcessDAO> {
      * @return the number of matching objects
      * @throws DAOException
      *             that can be caused by Hibernate
-     * @throws DAOException
-     *             that can be caused by ElasticSearch
      */
     public Long countResults(Map<?, String> filters, boolean showClosedProcesses, boolean showInactiveProjects)
             throws DAOException {

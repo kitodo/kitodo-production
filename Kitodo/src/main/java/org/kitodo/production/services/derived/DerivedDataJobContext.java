@@ -98,10 +98,12 @@ public class DerivedDataJobContext {
     }
 
     /**
-     * Sets the current step, for status displays.
+     * Sets the current step, for status displays. The user interface shows the
+     * translation of the message key {@code derivedData.step.<step>}, or the
+     * step itself if there is no such key.
      *
      * @param step
-     *            description of the step
+     *            short name of the step, for example "outdated"
      */
     public void setStep(String step) {
         this.step = step;
@@ -121,7 +123,7 @@ public class DerivedDataJobContext {
     /**
      * Returns the current step.
      *
-     * @return description of the step
+     * @return short name of the step
      */
     public String getStep() {
         return step;

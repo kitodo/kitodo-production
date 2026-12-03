@@ -65,7 +65,6 @@ public class FileServiceIT {
     public static void setUp() throws Exception {
         FileService fileService = new FileService();
         fileService.createDirectory(URI.create(""), "fileServiceTest");
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
         MockDatabase.startDatabaseServer();
         MockDatabase.insertFoldersForSecondProject();
@@ -220,7 +219,6 @@ public class FileServiceIT {
         ProcessTestUtils.removeTestProcess(mediaRenamingFirstProcessId);
         ProcessTestUtils.removeTestProcess(mediaRenamingSecondProcessId);
         ProcessTestUtils.removeTestProcess(revertMediaRenamingProcessId);
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 }

@@ -28,11 +28,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.kitodo.MockIndex;
 import org.kitodo.data.database.beans.DerivedProcess;
 import org.kitodo.data.database.beans.Process;
 import org.kitodo.data.database.derived.ProcessDerivation;
@@ -43,16 +40,6 @@ import org.kitodo.data.database.exceptions.DAOException;
 public class DerivedProcessDaoIT {
 
     private final DerivedDAO<DerivedProcess> derivedProcessDAO = DerivedDataRegistry.get(DerivedProcess.class);
-
-    @BeforeAll
-    public static void setUp() throws Exception {
-        MockIndex.startNode();
-    }
-
-    @AfterAll
-    public static void tearDown() throws Exception {
-        MockIndex.stopNode();
-    }
 
     @BeforeEach
     public void insertTokens() throws DAOException {
@@ -366,6 +353,35 @@ public class DerivedProcessDaoIT {
         } finally {
             processDAO.remove(process);
         }
+    }
+
+    @Test
+    public void shouldCountMissingRows() throws DAOException {
+        ProcessDAO processDAO = new ProcessDAO();
+        Process process = new Process();
+        process.setTitle("Count_Me");
+        processDAO.save(process);
+        try {
+            long missingBefore = derivedProcessDAO.countWithoutRow();
+            derivedProcessDAO.remove(List.of(process.getId()));
+            assertEquals(missingBefore + 1, derivedProcessDAO.countWithoutRow());
+        } finally {
+            processDAO.remove(process);
+        }
+    }
+
+    @Test
+    public void shouldMarkAllRowsAsOutdatedAndKeepTheirData() throws DAOException {
+        // beyond the first chunk of IDs
+        derivedProcessDAO.save(new DerivedProcess(25_000, "leipzig", null));
+        assertEquals(0, derivedProcessDAO.countOutdated());
+
+        assertEquals(4, derivedProcessDAO.markAllOutdated());
+
+        assertEquals(4, derivedProcessDAO.countOutdated());
+        assertEquals(List.of(101, 102, 103, 25_000), derivedProcessDAO.getIdsOfOutdatedRows(0, 10));
+        assertEquals("xpineseve berlinx dresden", derivedProcessDAO.getById(102).getTokens());
+        assertEquals(List.of(101), find("fulltext_match(d.tokens, :t)", "berlin"));
     }
 
     private static List<Integer> find(String condition, String token) {

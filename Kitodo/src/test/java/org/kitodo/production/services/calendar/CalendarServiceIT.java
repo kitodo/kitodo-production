@@ -46,7 +46,6 @@ public class CalendarServiceIT {
 
     @BeforeAll
     public static void prepareDatabase() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
         int rulesetId = MockDatabase.insertRuleset("Newspaper", "newspaper.xml", 1);
         newspaperTestProcessId = MockDatabase.insertTestProcess(NEWSPAPER_TEST_PROCESS_TITLE, 1, 1, rulesetId);
@@ -57,7 +56,6 @@ public class CalendarServiceIT {
     @AfterAll
     public static void cleanDatabase() throws Exception {
         ProcessTestUtils.removeTestProcess(newspaperTestProcessId);
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 

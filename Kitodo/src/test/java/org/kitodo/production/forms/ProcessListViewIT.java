@@ -43,13 +43,12 @@ public class ProcessListViewIT {
     private final ProcessListView processListView = new ProcessListView();
 
     /**
-     * Setup Database and start elasticsearch.
+     * Setup Database.
      *
      * @throws Exception If databaseConnection failed.
      */
     @BeforeAll
     public static void prepareDatabase() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
         addProcesses();
         SecurityTestUtils.addUserDataToSecurityContext(ServiceManager.getUserService().getById(1), 1);
@@ -81,13 +80,12 @@ public class ProcessListViewIT {
     }
 
     /**
-     * Cleanup the database and stop elasticsearch.
+     * Cleanup the database.
      *
-     * @throws Exception if elasticsearch could not been stopped.
+     * @throws Exception if the database could not be cleaned up.
      */
     @AfterAll
     public static void cleanDatabase() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 

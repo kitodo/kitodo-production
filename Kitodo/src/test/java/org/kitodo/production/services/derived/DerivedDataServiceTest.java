@@ -12,6 +12,7 @@
 package org.kitodo.production.services.derived;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -121,6 +122,65 @@ public class DerivedDataServiceTest {
         service.stop();
         waitFor(interrupted::get);
         assertEquals(DerivedDataService.Phase.STOPPED, service.getPhase());
+    }
+
+    @Test
+    public void shouldRunJobsOnlyOnRequestIfNotStartedForStartup() throws InterruptedException {
+        AtomicInteger runs = new AtomicInteger();
+        DerivedDataJob counting = job("counting", null, context -> runs.incrementAndGet());
+        DerivedDataService service = new DerivedDataService();
+        try {
+            service.start(List.of(counting), 500, 100, 1, 60, false);
+            assertEquals(DerivedDataService.Phase.IDLE, service.getPhase());
+            Thread.sleep(200);
+            assertEquals(0, runs.get());
+
+            assertTrue(service.runNow(counting));
+            waitFor(() -> runs.get() == 1 && service.getPhase() != DerivedDataService.Phase.RUNNING);
+            assertNotNull(service.getJobStatuses().get(0).lastSuccess());
+        } finally {
+            service.stop();
+        }
+    }
+
+    @Test
+    public void shouldQueueRequestedJobOnlyOnce() throws InterruptedException {
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch blockingStarted = new CountDownLatch(1);
+        AtomicInteger requestedRuns = new AtomicInteger();
+        DerivedDataJob blocking = job("blocking", null, context -> {
+            blockingStarted.countDown();
+            release.await();
+        });
+        DerivedDataJob requested = job("requested", null, context -> requestedRuns.incrementAndGet());
+        DerivedDataService service = new DerivedDataService();
+        try {
+            service.start(List.of(blocking, requested), 500, 100, 1, 60, false);
+            assertTrue(service.runNow(blocking));
+            assertTrue(blockingStarted.await(5, TimeUnit.SECONDS));
+            assertTrue(service.isRunning(blocking));
+
+            assertTrue(service.runNow(requested));
+            assertTrue(service.isQueued(requested));
+            assertFalse(service.runNow(requested), "A waiting job must not be queued twice");
+
+            release.countDown();
+            waitFor(() -> requestedRuns.get() == 1 && !service.isQueued(requested));
+            Thread.sleep(200);
+            assertEquals(1, requestedRuns.get());
+        } finally {
+            service.stop();
+        }
+    }
+
+    @Test
+    public void shouldNotRunJobsAfterStop() {
+        DerivedDataJob job = job("any", null, context -> {
+        });
+        DerivedDataService service = new DerivedDataService();
+        service.start(List.of(job), 500, 100, 1, 60, false);
+        service.stop();
+        assertFalse(service.runNow(job));
     }
 
     private static void waitFor(BooleanSupplier condition) throws InterruptedException {

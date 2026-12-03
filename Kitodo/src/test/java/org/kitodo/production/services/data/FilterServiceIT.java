@@ -14,18 +14,23 @@ package org.kitodo.production.services.data;
 import static org.awaitility.Awaitility.given;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.kitodo.MockDatabase;
 import org.kitodo.SecurityTestUtils;
 import org.kitodo.data.database.beans.Filter;
+import org.kitodo.data.database.beans.Process;
+import org.kitodo.data.database.beans.Task;
+import org.kitodo.data.database.enums.TaskStatus;
 import org.kitodo.data.database.exceptions.DAOException;
 import org.kitodo.production.services.ServiceManager;
+import org.primefaces.model.SortOrder;
 
 /**
  * Integration tests for FilterService.
@@ -38,7 +43,6 @@ public class FilterServiceIT {
 
     @BeforeAll
     public static void prepareDatabase() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
         MockDatabase.setUpAwaitility();
         SecurityTestUtils.addUserDataToSecurityContext(ServiceManager.getUserService().getById(1), 1);
@@ -47,7 +51,6 @@ public class FilterServiceIT {
 
     @AfterAll
     public static void cleanDatabase() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
         SecurityTestUtils.cleanSecurityContext();
     }
@@ -55,12 +58,6 @@ public class FilterServiceIT {
     @Test
     public void shouldCountAllFilters() throws DAOException {
         assertEquals(Long.valueOf(2), filterService.count(), "Filters were not counted correctly!");
-    }
-
-    @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldCountAllFiltersAccordingToQuery() throws Exception {
-        // TODO delete test stub
     }
 
     @Test
@@ -89,128 +86,143 @@ public class FilterServiceIT {
     }
 
     @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldBuildQueryAndFindByProcessServiceByProcessId() throws Exception {
-        // TODO delete test stub
+    public void shouldFindAllProcessesWithEmptyFilter() throws Exception {
+        assertEquals(List.of("DBConnectionTest", "First process", "Second process"), findProcesses(""));
     }
 
     @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldBuildQueryAndFindByProcessServiceByProjectTitle() throws Exception {
-        // TODO delete test stub
+    public void shouldHideClosedProcessesByDefault() throws Exception {
+        List<Process> processes = ServiceManager.getProcessService().loadData(0, 100, "title",
+            SortOrder.ASCENDING, Collections.emptyMap(), false, false);
+        assertEquals(List.of("First process", "Second process"), processes.stream().map(Process::getTitle).toList());
     }
 
     @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldBuildQueryAndFindByProcessServiceByProcessTitle() throws Exception {
-        // TODO delete test stub
+    public void shouldFindProcessesByProcessId() throws Exception {
+        assertEquals(List.of("First process"), findProcesses("id:1"));
+        assertEquals(List.of("First process", "Second process"), findProcesses("\"id:1-2\""));
     }
 
     @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldBuildQueryAndFindByProcessServiceByTaskTitle() throws Exception {
-        // TODO delete test stub
+    public void shouldFindProcessesByProjectTitle() throws Exception {
+        assertEquals(List.of("First process", "Second process"), findProcesses("\"project:First project\""));
+        assertEquals(Collections.emptyList(), findProcesses("project:First"));
     }
 
     @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldBuildQueryAndFindByProcessServiceByBatchId() throws Exception {
-        // TODO delete test stub
+    public void shouldFindProcessesByBeginningAndEndOfTitleWords() throws Exception {
+        assertEquals(List.of("First process"), findProcesses("process:First"));
+        assertEquals(List.of("Second process"), findProcesses("process:Sec"));
+        assertEquals(List.of("Second process"), findProcesses("process:econd"));
     }
 
     @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldBuildQueryAndFindByTitle() throws Exception {
-        // TODO delete test stub
+    public void shouldFindProcessesByTaskTitle() throws Exception {
+        assertEquals(List.of("Second process"), findProcesses("step:Additional"));
     }
 
     @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldBuildQueryAndFindByProcessServiceByProperty() throws Exception {
-        // TODO delete test stub
+    public void shouldFindProcessesByTaskStatus() throws Exception {
+        assertEquals(List.of("First process"), findProcesses("steplocked:Locked"));
+        assertEquals(List.of("Second process"), findProcesses("\"stepopen:Next Open\""));
+        assertEquals(List.of("First process"), findProcesses("stepinwork:Progress"));
+        assertEquals(List.of("First process"), findProcesses("stepdone:Finished"));
     }
 
     @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldBuildQueryAndFindByProcessServiceByMultipleConditions() throws Exception {
-        // TODO delete test stub
+    public void shouldFindProcessesByBatch() throws Exception {
+        assertEquals(List.of("First process"), findProcesses("\"batch:First batch\""));
+        assertEquals(List.of("First process", "Second process"), findProcesses("\"batch:Third batch\""));
+        assertEquals(List.of("First process", "Second process"), findProcesses("batch:3"));
     }
 
     @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldBuildQueryAndFindByTaskServiceByProcessId() throws Exception {
-        // TODO delete test stub
+    public void shouldFindProcessesByFreeWords() throws Exception {
+        // a task title of the second process
+        assertEquals(List.of("Second process"), findProcesses("Additional"));
+        // the title of the first process, and the project title of both
+        assertEquals(List.of("First process", "Second process"), findProcesses("First"));
+        // the compound of the project title "First project"
+        assertEquals(List.of("First process", "Second process"), findProcesses("firstproject"));
     }
 
     @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldBuildQueryAndFindByTaskServiceByProjectTitle() throws Exception {
-        // TODO delete test stub
+    public void shouldExcludeProcessesWithNegation() throws Exception {
+        assertEquals(List.of("DBConnectionTest", "First process"), findProcesses("-Additional"));
+        assertEquals(List.of("DBConnectionTest", "First process"), findProcesses("search:-Additional"));
+        assertEquals(List.of("DBConnectionTest", "Second process"), findProcesses("-id:1"));
     }
 
     @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldBuildQueryAndFindByTaskServiceByProcessTitle() throws Exception {
-        // TODO delete test stub
+    public void shouldCombineConditionsOfDifferentFields() throws Exception {
+        assertEquals(List.of("Second process"), findProcesses("\"project:First project\" -id:1"));
     }
 
     @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldBuildQueryAndFindByTaskServiceByTaskTitle() throws Exception {
-        // TODO delete test stub
+    public void shouldCombineAlternativesOfTheSameField() throws Exception {
+        assertEquals(List.of("DBConnectionTest", "First process"), findProcesses("\"id:1|id:3\""));
     }
 
     @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldBuildQueryAndFindByTaskServiceByProperty() throws Exception {
-        // TODO delete test stub
+    public void shouldCombineRepeatedFulltextFieldsAsAlternatives() throws Exception {
+        assertEquals(List.of("First process", "Second process"), findProcesses("\"process:First|process:Second\""));
+        assertEquals(List.of("First process", "Second process"), findProcesses("process:First process:Second"));
     }
 
     @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldBuildQueryAndFindByTaskServiceByClosedTasks() throws Exception {
-        // TODO delete test stub
+    public void shouldRequireAllWordsOfOneFilter() throws Exception {
+        assertEquals(List.of("First process"), findProcesses("\"process:First process\""));
+        assertEquals(Collections.emptyList(), findProcesses("\"process:First Second\""));
     }
 
     @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldBuildQueryAndFindByTaskServiceByOpenTasks() throws Exception {
-        // TODO delete test stub
+    public void shouldRequireAllFreeWords() throws Exception {
+        // "First" is in the project title of both, "Additional" a task of the second process
+        assertEquals(List.of("Second process"), findProcesses("First Additional"));
     }
 
     @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldBuildQueryAndFindByTaskServiceByInProgressTasks() throws Exception {
-        // TODO delete test stub
+    public void shouldExcludeEachNegatedFilterOfTheSameField() throws Exception {
+        assertEquals(List.of("DBConnectionTest"), findProcesses("-id:1 -id:2"));
+        assertEquals(List.of("DBConnectionTest"), findProcesses("-process:First -process:Second"));
     }
 
     @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldBuildQueryAndFindByTaskServiceByLockedTasks() throws Exception {
-        // TODO delete test stub
+    public void shouldFindTasksByProcessIdAndTitle() throws Exception {
+        List<String> tasksOfSecondProcess = List.of("Additional", "Next Open", "Processed and Some");
+        assertEquals(tasksOfSecondProcess, findTasks("id:2", null));
+        assertEquals(tasksOfSecondProcess, findTasks("process:Second", null));
     }
 
     @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldBuildQueryAndFindByTaskServiceWithDisjunctions() throws Exception {
-        // TODO delete test stub
+    public void shouldFindTasksByFreeWords() throws Exception {
+        assertEquals(List.of("Additional", "Next Open", "Processed and Some"), findTasks("Additional", null));
     }
 
     @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldBuildQueryAndFindByTaskServiceByMultipleConditions() throws Exception {
-        // TODO delete test stub
+    public void shouldFindTasksByMultipleConditions() throws Exception {
+        assertEquals(List.of("Additional", "Next Open", "Processed and Some"),
+            findTasks("\"project:First project\" -id:1", null));
     }
 
     @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldBuildQueryForDefaultConditions() throws Exception {
-        // TODO delete test stub
+    public void shouldFindTasksByStatus() throws Exception {
+        assertEquals(List.of("Locked"), findTasks("", TaskStatus.LOCKED));
+        assertEquals(List.of("Next Open", "Open"), findTasks("", TaskStatus.OPEN));
+        assertEquals(List.of("Processed and Some", "Progress"), findTasks("", TaskStatus.INWORK));
+        assertEquals(List.of("Additional", "Closed", "Finished"), findTasks("", TaskStatus.DONE));
     }
 
-    @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldBuildQueryForEmptyConditions() throws Exception {
-        // TODO delete test stub
+    private static List<String> findProcesses(String filter) throws DAOException {
+        List<Process> processes = ServiceManager.getProcessService().loadData(0, 100, "title", SortOrder.ASCENDING,
+            Map.of("filter", filter), true, true);
+        return processes.stream().map(Process::getTitle).toList();
+    }
+
+    private static List<String> findTasks(String filter, TaskStatus taskStatus) throws DAOException {
+        List<TaskStatus> taskStatuses = Objects.nonNull(taskStatus) ? List.of(taskStatus) : null;
+        List<Task> tasks = ServiceManager.getTaskService().loadData(0, 100, "title", SortOrder.ASCENDING,
+            Map.of("filter", filter), false, false, true, taskStatuses);
+        return tasks.stream().map(Task::getTitle).toList();
     }
 }

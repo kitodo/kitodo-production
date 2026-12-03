@@ -42,11 +42,6 @@ public class UserDAO extends BaseDAO<User> {
     }
 
     @Override
-    public List<User> getAllNotIndexed(int offset, int size) {
-        throw new UnsupportedOperationException();
-    }
-
-    @Override
     public void remove(User user) throws DAOException {
         user.selfDestruct();
         save(user);

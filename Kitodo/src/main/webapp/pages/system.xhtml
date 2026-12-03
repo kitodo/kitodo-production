@@ -18,7 +18,6 @@
         xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
         xmlns:p="http://primefaces.org/ui">
     <f:metadata>
-        <f:viewAction action="#{indexingForm.updateView()}"/>
         <!--@elvariable id="workflowId" type="int"-->
         <f:viewParam name="workflowId"/>
         <f:viewAction action="#{MigrationForm.setRedirectFromWorkflow(workflowId)}"/>
@@ -43,7 +42,7 @@
                    rendered="#{SecurityAccessController.hasAuthorityToViewTermsPage()}">
                 <ui:include src="/WEB-INF/templates/includes/system/legalTextEditor.xhtml" />
             </p:tab>
-            <p:tab id="indexingTab" title="#{msgs.indexing}"
+            <p:tab id="indexingTab" title="#{msgs.derivedData}"
                    rendered="#{SecurityAccessController.hasAuthorityToViewIndexPage()}">
                 <ui:include src="/WEB-INF/templates/includes/system/indexing.xhtml" />
             </p:tab>

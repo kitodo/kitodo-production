@@ -20,6 +20,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.apache.commons.collections4.ListUtils;
 import org.apache.logging.log4j.LogManager;
@@ -52,6 +53,10 @@ import org.springframework.scheduling.support.CronExpression;
  * <p>
  * The fingerprints of external data are read by several threads in parallel: on
  * a network drive, most of the time of a check is spent waiting for the server.
+ *
+ * <p>
+ * If a full rebuild was requested, the run first marks all rows as outdated, so
+ * that phase 2 derives all of them again. The rows keep their data until then.
  */
 public class DerivedTableJob implements DerivedDataJob {
     private static final Logger logger = LogManager.getLogger(DerivedTableJob.class);
@@ -73,6 +78,7 @@ public class DerivedTableJob implements DerivedDataJob {
 
     private final DerivedDAO<?> dao;
     private final CronExpression schedule;
+    private final AtomicBoolean fullRebuildRequested = new AtomicBoolean();
 
     /**
      * Creates a job for a table of derived data.
@@ -97,16 +103,51 @@ public class DerivedTableJob implements DerivedDataJob {
         return schedule;
     }
 
+    /**
+     * Returns the DAO of the table.
+     *
+     * @return the DAO
+     */
+    public DerivedDAO<?> getDao() {
+        return dao;
+    }
+
+    /**
+     * Requests that the next run derives all rows again.
+     */
+    public void requestFullRebuild() {
+        fullRebuildRequested.set(true);
+    }
+
+    /**
+     * Returns whether a full rebuild was requested, but has not started yet.
+     *
+     * @return whether a full rebuild is pending
+     */
+    public boolean isFullRebuildRequested() {
+        return fullRebuildRequested.get();
+    }
+
     @Override
     public void run(DerivedDataJobContext context) throws InterruptedException {
-        context.setStep("missing rows");
+        if (fullRebuildRequested.getAndSet(false)) {
+            context.setStep("markOutdated");
+            try {
+                long marked = dao.markAllOutdated();
+                logger.info("Rebuild of {}: {} rows marked as outdated", getName(), marked);
+            } catch (DAOException | RuntimeException e) {
+                fullRebuildRequested.set(true);
+                throw new IllegalStateException("cannot mark the rows of " + getName() + " as outdated", e);
+            }
+        }
+        context.setStep("missing");
         deriveAll(dao::getIdsWithoutRow, dao::derive, context);
-        context.setStep("outdated rows");
+        context.setStep("outdated");
         deriveAll(dao::getIdsOfOutdatedRows, dao::derive, context);
-        context.setStep("failed rows");
+        context.setStep("failed");
         deriveAll(dao::getIdsOfFailedRows, dao::deriveFailedAgain, context);
         if (Objects.nonNull(dao.getDerivation().getFingerprintAttribute())) {
-            context.setStep("changed external data");
+            context.setStep("changedExternal");
             deriveChangedFingerprints(context);
         }
     }

@@ -60,7 +60,6 @@ public class NewspaperMigrationTaskIT {
 
         moveOriginMetadataDirectoryAside();
         FileUtils.copyDirectory(TEST_DATAFILES_DIRECTORY, METADATA_DIRECTORY);
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
         addNewspaperDatabase();
         User user = ServiceManager.getUserService().getById(1);
@@ -131,7 +130,6 @@ public class NewspaperMigrationTaskIT {
 
     @AfterAll
     public static void cleanDatabase() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
         restoreMetadataDirectoryContents();
         SecurityTestUtils.cleanSecurityContext();

@@ -63,11 +63,6 @@ public class MappingFileDAO extends BaseDAO<MappingFile> {
      * @param size   amount of results
      * @return constrained list of persisted beans
      */
-    @Override
-    public List<MappingFile> getAllNotIndexed(int offset, int size) throws DAOException {
-        return getAll();
-    }
-
     /**
      * Removes BaseBean object specified by the given id from the database.
      *
