@@ -698,47 +698,58 @@ public enum ParameterCore implements ParameterInterface {
 
     /**
      * Whether the derived data of processes (such as the search tokens) is checked
-     * and rebuilt in the background after startup. Boolean, defaults to
+     * and rebuilt in the background. If not, it is only checked when an
+     * administrator starts the check. Boolean, defaults to {@code true}.
+     */
+    DERIVED_DATA_REBUILD_ENABLED(new Parameter<>("derivedData.rebuild.enabled", true)),
+
+    /**
+     * Whether the background rebuild checks the derived data once right after
+     * startup. Boolean, defaults to {@code true}.
+     */
+    DERIVED_DATA_REBUILD_STARTUP_ENABLED(new Parameter<>("derivedData.rebuild.startup.enabled", true)),
+
+    /**
+     * Whether the background rebuild checks the derived data regularly, at the
+     * times of {@link #DERIVED_DATA_REBUILD_SCHEDULE_CRON}. Boolean, defaults to
      * {@code true}.
      */
-    DERIVED_DATA_BACKGROUND_REBUILD(new Parameter<>("derivedData.backgroundRebuild", true)),
+    DERIVED_DATA_REBUILD_SCHEDULE_ENABLED(new Parameter<>("derivedData.rebuild.schedule.enabled", true)),
+
+    /**
+     * When the background rebuild checks the derived data regularly (missing and
+     * outdated rows, and meta.xml files modified outside of Kitodo), as a cron
+     * expression with six fields (second, minute, hour, day of month, month, day
+     * of week) or a macro like {@code @daily}, see Spring's
+     * {@code CronExpression}. Defaults to every hour.
+     */
+    DERIVED_DATA_REBUILD_SCHEDULE_CRON(new Parameter<>("derivedData.rebuild.schedule.cron", "0 0 * * * *")),
+
+    /**
+     * Share of the time, in percent, that the background rebuild works while it
+     * derives rows. After each step, it pauses in proportion to how long the step
+     * took. Integer from 1 to 100, defaults to 50; 100 means no pauses.
+     */
+    DERIVED_DATA_REBUILD_INGEST_LOAD(new Parameter<>("derivedData.rebuild.ingest.load", 50)),
 
     /**
      * Number of processes the background rebuild derives in one step. Integer,
      * defaults to 500.
      */
-    DERIVED_DATA_BACKGROUND_REBUILD_BATCH_SIZE(new Parameter<>("derivedData.backgroundRebuild.batchSize", 500)),
-
-    /**
-     * Share of the time, in percent, that the background rebuild works. After each
-     * step, it pauses in proportion to how long the step took. Integer from 1 to
-     * 100, defaults to 50; 100 means no pauses.
-     */
-    DERIVED_DATA_BACKGROUND_REBUILD_LOAD(new Parameter<>("derivedData.backgroundRebuild.load", 50)),
-
-    /**
-     * When to check the derived data again (missing and outdated rows, and
-     * meta.xml files modified outside of Kitodo), as a cron expression with six
-     * fields (second, minute, hour, day of month, month, day of week) or a macro
-     * like {@code @daily}, see Spring's {@code CronExpression}. Defaults to every
-     * hour; empty means to check only once after startup.
-     */
-    DERIVED_DATA_BACKGROUND_REBUILD_CHECK_SCHEDULE(
-            new Parameter<>("derivedData.backgroundRebuild.checkSchedule", "0 0 * * * *")),
+    DERIVED_DATA_REBUILD_INGEST_BATCH(new Parameter<>("derivedData.rebuild.ingest.batch", 500)),
 
     /**
      * Number of threads that check meta.xml modification times in parallel. On a
      * network drive, parallel checks are much faster. Integer, defaults to 4.
      */
-    DERIVED_DATA_BACKGROUND_REBUILD_CHECK_THREADS(new Parameter<>("derivedData.backgroundRebuild.checkThreads", 4)),
+    DERIVED_DATA_REBUILD_CHECK_THREADS(new Parameter<>("derivedData.rebuild.check.threads", 4)),
 
     /**
      * Seconds to wait for the modification times of one chunk of 1000 meta.xml
      * files. If a network drive does not respond, the chunk is skipped and checked
      * again in the next run. Integer, defaults to 60.
      */
-    DERIVED_DATA_BACKGROUND_REBUILD_CHECK_TIMEOUT_SECONDS(
-            new Parameter<>("derivedData.backgroundRebuild.checkTimeout.seconds", 60));
+    DERIVED_DATA_REBUILD_CHECK_TIMEOUT(new Parameter<>("derivedData.rebuild.check.timeout", 60));
 
     private final Parameter<?> parameter;
 

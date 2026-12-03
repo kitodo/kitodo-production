@@ -52,7 +52,7 @@ import org.springframework.scheduling.support.CronExpression;
  * <p>
  * Every table of derived data in the {@link DerivedDataRegistry} gets a
  * {@link DerivedTableJob} with the schedule
- * {@code derivedData.backgroundRebuild.checkSchedule}. Other jobs can be added
+ * {@code derivedData.rebuild.schedule.cron}. Other jobs can be added
  * with {@link #addJob(DerivedDataJob)} before the service is started.
  *
  * <p>
@@ -68,9 +68,9 @@ import org.springframework.scheduling.support.CronExpression;
  * <p>
  * The jobs work in steps, each with short transactions, and pause after each
  * step in proportion to how long the step took (see
- * {@code derivedData.backgroundRebuild.load}), so that other requests are still
+ * {@code derivedData.rebuild.ingest.load}), so that other requests are still
  * served quickly. The service is enabled by default and can be switched off
- * with {@code derivedData.backgroundRebuild=false} in kitodo_config.properties.
+ * with {@code derivedData.rebuild.enabled=false} in kitodo_config.properties.
  */
 public class DerivedDataService {
     private static final Logger logger = LogManager.getLogger(DerivedDataService.class);
@@ -146,7 +146,7 @@ public class DerivedDataService {
      * @return whether jobs run at startup and on their schedule
      */
     public boolean isEnabled() {
-        return ConfigCore.getBooleanParameterOrDefaultValue(ParameterCore.DERIVED_DATA_BACKGROUND_REBUILD);
+        return ConfigCore.getBooleanParameterOrDefaultValue(ParameterCore.DERIVED_DATA_REBUILD_ENABLED);
     }
 
     /**
@@ -162,8 +162,14 @@ public class DerivedDataService {
             return;
         }
         CronExpression checkSchedule = parseSchedule(
-            ConfigCore.getParameterOrDefaultValue(ParameterCore.DERIVED_DATA_BACKGROUND_REBUILD_CHECK_SCHEDULE));
-        start(createJobs(checkSchedule), true);
+            ConfigCore.getParameterOrDefaultValue(ParameterCore.DERIVED_DATA_REBUILD_SCHEDULE_CRON));
+        boolean atStartup = ConfigCore.getBooleanParameterOrDefaultValue(
+            ParameterCore.DERIVED_DATA_REBUILD_STARTUP_ENABLED);
+        boolean scheduled = ConfigCore.getBooleanParameterOrDefaultValue(
+            ParameterCore.DERIVED_DATA_REBUILD_SCHEDULE_ENABLED);
+        logger.info("Background rebuild of derived data: check at startup {}, regular checks {}",
+            atStartup ? "on" : "off", scheduled ? "on" : "off");
+        start(createJobs(checkSchedule), atStartup, scheduled);
     }
 
     /**
@@ -181,7 +187,7 @@ public class DerivedDataService {
             return false;
         }
         if (Objects.isNull(scheduler)) {
-            start(getJobs(), false);
+            start(getJobs(), false, false);
         }
         if (!jobs.contains(job) || !queued.add(job)) {
             return false;
@@ -238,14 +244,14 @@ public class DerivedDataService {
         return allJobs;
     }
 
-    private void start(List<DerivedDataJob> jobsToRun, boolean runAtStartup) {
+    private void start(List<DerivedDataJob> jobsToRun, boolean runAtStartup, boolean scheduled) {
         start(jobsToRun,
-            ConfigCore.getIntParameterOrDefaultValue(ParameterCore.DERIVED_DATA_BACKGROUND_REBUILD_BATCH_SIZE),
-            ConfigCore.getIntParameterOrDefaultValue(ParameterCore.DERIVED_DATA_BACKGROUND_REBUILD_LOAD),
-            ConfigCore.getIntParameterOrDefaultValue(ParameterCore.DERIVED_DATA_BACKGROUND_REBUILD_CHECK_THREADS),
+            ConfigCore.getIntParameterOrDefaultValue(ParameterCore.DERIVED_DATA_REBUILD_INGEST_BATCH),
+            ConfigCore.getIntParameterOrDefaultValue(ParameterCore.DERIVED_DATA_REBUILD_INGEST_LOAD),
+            ConfigCore.getIntParameterOrDefaultValue(ParameterCore.DERIVED_DATA_REBUILD_CHECK_THREADS),
             ConfigCore.getIntParameterOrDefaultValue(
-                ParameterCore.DERIVED_DATA_BACKGROUND_REBUILD_CHECK_TIMEOUT_SECONDS),
-            runAtStartup);
+                ParameterCore.DERIVED_DATA_REBUILD_CHECK_TIMEOUT),
+            runAtStartup, scheduled);
     }
 
     /**
@@ -254,16 +260,16 @@ public class DerivedDataService {
      */
     synchronized void start(List<DerivedDataJob> jobsToRun, int batchSize, int load, int checkThreads,
             int checkTimeoutSeconds) {
-        start(jobsToRun, batchSize, load, checkThreads, checkTimeoutSeconds, true);
+        start(jobsToRun, batchSize, load, checkThreads, checkTimeoutSeconds, true, true);
     }
 
     /**
      * Starts the background thread for the given jobs. If {@code runAtStartup} is
-     * set, each job runs once now, in the given order, and then on its schedule;
-     * otherwise, jobs run only on request.
+     * set, each job runs once now, in the given order. If {@code scheduled} is
+     * set, each job with a schedule runs on it. Jobs can always be run on request.
      */
     synchronized void start(List<DerivedDataJob> jobsToRun, int batchSize, int load, int checkThreads,
-            int checkTimeoutSeconds, boolean runAtStartup) {
+            int checkTimeoutSeconds, boolean runAtStartup, boolean scheduled) {
         this.batchSize = batchSize;
         this.load = load;
         this.checkThreads = checkThreads;
@@ -280,19 +286,22 @@ public class DerivedDataService {
         taskScheduler.setErrorHandler(error -> logger.error("Unexpected error in background job", error));
         taskScheduler.initialize();
         scheduler = taskScheduler;
-        anyScheduled = jobs.stream().anyMatch(job -> Objects.nonNull(job.getSchedule()));
+        anyScheduled = scheduled && jobs.stream().anyMatch(job -> Objects.nonNull(job.getSchedule()));
         if (!runAtStartup) {
             phase = Phase.IDLE;
-            return;
+        } else {
+            phase = Phase.RUNNING;
+            pendingStartupRuns.set(jobs.size());
+            for (DerivedDataJob job : jobs) {
+                taskScheduler.execute(() -> {
+                    runJob(job);
+                    pendingStartupRuns.decrementAndGet();
+                    updateIdlePhase();
+                });
+            }
         }
-        phase = Phase.RUNNING;
-        pendingStartupRuns.set(jobs.size());
-        for (DerivedDataJob job : jobs) {
-            taskScheduler.execute(() -> {
-                runJob(job);
-                pendingStartupRuns.decrementAndGet();
-                updateIdlePhase();
-            });
+        if (!scheduled) {
+            return;
         }
         for (DerivedDataJob job : jobs) {
             if (Objects.nonNull(job.getSchedule())) {

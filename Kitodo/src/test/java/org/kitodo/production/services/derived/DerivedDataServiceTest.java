@@ -125,12 +125,30 @@ public class DerivedDataServiceTest {
     }
 
     @Test
+    public void shouldRunJobsOnlyOnScheduleIfNotRunAtStartup() throws InterruptedException {
+        AtomicInteger yearlyRuns = new AtomicInteger();
+        AtomicInteger secondlyRuns = new AtomicInteger();
+        DerivedDataService service = new DerivedDataService();
+        try {
+            service.start(List.of(job("yearly", CronExpression.parse("0 0 0 1 1 *"),
+                context -> yearlyRuns.incrementAndGet()), job("secondly", CronExpression.parse("* * * * * *"),
+                    context -> secondlyRuns.incrementAndGet())), 500, 100, 1, 60, false, true);
+            assertEquals(DerivedDataService.Phase.IDLE, service.getPhase());
+            waitFor(() -> secondlyRuns.get() >= 1);
+            assertEquals(0, yearlyRuns.get(), "a job must not run at startup, only on its schedule");
+            assertEquals(DerivedDataService.Phase.IDLE, service.getPhase());
+        } finally {
+            service.stop();
+        }
+    }
+
+    @Test
     public void shouldRunJobsOnlyOnRequestIfNotStartedForStartup() throws InterruptedException {
         AtomicInteger runs = new AtomicInteger();
         DerivedDataJob counting = job("counting", null, context -> runs.incrementAndGet());
         DerivedDataService service = new DerivedDataService();
         try {
-            service.start(List.of(counting), 500, 100, 1, 60, false);
+            service.start(List.of(counting), 500, 100, 1, 60, false, false);
             assertEquals(DerivedDataService.Phase.IDLE, service.getPhase());
             Thread.sleep(200);
             assertEquals(0, runs.get());
@@ -155,7 +173,7 @@ public class DerivedDataServiceTest {
         DerivedDataJob requested = job("requested", null, context -> requestedRuns.incrementAndGet());
         DerivedDataService service = new DerivedDataService();
         try {
-            service.start(List.of(blocking, requested), 500, 100, 1, 60, false);
+            service.start(List.of(blocking, requested), 500, 100, 1, 60, false, false);
             assertTrue(service.runNow(blocking));
             assertTrue(blockingStarted.await(5, TimeUnit.SECONDS));
             assertTrue(service.isRunning(blocking));
@@ -178,7 +196,7 @@ public class DerivedDataServiceTest {
         DerivedDataJob job = job("any", null, context -> {
         });
         DerivedDataService service = new DerivedDataService();
-        service.start(List.of(job), 500, 100, 1, 60, false);
+        service.start(List.of(job), 500, 100, 1, 60, false, false);
         service.stop();
         assertFalse(service.runNow(job));
     }
