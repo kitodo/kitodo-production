@@ -368,7 +368,12 @@ public class ProcessFieldedMetadata extends ProcessDetail implements Serializabl
                     data = new ProcessSelectMetadata(this, simpleMetadataView, simpleValues(values), dependent);
                     break;
                 case BOOLEAN:
-                    data = new ProcessBooleanMetadata(this, simpleMetadataView, oneValue(values, MetadataEntry.class));
+                    ProcessBooleanMetadata booleanMetadata = new ProcessBooleanMetadata(this, simpleMetadataView,
+                        oneValue(values, MetadataEntry.class));
+                    if (values.isEmpty() && additionallySelectedFields.contains(simpleMetadataView.getId())) {
+                        booleanMetadata.setActive(simpleMetadataView.getBooleanDefaultValue());
+                    }
+                    data = booleanMetadata;
                     break;
                 case DATE:
                     data = new ProcessDateMetadata(this, simpleMetadataView, oneValue(values, MetadataEntry.class));
