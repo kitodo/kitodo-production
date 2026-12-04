@@ -34,11 +34,11 @@ import org.kitodo.config.ConfigCore;
 import org.kitodo.config.enums.ParameterCore;
 import org.kitodo.data.database.beans.Process;
 import org.kitodo.data.database.persistence.HibernateUtil;
-import org.kitodo.selenium.testframework.helper.ScreenshotTestWatcher;
+import org.kitodo.selenium.testframework.helper.ScreenshotOnFailureExtension;
 
 import static org.awaitility.Awaitility.await;
 
-@ExtendWith(ScreenshotTestWatcher.class)
+@ExtendWith(ScreenshotOnFailureExtension.class)
 public class BaseTestSelenium {
 
     private static final Logger logger = LogManager.getLogger(BaseTestSelenium.class);
