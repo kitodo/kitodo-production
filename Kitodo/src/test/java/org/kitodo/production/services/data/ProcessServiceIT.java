@@ -226,12 +226,6 @@ public class ProcessServiceIT {
     }
 
     @Test
-    @Disabled("Only used in SearchResultForm, which was thrown out. No new implementation here")
-    public void shouldFindByMetadataContent() throws Exception {
-        // TODO delete test stub
-    }
-
-    @Test
     public void shouldFindByLongNumberInMetadata() throws Exception {
         int processId = MockDatabase.insertTestProcess("Test process", 1, 1, 1);
         ProcessTestUtils.copyTestMetadataFile(processId, ProcessTestUtils.testFileForLongNumbers);
@@ -242,60 +236,6 @@ public class ProcessServiceIT {
         assertEquals(1, processService
                 .findByMetadata(Collections.singletonMap("CatalogIDDigital", "999999999999999999999999991")).size(), processNotFound);
         ProcessTestUtils.removeTestProcess(processId);
-    }
-
-    @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldFindProcessWithUnderscore() throws Exception {
-        // TODO delete test stub
-    }
-
-    @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldFindByProjectTitleWithWildcard() throws Exception {
-        // TODO delete test stub
-    }
-
-    @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldNotFindByAnything() throws Exception {
-        // TODO delete test stub
-    }
-
-    @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldFindByMetadataGroupContent() throws Exception {
-        // TODO delete test stub
-    }
-
-    @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldFindByProperty() throws Exception {
-        // TODO delete test stub
-    }
-
-    @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldNotFindByWrongPropertyTitle() throws Exception {
-        // TODO delete test stub
-    }
-
-    @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldNotFindByWrongPropertyTitleAndValue() throws Exception {
-        // TODO delete test stub
-    }
-
-    @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldNotFindByTokenizedPropertyTitle() throws Exception {
-        // TODO delete test stub
-    }
-
-    @Test
-    @Disabled("functionality nowhere used, no longer implemented")
-    public void shouldNotFindByTokenizedPropertyTitleAndWrongValue() throws Exception {
-        // TODO delete test stub
     }
 
     @Test

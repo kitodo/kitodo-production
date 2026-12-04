@@ -30,6 +30,7 @@ import org.kitodo.data.database.beans.Task;
 import org.kitodo.data.database.enums.TaskStatus;
 import org.kitodo.data.database.exceptions.DAOException;
 import org.kitodo.production.services.ServiceManager;
+import org.kitodo.test.utils.ProcessTestUtils;
 import org.primefaces.model.SortOrder;
 
 /**
@@ -40,6 +41,8 @@ public class FilterServiceIT {
     private static final FilterService filterService = ServiceManager.getFilterService();
 
     private static final String filterValue = "\"id:1\"";
+
+    private static final String TEST_METADATA_FILE = "testMetadataFileServiceTest.xml";
 
     @BeforeAll
     public static void prepareDatabase() throws Exception {
@@ -200,6 +203,48 @@ public class FilterServiceIT {
     }
 
     @Test
+    public void shouldFindProcessesByMetadataContent() throws Exception {
+        int processId = insertProcessWithMetadata("Process with metadata");
+        try {
+            // a value of the metadata TitleDocMainShort in meta.xml
+            assertEquals(List.of("Process with metadata"), findProcesses("SecondMetaShort"));
+            assertEquals(List.of("Process with metadata"), findProcesses("TitleDocMainShort:SecondMetaShort"));
+            assertEquals(Collections.emptyList(), findProcesses("TitleDocMain:SecondMetaShort"));
+        } finally {
+            ProcessTestUtils.removeTestProcess(processId);
+        }
+    }
+
+    @Test
+    public void shouldFindProcessesByMetadataGroupContent() throws Exception {
+        int processId = insertProcessWithMetadata("Process with metadata group");
+        try {
+            // a value of the metadata PersonalName in the metadata group Person in meta.xml
+            assertEquals(List.of("Process with metadata group"), findProcesses("August"));
+            assertEquals(List.of("Process with metadata group"), findProcesses("PersonalName:August"));
+        } finally {
+            ProcessTestUtils.removeTestProcess(processId);
+        }
+    }
+
+    @Test
+    public void shouldNotFindProcessesByUnknownWord() throws Exception {
+        assertEquals(Collections.emptyList(), findProcesses("Nope"));
+    }
+
+    @Test
+    public void shouldFindProcessesByTitleWithHyphenAndUnderscore() throws Exception {
+        int processId = MockDatabase.insertTestProcess("Title-with-hyphen_and_underscore", 1, 1, 1);
+        try {
+            // "ith" is the end of the title word "with", "hyphen" a whole title word, "an" is too short and ignored
+            assertEquals(List.of("Title-with-hyphen_and_underscore"), findProcesses("ith-hyphen_an"));
+            assertEquals(List.of("Title-with-hyphen_and_underscore"), findProcesses("process:ith-hyphen_an"));
+        } finally {
+            ProcessTestUtils.removeTestProcess(processId);
+        }
+    }
+
+    @Test
     public void shouldFindTasksByMultipleConditions() throws Exception {
         assertEquals(List.of("Additional", "Next Open", "Processed and Some"),
             findTasks("\"project:First project\" -id:1", null));
@@ -211,6 +256,17 @@ public class FilterServiceIT {
         assertEquals(List.of("Next Open", "Open"), findTasks("", TaskStatus.OPEN));
         assertEquals(List.of("Processed and Some", "Progress"), findTasks("", TaskStatus.INWORK));
         assertEquals(List.of("Additional", "Closed", "Finished"), findTasks("", TaskStatus.DONE));
+    }
+
+    /**
+     * Inserts a process into the first project and copies a meta.xml file into
+     * its directory. Saving the process again derives its search data, now
+     * including the metadata.
+     */
+    private static int insertProcessWithMetadata(String title) throws Exception {
+        int processId = MockDatabase.insertTestProcess(title, 1, 1, 1);
+        ProcessTestUtils.copyTestMetadataFile(processId, TEST_METADATA_FILE);
+        return processId;
     }
 
     private static List<String> findProcesses(String filter) throws DAOException {
