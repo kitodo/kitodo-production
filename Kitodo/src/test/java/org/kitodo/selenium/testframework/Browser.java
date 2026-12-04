@@ -15,7 +15,6 @@ import static org.awaitility.Awaitility.await;
 
 import java.io.File;
 import java.io.IOException;
-import java.net.URISyntaxException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -25,11 +24,9 @@ import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
 import org.apache.commons.io.FileUtils;
-import org.apache.commons.lang3.SystemUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.kitodo.selenium.testframework.enums.BrowserType;
-import org.kitodo.selenium.testframework.helper.WebDriverProvider;
 import org.openqa.selenium.By;
 import org.openqa.selenium.Dimension;
 import org.openqa.selenium.NoAlertPresentException;
@@ -61,8 +58,6 @@ public class Browser {
     private static final int DELAY_INDEXING = 3000;
     private static final String USER_DIR = System.getProperty("user.dir");
     public static final String DOWNLOAD_DIR = USER_DIR + "/target/downloads/";
-    private static final String DRIVER_DIR = USER_DIR + "/target/extracts/";
-    private static final String GECKO_DRIVER_VERSION = "0.19.1";
 
     private static Actions actions;
 
@@ -71,7 +66,7 @@ public class Browser {
     /**
      * Provides the web driver, sets timeout and window size.
      */
-    public static void Initialize() throws IOException, URISyntaxException {
+    public static void Initialize() {
         if (BROWSER_TYPE.equals(BrowserType.CHROME)) {
             ChromeOptions options = getChromeOptions();
 
@@ -86,7 +81,14 @@ public class Browser {
         }
 
         if (BROWSER_TYPE.equals(BrowserType.FIREFOX)) {
-            provideGeckoDriver(); // can remain for now
+            FirefoxProfile profile = new FirefoxProfile();
+            profile.setPreference("browser.helperApps.alwaysAsk.force", false);
+            profile.setPreference("browser.download.dir", DOWNLOAD_DIR);
+
+            FirefoxOptions options = new FirefoxOptions();
+            options.setProfile(profile);
+
+            webDriver = new FirefoxDriver(options);
         }
         actions = new Actions(webDriver);
         webDriver.manage().timeouts().implicitlyWait(Duration.ofSeconds(10));
@@ -102,26 +104,6 @@ public class Browser {
         ChromeOptions options = new ChromeOptions();
         options.setExperimentalOption("prefs", chromePrefs);
         return options;
-    }
-
-    private static void provideGeckoDriver() throws IOException, URISyntaxException {
-        String driverFileName = "geckodriver";
-        if (SystemUtils.IS_OS_WINDOWS) {
-            driverFileName = driverFileName.concat(".exe");
-        }
-        File driverFile = new File(DRIVER_DIR + driverFileName);
-        if (!driverFile.exists()) {
-            WebDriverProvider.provideGeckoDriver(GECKO_DRIVER_VERSION, DOWNLOAD_DIR, DRIVER_DIR);
-        }
-
-        FirefoxProfile profile = new FirefoxProfile();
-        profile.setPreference("browser.helperApps.alwaysAsk.force", false);
-        profile.setPreference("browser.download.dir", DOWNLOAD_DIR);
-
-        FirefoxOptions options = new FirefoxOptions();
-        options.setProfile(profile);
-
-        webDriver = new FirefoxDriver(options);
     }
 
     public static boolean isAlertPresent() {
