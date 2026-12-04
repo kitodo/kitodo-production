@@ -36,14 +36,12 @@ public class TemplateServiceIT {
 
     @BeforeAll
     public static void prepareDatabase() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
         SecurityTestUtils.addUserDataToSecurityContext(ServiceManager.getUserService().getById(1), 1);
     }
 
     @AfterAll
     public static void cleanDatabase() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 

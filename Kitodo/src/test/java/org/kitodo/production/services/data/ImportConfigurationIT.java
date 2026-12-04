@@ -36,7 +36,6 @@ public class ImportConfigurationIT {
      */
     @BeforeAll
     public static void prepareDatabase() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertRolesFull();
         MockDatabase.insertMappingFiles();
         MockDatabase.insertImportConfigurations();
@@ -82,7 +81,6 @@ public class ImportConfigurationIT {
      */
     @AfterAll
     public static void cleanDatabase() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 

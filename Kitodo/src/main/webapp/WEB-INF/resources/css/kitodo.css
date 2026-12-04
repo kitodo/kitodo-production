@@ -4623,6 +4623,30 @@ System page
     table-layout: auto;
 }
 
+#derivedDataTable {
+    border-collapse: collapse;
+}
+
+#derivedDataTable td {
+    padding: 4px 8px;
+    vertical-align: middle;
+    white-space: nowrap;
+}
+
+#derivedDataTable .derived-data-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+#derivedDataTable td:first-child {
+    padding-left: 0;
+}
+
+#derivedDataTable .ui-button + .ui-button {
+    margin-left: 8px;
+}
+
 #createTemplatePopup input {
     border: 0;
     margin: 0;

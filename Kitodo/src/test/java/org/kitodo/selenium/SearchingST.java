@@ -114,7 +114,7 @@ public class SearchingST extends BaseTestSelenium {
      * Checks that a case insensitive filter for task status works.
      */
     @Test
-    @Disabled("Fails frequently although is error-free")
+    @Disabled("H2 compares task titles case-sensitively, unlike MariaDB, so this only passes on MariaDB")
     public void caseInsensitiveFilterTaskStatus() throws Exception {
         processesPage.goTo();
         processesPage.applyFilter("\"stepinwork:pRoGrEsS\"");
@@ -132,7 +132,6 @@ public class SearchingST extends BaseTestSelenium {
      * Checks whether adding and removing filters work on the processes page.
      */
     @Test
-    @Disabled("GUI behaves randomly completely differently")
     public void addAndRemoveFilters() throws Exception {
         processesPage.goTo();
         processesPage.applyFilter("\"id:to be removed\"");

@@ -86,7 +86,6 @@ public class ProcessServiceIT {
         if (!SystemUtils.IS_OS_WINDOWS) {
             ExecutionPermission.setExecutePermission(script);
         }
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
         testProcessIds = MockDatabase.insertProcessesForHierarchyTests();
         ProcessTestUtils.copyHierarchyTestFiles(testProcessIds);
@@ -103,7 +102,6 @@ public class ProcessServiceIT {
     @AfterAll
     public static void cleanDatabase() throws Exception {
         ProcessTestUtils.removeTestProcess(testProcessIds.get(MockDatabase.HIERARCHY_PARENT));
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
         fileService.delete(URI.create("1"));
         if (!SystemUtils.IS_OS_WINDOWS) {
@@ -219,7 +217,6 @@ public class ProcessServiceIT {
 
     @Test
     public void shouldFindByMetadata() throws Exception {
-        Thread.sleep(2000);
         assertEquals(3, processService.findByMetadata(Collections.singletonMap("TSL_ATS", "Proc")).size(), processNotFound);
     }
 
@@ -238,7 +235,6 @@ public class ProcessServiceIT {
     public void shouldFindByLongNumberInMetadata() throws Exception {
         int processId = MockDatabase.insertTestProcess("Test process", 1, 1, 1);
         ProcessTestUtils.copyTestMetadataFile(processId, ProcessTestUtils.testFileForLongNumbers);
-        Thread.sleep(2000);
         assertEquals(1, processService
                 .findByMetadata(Collections.singletonMap("CatalogIDDigital", "999999999999999991")).size(), processNotFound);
         assertEquals(1, processService

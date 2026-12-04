@@ -12,91 +12,81 @@
 -->
 
 <ui:composition
-        xmlns:f="http://xmlns.jcp.org/jsf/core"
         xmlns:h="http://xmlns.jcp.org/jsf/html"
         xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
         xmlns:p="http://primefaces.org/ui">
-    <p:importEnum type="org.kitodo.production.enums.IndexStates" allSuffix="ALL_ENUM_VALUES"/>
-    <p:importEnum type="org.kitodo.production.enums.ObjectType" var="objectTypeEnum"/>
-    <p:panel id="listWrapper">
-        <h:outputScript name="js/indexing.js"/>
-        <h:form id="indexing_form">
-            <ui:fragment rendered="#{empty indexingForm.serverInformation}">
-                <h:outputText value="The elastic search server is not running."/>
-            </ui:fragment>
-            <ui:fragment rendered="#{not empty indexingForm.serverInformation}">
-                <p:panel widgetVar="indexingTable" id="indexingTable">
-                    <table id="indexingTable">
-                        <thead>
-                        <tr>
-                            <th><h:outputText value="#{msgs.objectType}"/></th>
-                            <th><h:outputText value="#{msgs.startIndexingAll}"/></th>
-                            <th><h:outputText value="#{msgs.progress}"/></th>
-                            <th><h:outputText value="#{msgs.indexedEntries}"/></th>
-                            <th><h:outputText value="#{msgs.status}"/></th>
-                        </tr>
-                        </thead>
-                        <tbody>
 
-                        <ui:repeat value="#{indexingForm.objectTypes}" var="objectType">
-                            <ui:include src="indexingRow.xhtml">
-                                <ui:param name="objectType" value="#{objectType}"/>
-                            </ui:include>
-                        </ui:repeat>
+    <h:form id="derivedDataForm">
+        <p:panel id="indexingTable">
 
-                        <tr>
-                            <td colspan="6"><hr/></td>
-                        </tr>
+            <!-- state of the background service -->
+            <p>
+                <h:outputText value="#{msgs['derivedData.service']}: #{DerivedDataForm.serviceState}"/>
+            </p>
 
-                        <!-- Index all object types -->
-                        <tr>
-                            <td><h:outputText value="#{msgs.wholeIndex}"/></td>
-                            <td>
-                                <p:commandButton widgetVar="startIndexingAll"
-                                                 id="startIndexingAllButton"
-                                                 rendered="#{SecurityAccessController.hasAuthorityToEditIndex()}"
-                                                 onclick="PF('allProgress').start();toggleButtons(false, #{indexingForm.objectTypesAsJson});"
-                                                 value="#{msgs.startIndexing}"
-                                                 action="#{indexingForm.startAllIndexing()}"
-                                                 disabled="#{indexingForm.indexingInProgress(true)}"/>
-                            </td>
-                            <td>
-                                <p:progressBar widgetVar="allProgress"
-                                               ajax="true"
-                                               value="#{indexingForm.allIndexingProgress}"
-                                               labelTemplate="{value}%"
-                                               global="false"
-                                               style="width: 100px;">
-                                </p:progressBar>
-                            </td>
-                            <td style="text-align: right;">
-                                <h:outputText value="#{indexingForm.allIndexed} / #{indexingForm.totalCount}"/>
-                            </td>
-                            <td>
+            <table id="derivedDataTable">
+                <tbody>
+                <ui:repeat id="derivedDataRows" value="#{DerivedDataForm.rows}" var="row">
+                    <tr>
+                        <td>#{row.label}</td>
+                        <td>
+                            <h:panelGroup rendered="#{DerivedDataForm.editable}">
+                                <p:commandButton id="checkNow"
+                                                 value="#{msgs['derivedData.checkNow']}"
+                                                 action="#{DerivedDataForm.checkNow(row)}"
+                                                 update="@form :notifications"
+                                                 disabled="#{DerivedDataForm.isBusy(row)}"
+                                                 styleClass="indexing-button"/>
+                                <p:commandButton id="rebuildAll"
+                                                 value="#{msgs['derivedData.rebuildAll']}"
+                                                 action="#{DerivedDataForm.rebuildAll(row)}"
+                                                 rendered="#{row.table}"
+                                                 update="@form :notifications"
+                                                 disabled="#{DerivedDataForm.isBusy(row)}"
+                                                 styleClass="indexing-button secondary">
+                                    <p:confirm header="#{msgs['derivedData.rebuildAll']}"
+                                               message="#{msgs['derivedData.rebuildAllConfirm']}"
+                                               icon="ui-icon-alert"/>
+                                </p:commandButton>
+                            </h:panelGroup>
+                        </td>
+                        <td>
+                            <p:progressBar value="#{DerivedDataForm.getProgress(row)}"
+                                           labelTemplate="{value}%"
+                                           rendered="#{row.table}"
+                                           style="width: 100px;"/>
+                        </td>
+                        <td style="text-align: right;">
+                            <h:outputText value="#{DerivedDataForm.getCountText(row)}"/>
+                        </td>
+                        <td>
+                            <h:outputText value="#{DerivedDataForm.getDetails(row)}"/>
+                        </td>
+                        <td>
+                            <h:panelGroup styleClass="derived-data-state" title="#{DerivedDataForm.getRunHistory(row)}">
                                 <p:graphicImage alt="in progress"
                                                 value="/pages/images/ajax-loader.gif"
                                                 style="max-height: 20px;"
-                                                rendered="#{indexingForm.indexingInProgress(false)}"/>
-                                <!--@elvariable id="INDEXING_FAILED" type="org.kitodo.production.enums.IndexStates"-->
+                                                rendered="#{DerivedDataForm.isBusy(row)}"/>
                                 <p:graphicImage alt="failed"
                                                 value="/pages/images/fail.svg"
                                                 style="max-height: 20px;"
-                                                rendered="#{indexingForm.allObjectsIndexingState == 'INDEXING_FAILED'}"/>
-                                <!--@elvariable id="INDEXING_SUCCESSFUL" type="org.kitodo.production.enums.IndexStates"-->
+                                                rendered="#{not DerivedDataForm.isBusy(row) and DerivedDataForm.isProblem(row)}"/>
                                 <p:graphicImage alt="success"
                                                 value="/pages/images/success.svg"
                                                 style="max-height: 20px;"
-                                                rendered="#{indexingForm.allObjectsIndexingState == 'INDEXING_SUCCESSFUL' and not indexingForm.indexingInProgress(false)}" />
-                            </td>
-                        </tr>
-                        </tbody>
-                    </table>
-                    <h:outputText value="Indexing started by '#{indexingForm.indexingStartedUser}' at #{indexingForm.indexingStartedTime}" rendered="#{not empty indexingForm.indexingStartedTime}"/>
-                </p:panel>
-                <p:commandButton class="refreshTable" update="indexingTable" style="visibility: hidden;"/>
-                <p:poll widgetVar="progressPoll" update="indexingTable" interval="1" autoStart="false"/>
-                <f:websocket channel="togglePollingChannel" onmessage="toggleProgressPolling" />
-            </ui:fragment>
-        </h:form>
-    </p:panel>
+                                                rendered="#{DerivedDataForm.isSuccess(row)}"/>
+                                <h:outputText value="#{DerivedDataForm.getJobState(row)}"/>
+                            </h:panelGroup>
+                        </td>
+                    </tr>
+                </ui:repeat>
+                </tbody>
+            </table>
+        </p:panel>
+
+        <!-- the counts are read again only while a job runs, at most every 10 seconds -->
+        <p:poll interval="3" listener="#{DerivedDataForm.poll()}" update="indexingTable"/>
+    </h:form>
+
 </ui:composition>

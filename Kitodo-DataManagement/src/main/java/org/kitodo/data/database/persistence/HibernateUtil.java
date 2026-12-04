@@ -16,6 +16,7 @@ import java.util.Objects;
 import org.hibernate.HibernateException;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
+import org.hibernate.StatelessSession;
 import org.hibernate.boot.Metadata;
 import org.hibernate.boot.MetadataSources;
 import org.hibernate.boot.registry.StandardServiceRegistry;
@@ -27,7 +28,7 @@ import org.kitodo.utils.Stopwatch;
  */
 public class HibernateUtil {
     private static StandardServiceRegistry registry;
-    private static SessionFactory sessionFactory;
+    private static volatile SessionFactory sessionFactory;
     private static final ThreadLocal<Session> threadSession = new ThreadLocal<>();
 
     /**
@@ -65,22 +66,36 @@ public class HibernateUtil {
     }
 
     /**
+     * Opens a new stateless session. The caller must close it.
+     *
+     * @return a new stateless session
+     */
+    public static StatelessSession openStatelessSession() {
+        return getSessionFactory().openStatelessSession();
+    }
+
+    /**
      * Retrieve current SessionFactory.
      *
      * @return SessionFactory
      */
     private static SessionFactory getSessionFactory() {
         if (Objects.isNull(sessionFactory)) {
-            Stopwatch stopwatch = new Stopwatch(HibernateUtil.class, sessionFactory, "getSessionFactory");
-            try {
-                registry = new StandardServiceRegistryBuilder().configure().build();
-                MetadataSources sources = new MetadataSources(registry);
-                Metadata metadata = sources.getMetadataBuilder().build();
-                sessionFactory = metadata.getSessionFactoryBuilder().build();
-                stopwatch.stop();
-            } catch (RuntimeException e) {
-                shutdown();
-                throw new HibernateException(e.getMessage(), e);
+            // background threads may access the database during startup
+            synchronized (HibernateUtil.class) {
+                if (Objects.isNull(sessionFactory)) {
+                    Stopwatch stopwatch = new Stopwatch(HibernateUtil.class, sessionFactory, "getSessionFactory");
+                    try {
+                        registry = new StandardServiceRegistryBuilder().configure().build();
+                        MetadataSources sources = new MetadataSources(registry);
+                        Metadata metadata = sources.getMetadataBuilder().build();
+                        sessionFactory = metadata.getSessionFactoryBuilder().build();
+                        stopwatch.stop();
+                    } catch (RuntimeException e) {
+                        shutdown();
+                        throw new HibernateException(e.getMessage(), e);
+                    }
+                }
             }
         }
         return sessionFactory;

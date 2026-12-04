@@ -16,13 +16,11 @@ import static org.kitodo.selenium.testframework.Browser.getTableDataByColumn;
 
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Predicate;
 
 import org.kitodo.selenium.testframework.Browser;
 import org.kitodo.selenium.testframework.Pages;
 import org.kitodo.selenium.testframework.enums.TabIndex;
 import org.openqa.selenium.By;
-import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.WebElement;
 import org.openqa.selenium.support.FindBy;
 
@@ -33,24 +31,12 @@ public class SystemPage extends Page<SystemPage> {
     private WebElement systemTabView;
 
     @SuppressWarnings(UNUSED)
-    @FindBy(id = "systemTabView:indexing_form:indexingTable")
-    private WebElement indexingTable;
+    @FindBy(id = "systemTabView:derivedDataForm:derivedDataRows:0:rebuildAll")
+    private WebElement rebuildAllDerivedProcessDataButton;
 
     @SuppressWarnings(UNUSED)
     @FindBy(id = "systemTabView:migrationForm:aggregatedTasksTable")
     private WebElement aggregatedTasksTable;
-
-    @SuppressWarnings(UNUSED)
-    @FindBy(id = "systemTabView:indexing_form:createMappingButton")
-    private WebElement createMappingButton;
-
-    @SuppressWarnings(UNUSED)
-    @FindBy(id = "systemTabView:indexing_form:deleteIndexButton")
-    private WebElement deleteIndexButton;
-
-    @SuppressWarnings(UNUSED)
-    @FindBy(id = "systemTabView:indexing_form:startIndexingAllButton")
-    private WebElement startIndexingAllButton;
 
     @SuppressWarnings(UNUSED)
     @FindBy(id = "systemTabView:migrationForm:migrateWorkflows")
@@ -104,66 +90,28 @@ public class SystemPage extends Page<SystemPage> {
     }
 
     /**
-     * Clicks on "delete index" button and accept dialog.
+     * Clicks on "rebuild all" for the derived data of the processes and confirms
+     * the dialog.
      */
-    private void deleteIndex() throws Exception {
-        switchToTabByIndex(TabIndex.INDEXING.getIndex(), systemTabView);
-        await("Wait for delete index button").atMost(20, TimeUnit.SECONDS).ignoreExceptions()
-                .until(() -> isButtonClicked.test(deleteIndexButton));
-
-        Predicate<WebDriver> isAlertPresent = (d) -> {
-            d.switchTo().alert();
-            return true;
-        };
-
-        await("Wait for alert").atMost(5, TimeUnit.SECONDS).ignoreExceptions()
-                .until(() -> isAlertPresent.test(Browser.getDriver()));
-
-        Browser.getDriver().switchTo().alert().accept();
-        Thread.sleep(Browser.getDelayIndexing());
+    public void rebuildAllDerivedProcessData() throws Exception {
+        switchToTabByIndex(TabIndex.DERIVED_DATA.getIndex(), systemTabView);
+        await("Wait for rebuild all button").atMost(20, TimeUnit.SECONDS).ignoreExceptions()
+                .until(() -> isButtonClicked.test(rebuildAllDerivedProcessDataButton));
+        WebElement yesButton = Browser.getDriver().findElement(By.id("yesButton"));
+        await("Wait for confirmation dialog").atMost(5, TimeUnit.SECONDS).ignoreExceptions()
+                .until(() -> isButtonClicked.test(yesButton));
     }
 
     /**
-     * Clicks on "create mapping" button.
-     */
-    private void createMapping() throws Exception {
-        switchToTabByIndex(TabIndex.INDEXING.getIndex(), systemTabView);
-        await("Wait for create mapping button").atMost(20, TimeUnit.SECONDS).ignoreExceptions()
-                .until(() -> isButtonClicked.test(createMappingButton));
-        Thread.sleep(Browser.getDelayIndexing());
-    }
-
-    /**
-     * Clicks on "start indexing all" button.
-     */
-    private void startIndexingAll() throws Exception {
-        switchToTabByIndex(TabIndex.INDEXING.getIndex(), systemTabView);
-        await("Wait for start indexing button").atMost(20, TimeUnit.SECONDS).ignoreExceptions()
-                .until(() -> isButtonClicked.test(startIndexingAllButton));
-        Thread.sleep(Browser.getDelayIndexing());
-    }
-
-    /**
-     * Deletes the old index, creates the mapping and starts new indexing.
-     */
-    public void startReindexingAll() throws Exception {
-        switchToTabByIndex(TabIndex.INDEXING.getIndex(), systemTabView);
-        deleteIndex();
-        createMapping();
-        startIndexingAll();
-    }
-
-    /**
-     * Attempts to read indexing progress
+     * Returns whether the derived data tab shows the derived data of the
+     * processes as complete: progress 100% and the success icon.
      *
-     * @return The indexing progress value as String. Empty String in case element
-     *         is not readable.
+     * @return whether the derived data is shown as complete
      */
-    public String getIndexingProgress() throws Exception {
-        switchToTabByIndex(TabIndex.INDEXING.getIndex(), systemTabView);
-        List<WebElement> listOfRows = Browser.getRowsOfTable(indexingTable);
-        WebElement lastRow = listOfRows.get(listOfRows.size() - 1);
-        return lastRow.findElement(By.className("ui-progressbar-label")).getAttribute("innerHTML");
+    public boolean isDerivedProcessDataShownAsComplete() {
+        WebElement table = Browser.getDriver().findElement(By.id("derivedDataTable"));
+        return "100%".equals(table.findElement(By.className("ui-progressbar-label")).getText())
+                && !table.findElements(By.cssSelector("img[alt='success']")).isEmpty();
     }
 
     public void startWorkflowMigration() throws Exception {

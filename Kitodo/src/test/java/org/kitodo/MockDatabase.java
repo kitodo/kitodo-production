@@ -18,12 +18,10 @@ import static com.xebialabs.restito.semantics.Condition.parameter;
 import com.xebialabs.restito.semantics.Action;
 import com.xebialabs.restito.server.StubServer;
 
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.sql.Date;
 import java.sql.SQLException;
@@ -41,7 +39,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
-import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.IOUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -88,6 +85,8 @@ import org.kitodo.data.database.enums.TaskEditType;
 import org.kitodo.data.database.enums.TaskStatus;
 import org.kitodo.data.database.enums.WorkflowStatus;
 import org.kitodo.data.database.exceptions.DAOException;
+import org.kitodo.data.database.persistence.DerivedDAO;
+import org.kitodo.data.database.persistence.DerivedDataRegistry;
 import org.kitodo.data.database.persistence.HibernateUtil;
 import org.kitodo.exceptions.WorkflowException;
 import org.kitodo.production.enums.ObjectType;
@@ -99,21 +98,14 @@ import org.kitodo.production.services.workflow.WorkflowControllerService;
 import org.kitodo.production.workflow.model.Converter;
 import org.kitodo.test.utils.ProcessTestUtils;
 import org.kitodo.test.utils.TestConstants;
-import org.opensearch.common.settings.Settings;
-import org.opensearch.env.Environment;
-import org.opensearch.node.Node;
-import org.opensearch.transport.Netty4Plugin;
 
 /**
  * Insert data to test database.
  */
 public class MockDatabase {
 
-    private static Node node;
     private static final String GLOBAL_ASSIGNABLE = "_globalAssignable";
     private static final String CLIENT_ASSIGNABLE = "_clientAssignable";
-    private static final String HTTP_TRANSPORT_PORT = "9305";
-    private static final String TARGET = "target";
     private static final String CHOICE = "choice";
     private static final String FIRST_VALUE = "first value";
     private static final Logger logger = LogManager.getLogger(MockDatabase.class);
@@ -143,20 +135,32 @@ public class MockDatabase {
         }
     }
 
-    public static void startNode() throws Exception {
-        if (node == null) {
-            final String nodeName = "index";
-            final String port = "9205"; // defined in test resources file hibernate.cfg.xml
-            Environment environment = prepareEnvironment(port, nodeName, Paths.get("target", "classes"));
-            removeOldDataDirectories("target/" + nodeName);
-            node = new ExtendedNode(environment, Collections.singleton(Netty4Plugin.class));
-            node.start();
+    /**
+     * Derives all derived data, such as the search data of the processes, for
+     * the data inserted so far. Data that was derived when it was saved is
+     * derived again, as files like meta.xml may have been copied afterwards.
+     *
+     * @throws DAOException
+     *             if the database cannot be accessed
+     */
+    public static void deriveAllData() throws DAOException {
+        for (DerivedDAO<?> dao : DerivedDataRegistry.getAll()) {
+            dao.markAllOutdated();
+            deriveAll(dao, true);
+            deriveAll(dao, false);
         }
     }
 
-    public static void stopNode() throws Exception {
-        node.close();
-        node = null;
+    private static void deriveAll(DerivedDAO<?> dao, boolean outdated) throws DAOException {
+        int afterId = 0;
+        while (true) {
+            List<Integer> ids = outdated ? dao.getIdsOfOutdatedRows(afterId, 500) : dao.getIdsWithoutRow(afterId, 500);
+            if (ids.isEmpty()) {
+                return;
+            }
+            dao.derive(ids);
+            afterId = ids.get(ids.size() - 1);
+        }
     }
 
     public static void setUpAwaitility() {
@@ -263,26 +267,6 @@ public class MockDatabase {
         insertProjects();
         insertTemplates();
         insertDataEditorSettings();
-    }
-
-    private static void removeOldDataDirectories(String dataDirectory) throws Exception {
-        File dataDir = new File(dataDirectory);
-        if (dataDir.exists()) {
-            FileUtils.deleteDirectory(dataDir);
-        }
-    }
-
-    private static Environment prepareEnvironment(String httpPort, String nodeName, Path configPath) {
-        Settings settings = Settings.builder().put("node.name", nodeName)
-                .put("path.data", TARGET)
-                .put("path.logs", TARGET)
-                .put("path.home", TARGET)
-                .put("http.type", "netty4")
-                .put("http.port", httpPort)
-                .put("transport.tcp.port", HTTP_TRANSPORT_PORT)
-                .put("transport.type", "netty4")
-                .put("action.auto_create_index", "false").build();
-        return new Environment(settings, configPath);
     }
 
     public static void insertAuthorities() throws DAOException {
