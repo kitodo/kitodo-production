@@ -387,8 +387,8 @@ public final class ProcessTokens {
     private void add(String token) {
         String truncated = truncate(token);
         if (truncated.length() < token.length()) {
-            logger.warn("Search token of process {} is longer than {} characters and was truncated: {}", processId,
-                MAX_TOKEN_LENGTH, token);
+            logger.warn("Search token of process {} is longer than {} characters ({}) and was truncated", processId,
+                MAX_TOKEN_LENGTH, token.length());
             problems.add("search token truncated to " + MAX_TOKEN_LENGTH + " characters: " + truncated);
         }
         tokens.add(truncated);
