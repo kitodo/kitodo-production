@@ -70,8 +70,8 @@ import org.kitodo.config.KitodoConfig;
  * <p>
  * Limits. MariaDB does not index tokens longer than 84 characters, so longer
  * tokens are truncated to 84 characters (marker included), and a warning is
- * logged. The whole string must fit in a TEXT column (65,535 bytes); if it does
- * not, the last tokens are left out and a warning is logged. The title tokens
+ * logged. The whole string is limited to {@link #MAX_BYTES} bytes; if it is
+ * longer, the last tokens are left out and a warning is logged. The title tokens
  * come first, the metadata last.
  *
  * <p>
@@ -99,10 +99,12 @@ public final class ProcessTokens {
     public static final int MAX_TOKEN_LENGTH = 84;
 
     /**
-     * Maximum length of the token string in bytes (UTF-8), the capacity of a TEXT
-     * column.
+     * Maximum length of the token string in bytes (UTF-8). A MEDIUMTEXT column
+     * holds up to 16 MiB - 1 bytes, but the whole INSERT or UPDATE statement must
+     * fit in MariaDB's default {@code max_allowed_packet} of 16 MiB, so some room
+     * is left for the rest of the statement.
      */
-    public static final int MAX_BYTES = 65_535;
+    public static final int MAX_BYTES = 16_000_000;
 
     static final String TITLE_MARKER = "_";
     static final String REVERSED_TITLE_MARKER = "__";
@@ -432,8 +434,9 @@ public final class ProcessTokens {
     }
 
     /**
-     * Returns the tokens as a space-separated string that fits in a TEXT column. If
-     * the tokens are too long, the last ones are left out and a warning is logged.
+     * Returns the tokens as a space-separated string of at most {@link #MAX_BYTES}
+     * bytes. If the tokens are too long, the last ones are left out and a warning is
+     * logged.
      *
      * @return the tokens
      */

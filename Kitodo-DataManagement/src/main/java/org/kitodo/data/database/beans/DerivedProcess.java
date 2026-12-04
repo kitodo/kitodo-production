@@ -50,7 +50,7 @@ public class DerivedProcess extends DerivedBean {
      * Search tokens, separated by spaces. Has a FULLTEXT index on MariaDB. See
      * {@link org.kitodo.data.database.derived.ProcessTokens} for the token scheme.
      */
-    @Column(name = "tokens", columnDefinition = "text", nullable = false)
+    @Column(name = "tokens", columnDefinition = "mediumtext", nullable = false)
     private String tokens;
 
     /**

@@ -15,7 +15,7 @@
 
 CREATE TABLE derived_process (
   process_id INT(11) NOT NULL,
-  tokens TEXT NOT NULL,
+  tokens MEDIUMTEXT NOT NULL,
   meta_xml_mtime BIGINT(20) DEFAULT NULL,
   derived_version INT(11) NOT NULL,
   derived_status VARCHAR(255) NOT NULL DEFAULT 'OK' COMMENT 'OK, DEGRADED or FAILED',

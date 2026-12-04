@@ -111,12 +111,10 @@ public class ProcessTokensTest {
     }
 
     @Test
-    public void shouldLimitTokensToTextColumnSize() {
+    public void shouldLimitTokensToMaxBytes() {
         ProcessTokens tokens = new ProcessTokens(1);
         tokens.addTitle("Important_Title");
-        for (int i = 0; i < 20_000; i++) {
-            tokens.addWords("wörter" + i);
-        }
+        addLongWordsBeyondMaxBytes(tokens);
         String result = tokens.getTokens();
         assertTrue(result.getBytes(StandardCharsets.UTF_8).length <= ProcessTokens.MAX_BYTES);
         assertTrue(result.startsWith("_important __tnatropmi _title __eltit "));
@@ -156,12 +154,21 @@ public class ProcessTokensTest {
     @Test
     public void shouldRecordExceededSizeAsProblemOnce() {
         ProcessTokens tokens = new ProcessTokens(1);
-        for (int i = 0; i < 20_000; i++) {
-            tokens.addWords("wörter" + i);
-        }
+        addLongWordsBeyondMaxBytes(tokens);
         tokens.getTokens();
         tokens.getTokens();
         assertEquals(1, tokens.getProblems().size());
-        assertTrue(tokens.getProblems().get(0).startsWith("search tokens exceed 65535 bytes"));
+        assertTrue(tokens.getProblems().get(0).startsWith("search tokens exceed " + ProcessTokens.MAX_BYTES + " bytes"));
+    }
+
+    /**
+     * Adds distinct words of 80 characters until their total length exceeds
+     * {@link ProcessTokens#MAX_BYTES}.
+     */
+    private static void addLongWordsBeyondMaxBytes(ProcessTokens tokens) {
+        String padding = "w".repeat(70);
+        for (int i = 0; i <= ProcessTokens.MAX_BYTES / 80; i++) {
+            tokens.addWords(padding + String.format("%010d", i));
+        }
     }
 }
