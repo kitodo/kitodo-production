@@ -49,7 +49,8 @@ public class KitodoEnvironmentBuilder {
             System.exit(1);
         }
         System.out.println(
-            "Kitodo is running now. You can access the application by the URL: http://localhost:8080/kitodo/pages/login");
+            "Kitodo is running now. You can access the application by the URL: http://localhost:"
+                + System.getProperty("test.tomcat.port", "8080") + "/kitodo/pages/login");
         System.out.println("The login can be done with der username \"kowal\" and password \"test\"");
         System.out.println("You can stop the application by pressing Ctrl + c");
     }
