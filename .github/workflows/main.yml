@@ -35,6 +35,10 @@ jobs:
     name: integration tests (${{ matrix.db }})
     runs-on: ubuntu-24.04
     needs: checkstyle
+    # cancelling the workflow run needs write access to actions; checkout needs read access to the contents
+    permissions:
+      contents: read
+      actions: write
     strategy:
       matrix:
         include:
@@ -108,10 +112,21 @@ jobs:
         run:
           mvn clean install -B -ntp '-Pall-tests,db-${{ matrix.db }},!development' ${{ matrix.args }}
 
+      # stops the other jobs of the workflow run, so that it ends right after a failure
+      - name: cancel workflow run on failure
+        if: failure()
+        run: gh run cancel ${{ github.run_id }} --repo ${{ github.repository }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   # Runs the selenium tests
   selenium:
     runs-on: ubuntu-24.04
     needs: checkstyle
+    # cancelling the workflow run needs write access to actions; checkout needs read access to the contents
+    permissions:
+      contents: read
+      actions: write
     steps:
       - name: install imagemagick (convert command required by kitodo-image-management)
         run: |
@@ -144,3 +159,10 @@ jobs:
           name: selenium-screenshots
           path: ${{ github.workspace }}/Kitodo/target/selenium-screenshots
           if-no-files-found: ignore
+
+      # stops the other jobs of the workflow run, so that it ends right after a failure
+      - name: cancel workflow run on failure
+        if: failure()
+        run: gh run cancel ${{ github.run_id }} --repo ${{ github.repository }}
+        env:
+          GH_TOKEN: ${{ github.token }}
