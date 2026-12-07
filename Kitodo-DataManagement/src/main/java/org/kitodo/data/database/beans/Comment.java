@@ -40,7 +40,7 @@ public class Comment extends BaseBean {
     /**
      * The field type holds the comment type.
      */
-    @Column(name = "type", columnDefinition = "VARCHAR")
+    @Column(name = "type", columnDefinition = "VARCHAR(9)")
     @Enumerated(EnumType.STRING)
     private CommentType type;
 

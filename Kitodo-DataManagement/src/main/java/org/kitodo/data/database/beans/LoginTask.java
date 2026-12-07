@@ -34,11 +34,11 @@ import org.kitodo.api.logintask.LoginTaskType;
 @Table(name = "logintask")
 public class LoginTask extends BaseBean {
 
-    @Column(name = "type", columnDefinition = "VARCHAR", nullable = false)
+    @Column(name = "type", columnDefinition = "VARCHAR(255)", nullable = false)
     @Enumerated(EnumType.STRING)
     private LoginTaskType type;
 
-    @Column(name = "status", columnDefinition = "VARCHAR", nullable = false)
+    @Column(name = "status", columnDefinition = "VARCHAR(255)", nullable = false)
     @Enumerated(EnumType.STRING)
     private LoginTaskStatus status;
 

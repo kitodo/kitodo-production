@@ -60,7 +60,7 @@ public abstract class DerivedBean {
     /**
      * Whether the row was derived completely, incompletely, or not at all.
      */
-    @Column(name = "derived_status", columnDefinition = "VARCHAR", nullable = false)
+    @Column(name = "derived_status", columnDefinition = "VARCHAR(255)", nullable = false)
     @Enumerated(EnumType.STRING)
     private DerivationStatus derivedStatus;
 

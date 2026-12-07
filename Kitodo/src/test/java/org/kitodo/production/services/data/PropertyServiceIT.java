@@ -14,6 +14,7 @@ package org.kitodo.production.services.data;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 
@@ -100,11 +101,12 @@ public class PropertyServiceIT {
 
         List<String> processPropertiesTitlesDistinct = propertyService.findDistinctTitles();
 
-        String title = processPropertiesTitlesDistinct.get(0);
-        assertEquals("FirstWorkpiece Property", title, "Incorrect sorting of distinct titles for process properties!");
-
-        title = processPropertiesTitlesDistinct.get(1);
-        assertEquals("Korrektur notwendig", title, "Incorrect sorting of distinct titles for process properties!");
+        // titles beginning with a lower case letter are sorted differently in MySQL and H2 depending on collation
+        int first = processPropertiesTitlesDistinct.indexOf("FirstWorkpiece Property");
+        int second = processPropertiesTitlesDistinct.indexOf("Korrektur notwendig");
+        int third = processPropertiesTitlesDistinct.indexOf("Process Property");
+        assertTrue(first >= 0 && first < second && second < third,
+            "Incorrect sorting of distinct titles for process properties!");
     }
 
     @Test

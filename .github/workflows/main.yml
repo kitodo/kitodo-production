@@ -12,13 +12,54 @@ on:
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 
-# A workflow run is made up of one or more jobs that can run sequentially or in parallel
 jobs:
-  # This workflow contains a single job called "build"
-  build:
-    # The type of runner that the job will run on
+  # Checks the code style of all modules
+  checkstyle:
     runs-on: ubuntu-24.04
-    # Steps represent a sequence of tasks that will be executed as part of the job
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: run checkstyle
+        run:
+          mvn validate -B -ntp '-Pcheckstyle,!development'
+
+  # Builds Kitodo and runs the unit and integration tests against each database
+  tests:
+    name: integration tests (${{ matrix.db }})
+    runs-on: ubuntu-24.04
+    needs: checkstyle
+    strategy:
+      matrix:
+        include:
+          - db: h2
+            image: ''
+          - db: mysql
+            image: mysql:8.0
+            client: mysql
+            health: mysqladmin ping -h 127.0.0.1 -pkitodo
+            args: -Pflyway
+          - db: mariadb
+            image: mariadb:10.11
+            client: mariadb
+            health: healthcheck.sh --connect
+            args: -Pflyway -Dflyway.url=jdbc:mariadb://127.0.0.1:3306/kitodo
+    services:
+      db:
+        image: ${{ matrix.image }}
+        env:
+          MYSQL_ROOT_PASSWORD: kitodo
+          MARIADB_ROOT_PASSWORD: kitodo
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "${{ matrix.health }}" --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - name: install imagemagick (convert command required by kitodo-image-management)
         run: |
@@ -30,43 +71,71 @@ jobs:
 
       - name: copy files
         run: |
-            cp $GITHUB_WORKSPACE/config/database.yml.actions $GITHUB_WORKSPACE/config/database.yml
-            cp $GITHUB_WORKSPACE/Kitodo-DataManagement/src/main/resources/db/config/flyway.properties.actions $GITHUB_WORKSPACE/Kitodo-DataManagement/src/main/resources/db/config/flyway.properties
+          cp $GITHUB_WORKSPACE/config/database.yml.actions $GITHUB_WORKSPACE/config/database.yml
+          cp $GITHUB_WORKSPACE/Kitodo-DataManagement/src/main/resources/db/config/flyway.properties.actions $GITHUB_WORKSPACE/Kitodo-DataManagement/src/main/resources/db/config/flyway.properties
 
-      # Runs a set of commands using the runners shell
-      - name: start mysql
-        run:
-            sudo service mysql start
-      - name: check MySQL version
-        run:
-            mysql --version
-      - name: create database
-        run:
-            mysql -u root -proot -e 'CREATE DATABASE kitodo;'
-      - name: setup database
-        run:
-            mysql -u root -proot -e "CREATE USER 'kitodo'@'localhost' IDENTIFIED BY 'kitodo';"
-            mysql -u root -proot -e "GRANT ALL ON kitodo.* TO 'kitodo'@'localhost';"
-      - name: import schema
-        run:
-            mysql -u root -proot kitodo < $GITHUB_WORKSPACE/Kitodo/setup/schema.sql
-      - name: import default
-        run:
-            mysql -u root -proot kitodo < $GITHUB_WORKSPACE/Kitodo/setup/default.sql
+      # kitodo_test is used by the tests, kitodo for checking the flyway migrations
+      - name: set up databases
+        if: matrix.db != 'h2'
+        run: |
+          docker exec -i ${{ job.services.db.id }} ${{ matrix.client }} -uroot -pkitodo <<'SQL'
+          SELECT VERSION();
+          CREATE DATABASE kitodo_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+          CREATE DATABASE kitodo CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+          CREATE USER 'kitodo'@'%' IDENTIFIED BY 'kitodo';
+          GRANT ALL ON kitodo_test.* TO 'kitodo'@'%';
+          GRANT ALL ON kitodo.* TO 'kitodo'@'%';
+          SQL
+          for script in schema default; do
+            docker exec -i ${{ job.services.db.id }} ${{ matrix.client }} -uroot -pkitodo kitodo < $GITHUB_WORKSPACE/Kitodo/setup/$script.sql
+          done
+
       - name: set up JDK 21
         uses: actions/setup-java@v6
         with:
           java-version: '21'
           distribution: 'temurin'
+          cache: maven
       - name: check java version
         run:
-            java --version
+          java --version
       - name: check maven version
         run:
-            mvn --version
-      - name: run build
+          mvn --version
+
+      # the flyway migrations are checked on the database servers
+      - name: run tests
         run:
-            mvn clean install -B '-Pall-tests,flyway,checkstyle,!development' && xvfb-run --server-args="-screen 0 1600x1280x24" mvn clean install -B '-Pselenium,!development'
+          mvn clean install -B -ntp '-Pall-tests,db-${{ matrix.db }},!development' ${{ matrix.args }}
+
+  # Runs the selenium tests
+  selenium:
+    runs-on: ubuntu-24.04
+    needs: checkstyle
+    steps:
+      - name: install imagemagick (convert command required by kitodo-image-management)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y imagemagick
+
+      - uses: actions/checkout@v7
+
+      - name: copy files
+        run: |
+          cp $GITHUB_WORKSPACE/config/database.yml.actions $GITHUB_WORKSPACE/config/database.yml
+          cp $GITHUB_WORKSPACE/Kitodo-DataManagement/src/main/resources/db/config/flyway.properties.actions $GITHUB_WORKSPACE/Kitodo-DataManagement/src/main/resources/db/config/flyway.properties
+
+      - name: set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: run selenium tests
+        run:
+          xvfb-run --server-args="-screen 0 1600x1280x24" mvn clean install -B -ntp '-Pselenium,!development'
+
       # upload selenium screenshots as downloadable artifact only if pipeline failed
       - name: upload selenium screenshots
         if: failure()

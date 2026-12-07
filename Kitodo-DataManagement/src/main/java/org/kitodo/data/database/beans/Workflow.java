@@ -36,7 +36,7 @@ public class Workflow extends BaseBean {
     @Column(name = "title")
     private String title;
 
-    @Column(name = "status", columnDefinition = "VARCHAR")
+    @Column(name = "status", columnDefinition = "VARCHAR(15)")
     @Enumerated(EnumType.STRING)
     private WorkflowStatus status = WorkflowStatus.DRAFT;
 

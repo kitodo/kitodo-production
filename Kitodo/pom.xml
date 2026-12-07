@@ -377,6 +377,22 @@
                 <directory>src/main/resources</directory>
             </resource>
         </resources>
+        <testResources>
+            <!-- filter hibernate.cfg.xml and insert custom database settings for tests -->
+            <testResource>
+                <directory>src/test/resources</directory>
+                <filtering>true</filtering>
+                <includes>
+                    <include>hibernate.cfg.xml</include>
+                </includes>
+            </testResource>
+            <testResource>
+                <directory>src/test/resources</directory>
+                <excludes>
+                    <exclude>hibernate.cfg.xml</exclude>
+                </excludes>
+            </testResource>
+        </testResources>
 
         <plugins>
             <plugin>

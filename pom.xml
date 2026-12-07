@@ -34,6 +34,12 @@
         <checkstyle.config.location>config/checkstyle.xml</checkstyle.config.location>
         <main.basedir>${project.basedir}</main.basedir>
         <phase.prop>none</phase.prop>
+        <!-- database settings for unit and integration tests inserted into their hibernate.cfg.xml files -->
+        <test.db.dialect>org.hibernate.dialect.H2Dialect</test.db.dialect>
+        <test.db.driver>org.h2.Driver</test.db.driver>
+        <test.db.url>jdbc:h2:mem:test;MODE=MariaDB;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE;NON_KEYWORDS=USER</test.db.url>
+        <test.db.username>sa</test.db.username>
+        <test.db.password></test.db.password>
         <!-- https://maven.apache.org/plugins/maven-checkstyle-plugin/check-mojo.html -->
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
@@ -1150,6 +1156,34 @@ from system library in Java 11+ -->
                     </plugin>
                 </plugins>
             </build>
+        </profile>
+        <!-- Database of the tests: the default, listed so that every database can be chosen with
+             -Pdb-<name>, e.g. in the GitHub workflow -->
+        <profile>
+            <id>db-h2</id>
+        </profile>
+        <!-- Tests against a running MySQL server with an empty database kitodo_test, which the
+             user kitodo (password kitodo) may change. The tests create and drop all tables. -->
+        <profile>
+            <id>db-mysql</id>
+            <properties>
+                <test.db.dialect>org.hibernate.dialect.MySQLDialect</test.db.dialect>
+                <test.db.driver>com.mysql.cj.jdbc.Driver</test.db.driver>
+                <test.db.url>jdbc:mysql://127.0.0.1:3306/kitodo_test</test.db.url>
+                <test.db.username>kitodo</test.db.username>
+                <test.db.password>kitodo</test.db.password>
+            </properties>
+        </profile>
+        <!-- Tests against a running MariaDB server, with the same database and user as for MySQL -->
+        <profile>
+            <id>db-mariadb</id>
+            <properties>
+                <test.db.dialect>org.hibernate.dialect.MariaDBDialect</test.db.dialect>
+                <test.db.driver>org.mariadb.jdbc.Driver</test.db.driver>
+                <test.db.url>jdbc:mariadb://127.0.0.1:3306/kitodo_test</test.db.url>
+                <test.db.username>kitodo</test.db.username>
+                <test.db.password>kitodo</test.db.password>
+            </properties>
         </profile>
     </profiles>
 </project>

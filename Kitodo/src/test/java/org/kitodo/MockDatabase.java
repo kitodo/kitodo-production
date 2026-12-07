@@ -36,6 +36,7 @@ import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
@@ -47,6 +48,7 @@ import org.awaitility.Durations;
 import org.h2.tools.Server;
 import org.hibernate.Session;
 import org.hibernate.Transaction;
+import org.hibernate.cfg.Configuration;
 import org.kitodo.api.externaldatamanagement.ImportConfigurationType;
 import org.kitodo.api.externaldatamanagement.SearchInterfaceType;
 import org.kitodo.api.schemaconverter.FileFormat;
@@ -125,14 +127,39 @@ public class MockDatabase {
     public static final String DEFAULT_USER_PASSWORD = "test";
     public static final int PORT = 8888;
 
+    /**
+     * Makes the in-memory H2 database of the tests reachable via TCP, for the
+     * Tomcat application of the selenium tests. Does nothing if the tests use
+     * a database server, such as MySQL or MariaDB, which the application
+     * reaches anyway.
+     *
+     * @throws SQLException
+     *             if the TCP server cannot be started
+     */
     public static void startDatabaseServer() throws SQLException {
-        tcpServer = Server.createTcpServer().start();
+        if (isH2()) {
+            tcpServer = Server.createTcpServer().start();
+        }
     }
 
+    /**
+     * Stops the TCP server of the H2 database, if it was started.
+     */
     public static void stopDatabaseServer() {
-        if (tcpServer.isRunning(true)) {
+        if (Objects.nonNull(tcpServer) && tcpServer.isRunning(true)) {
             tcpServer.shutdown();
         }
+    }
+
+    /**
+     * Returns whether the tests use the in-memory H2 database, rather than a
+     * database server such as MySQL or MariaDB.
+     *
+     * @return whether the database is H2
+     */
+    private static boolean isH2() {
+        String url = new Configuration().configure().getProperty("hibernate.connection.url");
+        return Objects.nonNull(url) && url.startsWith("jdbc:h2:");
     }
 
     /**
@@ -2187,34 +2214,45 @@ public class MockDatabase {
     }
 
     /**
-     * Clean database after class. Truncate all tables, reset id sequences and clear
+     * Clean database after class. Empty all tables, reset id sequences and clear
      * session.
      */
     public static void cleanDatabase() {
+        boolean h2 = isH2();
         Session session = HibernateUtil.getSession();
         Transaction transaction = session.beginTransaction();
         session.createNativeQuery("SET FOREIGN_KEY_CHECKS = 0").executeUpdate();
 
         Set<String> tables = new HashSet<>();
-        String query = "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES  where TABLE_SCHEMA='PUBLIC'";
+        String query = h2 ? "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES  where TABLE_SCHEMA='PUBLIC'"
+                : "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE()"
+                        + " AND TABLE_TYPE = 'BASE TABLE'";
         List<?> tableResult = session.createNativeQuery(query).getResultList();
         for (Object table : tableResult) {
             tables.add((String) table);
         }
 
         for (String table : tables) {
-            session.createNativeQuery("TRUNCATE TABLE " + table).executeUpdate();
+            if (h2) {
+                session.createNativeQuery("TRUNCATE TABLE `" + table + "`").executeUpdate();
+            } else {
+                // on MySQL and MariaDB, TRUNCATE drops and recreates the table, which is much slower
+                session.createNativeQuery("DELETE FROM `" + table + "`").executeUpdate();
+                session.createNativeQuery("ALTER TABLE `" + table + "` AUTO_INCREMENT = 1").executeUpdate();
+            }
         }
 
-        Set<String> sequences = new HashSet<>();
-        query = "SELECT SEQUENCE_NAME FROM INFORMATION_SCHEMA.SEQUENCES WHERE SEQUENCE_SCHEMA='PUBLIC'";
-        List<?> sequencesResult = session.createNativeQuery(query).getResultList();
-        for (Object test : sequencesResult) {
-            sequences.add((String) test);
-        }
+        if (h2) {
+            Set<String> sequences = new HashSet<>();
+            query = "SELECT SEQUENCE_NAME FROM INFORMATION_SCHEMA.SEQUENCES WHERE SEQUENCE_SCHEMA='PUBLIC'";
+            List<?> sequencesResult = session.createNativeQuery(query).getResultList();
+            for (Object test : sequencesResult) {
+                sequences.add((String) test);
+            }
 
-        for (String sequence : sequences) {
-            session.createNativeQuery("ALTER SEQUENCE " + sequence + " RESTART WITH 1").executeUpdate();
+            for (String sequence : sequences) {
+                session.createNativeQuery("ALTER SEQUENCE " + sequence + " RESTART WITH 1").executeUpdate();
+            }
         }
 
         session.createNativeQuery("SET FOREIGN_KEY_CHECKS = 1").executeUpdate();
