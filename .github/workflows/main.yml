@@ -13,11 +13,18 @@ on:
   workflow_dispatch:
 
 jobs:
-  # Checks the code style of all modules
+  # Checks the code style of all modules and builds them without running tests. The build downloads almost all
+  # dependencies and plugins into the maven cache, which setup-java saves at the end of this job if there is no cache
+  # for the current pom files yet. The other jobs wait for this job, so they restore an almost complete cache.
   checkstyle:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+
+      - name: copy files
+        run: |
+          cp $GITHUB_WORKSPACE/config/database.yml.actions $GITHUB_WORKSPACE/config/database.yml
+          cp $GITHUB_WORKSPACE/Kitodo-DataManagement/src/main/resources/db/config/flyway.properties.actions $GITHUB_WORKSPACE/Kitodo-DataManagement/src/main/resources/db/config/flyway.properties
 
       - name: set up JDK 21
         uses: actions/setup-java@v6
@@ -26,9 +33,9 @@ jobs:
           distribution: 'temurin'
           cache: maven
 
-      - name: run checkstyle
+      - name: run checkstyle and build without tests
         run:
-          mvn validate -B -ntp '-Pcheckstyle,!development'
+          mvn install -B -ntp -DskipTests '-Pall-tests,checkstyle,!development'
 
   # Builds Kitodo and runs the unit and integration tests against each database
   tests:
