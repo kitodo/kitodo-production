@@ -87,7 +87,7 @@
         <mockito.version>5.21.0</mockito.version>
         <properties-maven-plugin.version>1.2.1</properties-maven-plugin.version>
         <selenium.version>4.54.0</selenium.version>
-        <spring.security.version>7.1.0</spring.security.version>
+        <spring.security.version>7.1.3</spring.security.version>
         <spring.version>7.0.8</spring.version>
         <flyway-maven-plugin.version>12.11.0</flyway-maven-plugin.version>
         <spotbugs-maven-plugin.version>4.9.8.2</spotbugs-maven-plugin.version>
@@ -478,7 +478,7 @@ from system library in Java 11+ -->
             <dependency>
                 <groupId>org.codehaus.plexus</groupId>
                 <artifactId>plexus-archiver</artifactId>
-                <version>4.11.0</version>
+                <version>4.16.0</version>
                 <scope>test</scope>
             </dependency>
             <dependency>
@@ -775,7 +775,7 @@ from system library in Java 11+ -->
                 <!-- spring security dependency used at runtime -->
                 <groupId>org.springframework.webflow</groupId>
                 <artifactId>spring-faces</artifactId>
-                <version>3.0.2</version>
+                <version>4.0.2</version>
                 <scope>runtime</scope>
                 <exclusions>
                     <exclusion>
