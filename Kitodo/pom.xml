@@ -31,6 +31,8 @@
         <cargo.plugin.version>1.10.22</cargo.plugin.version>
         <jsf.projectStage>Production</jsf.projectStage>
         <myfaces.resourceMaxTimeExpires>604800000</myfaces.resourceMaxTimeExpires>
+        <test.tomcat.port>8080</test.tomcat.port>
+        <test.tomcat.shutdown.port>8005</test.tomcat.shutdown.port>
     </properties>
 
     <dependencies>
@@ -463,6 +465,26 @@
                                     </resources>
                                 </configuration>
                             </execution>
+                            <execution>
+                                <!-- Filter Tomcat server.xml to set the configured ports -->
+                                <id>copy-tomcat-config</id>
+                                <phase>initialize</phase>
+                                <goals>
+                                    <goal>copy-resources</goal>
+                                </goals>
+                                <configuration>
+                                    <outputDirectory>${project.build.directory}/tomcat-test-conf</outputDirectory>
+                                    <resources>
+                                        <resource>
+                                            <directory>${basedir}/src/test/resources</directory>
+                                            <includes>
+                                                <include>tomcat.server.xml</include>
+                                            </includes>
+                                            <filtering>true</filtering>
+                                        </resource>
+                                    </resources>
+                                </configuration>
+                            </execution>
                         </executions>
                     </plugin>
 
@@ -492,10 +514,12 @@
                                 </home>
                                 <properties>
                                     <cargo.logging>low</cargo.logging>
+                                    <cargo.servlet.port>${test.tomcat.port}</cargo.servlet.port>
+                                    <cargo.rmi.port>${test.tomcat.shutdown.port}</cargo.rmi.port>
                                 </properties>
                                 <configfiles>
                                     <configfile>
-                                        <file>${project.basedir}/src/test/resources/tomcat.server.xml</file>
+                                        <file>${project.build.directory}/tomcat-test-conf/tomcat.server.xml</file>
                                         <todir>conf</todir>
                                         <tofile>server.xml</tofile>
                                     </configfile>
@@ -545,6 +569,12 @@
                             <mainClass>org.kitodo.demo.KitodoEnvironmentBuilder</mainClass>
                             <async>true</async>
                             <classpathScope>test</classpathScope>
+                            <systemProperties>
+                                <systemProperty>
+                                    <key>test.tomcat.port</key>
+                                    <value>${test.tomcat.port}</value>
+                                </systemProperty>
+                            </systemProperties>
                         </configuration>
                     </plugin>
                 </plugins>
@@ -586,6 +616,26 @@
                                     </resources>
                                 </configuration>
                             </execution>
+                            <execution>
+                                <!-- Filter Tomcat server.xml to set the configured ports -->
+                                <id>copy-tomcat-config</id>
+                                <phase>initialize</phase>
+                                <goals>
+                                    <goal>copy-resources</goal>
+                                </goals>
+                                <configuration>
+                                    <outputDirectory>${project.build.directory}/tomcat-test-conf</outputDirectory>
+                                    <resources>
+                                        <resource>
+                                            <directory>${basedir}/src/test/resources</directory>
+                                            <includes>
+                                                <include>tomcat.server.xml</include>
+                                            </includes>
+                                            <filtering>true</filtering>
+                                        </resource>
+                                    </resources>
+                                </configuration>
+                            </execution>
                         </executions>
                     </plugin>
 
@@ -615,10 +665,12 @@
                                 </home>
                                 <properties>
                                     <cargo.logging>low</cargo.logging>
+                                    <cargo.servlet.port>${test.tomcat.port}</cargo.servlet.port>
+                                    <cargo.rmi.port>${test.tomcat.shutdown.port}</cargo.rmi.port>
                                 </properties>
                                 <configfiles>
                                     <configfile>
-                                        <file>${project.basedir}/src/test/resources/tomcat.server.xml</file>
+                                        <file>${project.build.directory}/tomcat-test-conf/tomcat.server.xml</file>
                                         <todir>conf</todir>
                                         <tofile>server.xml</tofile>
                                     </configfile>
@@ -665,6 +717,9 @@
                             <includes>
                                 <include>**/*ST.java</include>
                             </includes>
+                            <systemPropertyVariables>
+                                <test.tomcat.port>${test.tomcat.port}</test.tomcat.port>
+                            </systemPropertyVariables>
                         </configuration>
 
                         <executions>
