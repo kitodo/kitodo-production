@@ -13,6 +13,7 @@ package org.kitodo.production.services.derived;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -61,5 +62,25 @@ public class DerivedTableJobIT {
         assertEquals(0, dao.countOutdated());
         assertTrue(context.getProcessedCount() >= processIds.size(),
             "All rows must be derived again, but only " + context.getProcessedCount() + " were");
+    }
+
+    @Test
+    public void shouldDeriveDegradedAndFailedRowsAgain() throws Exception {
+        List<Integer> processIds = ServiceManager.getProcessService().getAll().stream().map(Process::getId).toList();
+        new DerivedTableJob(dao, null).run(new DerivedDataJobContext(500, 100, 1, 60));
+        int degradedId = processIds.get(0);
+        int failedId = processIds.get(1);
+        // as if a file could not be read for a moment
+        dao.save(new DerivedProcess(degradedId, "stale", null, List.of("cannot read meta.xml for a moment")));
+        dao.save(DerivedProcess.failed(failedId, "IllegalStateException: temporary"));
+        assertEquals(List.of(degradedId, failedId), dao.getIdsOfIncompleteRows(0, Integer.MAX_VALUE).stream()
+                .filter(id -> id == degradedId || id == failedId).toList());
+
+        new DerivedTableJob(dao, null).run(new DerivedDataJobContext(500, 100, 1, 60));
+
+        DerivedProcess degraded = dao.getById(degradedId);
+        assertNotEquals("stale", degraded.getTokens());
+        assertNotEquals("cannot read meta.xml for a moment", degraded.getDerivedError());
+        assertNotEquals("IllegalStateException: temporary", dao.getById(failedId).getDerivedError());
     }
 }

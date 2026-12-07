@@ -57,8 +57,8 @@ import org.springframework.scheduling.support.CronExpression;
  *
  * <p>
  * Saving source data updates the derived data immediately; the jobs catch up on
- * everything else, such as missing rows, rows of an older version, failed rows,
- * and changes made outside of Kitodo.
+ * everything else, such as missing rows, rows of an older version, failed or
+ * degraded rows, and changes made outside of Kitodo.
  *
  * <p>
  * Administrators can also run a job at once, or request a full rebuild of a

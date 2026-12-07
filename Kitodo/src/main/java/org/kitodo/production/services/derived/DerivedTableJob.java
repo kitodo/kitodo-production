@@ -42,8 +42,10 @@ import org.springframework.scheduling.support.CronExpression;
  * derivation logic.
  *
  * <p>
- * 3. Failed rows: try them again; if they fail again, this is only logged at
- * debug level, as it was already reported.
+ * 3. Incomplete rows: derive failed and degraded rows again, as their problem
+ * may have been temporary, such as an unreadable file on a network drive. If
+ * they fail again, this is only logged at debug level, as it was already
+ * reported.
  *
  * <p>
  * 4. Changed external data: if the derivation has a fingerprint of external
@@ -144,8 +146,8 @@ public class DerivedTableJob implements DerivedDataJob {
         deriveAll(dao::getIdsWithoutRow, dao::derive, context);
         context.setStep("outdated");
         deriveAll(dao::getIdsOfOutdatedRows, dao::derive, context);
-        context.setStep("failed");
-        deriveAll(dao::getIdsOfFailedRows, dao::deriveFailedAgain, context);
+        context.setStep("incomplete");
+        deriveAll(dao::getIdsOfIncompleteRows, dao::deriveIncompleteAgain, context);
         if (Objects.nonNull(dao.getDerivation().getFingerprintAttribute())) {
             context.setStep("changedExternal");
             deriveChangedFingerprints(context);

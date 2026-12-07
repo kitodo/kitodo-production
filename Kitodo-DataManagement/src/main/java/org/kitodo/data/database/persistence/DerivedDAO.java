@@ -130,7 +130,7 @@ public class DerivedDAO<T extends DerivedBean> {
     }
 
     /**
-     * Derives rows that failed before, and stores them. Like
+     * Derives incomplete rows again, and stores them. Like
      * {@link #derive(Collection)}, but rows that fail again are only logged at
      * debug level, as they were already reported.
      *
@@ -139,7 +139,7 @@ public class DerivedDAO<T extends DerivedBean> {
      * @throws DAOException
      *             if the database cannot be accessed
      */
-    public void deriveFailedAgain(Collection<Integer> sourceIds) throws DAOException {
+    public void deriveIncompleteAgain(Collection<Integer> sourceIds) throws DAOException {
         deriveAndStore(sourceIds, Level.DEBUG);
     }
 
@@ -401,7 +401,7 @@ public class DerivedDAO<T extends DerivedBean> {
     }
 
     /**
-     * Returns IDs of rows that could not be derived, in ascending order.
+     * Returns IDs of incomplete rows in ascending order.
      *
      * @param afterId
      *            only IDs greater than this one are returned
@@ -411,11 +411,11 @@ public class DerivedDAO<T extends DerivedBean> {
      * @throws DAOException
      *             if the database cannot be accessed
      */
-    public List<Integer> getIdsOfFailedRows(int afterId, int max) throws DAOException {
+    public List<Integer> getIdsOfIncompleteRows(int afterId, int max) throws DAOException {
         return getIds(
             "SELECT d.id FROM " + beanEntity + " d WHERE d.id > :afterId "
-                    + "AND d.derivedStatus = :failed ORDER BY d.id",
-            Map.of("afterId", afterId, "failed", DerivationStatus.FAILED), max);
+                    + "AND d.derivedStatus <> :ok ORDER BY d.id",
+            Map.of("afterId", afterId, "ok", DerivationStatus.OK), max);
     }
 
     /**
@@ -503,7 +503,7 @@ public class DerivedDAO<T extends DerivedBean> {
 
     /**
      * Returns IDs and the stored fingerprints of external data, in ascending order
-     * of the IDs. Failed rows are left out, as they are tried again anyway. Returns
+     * of the IDs. Incomplete rows are left out, as they are derived again anyway. Returns
      * an empty list if the derivation has no fingerprint of external data.
      *
      * @param afterId
@@ -522,9 +522,9 @@ public class DerivedDAO<T extends DerivedBean> {
         try (Session session = HibernateUtil.getSession()) {
             return new ArrayList<>(session
                     .createQuery("SELECT d.id, d." + fingerprintAttribute + " FROM " + beanEntity + " d "
-                            + "WHERE d.id > :afterId AND d.derivedStatus <> :failed ORDER BY d.id",
+                            + "WHERE d.id > :afterId AND d.derivedStatus = :ok ORDER BY d.id",
                         Object[].class)
-                    .setParameter("afterId", afterId).setParameter("failed", DerivationStatus.FAILED).setMaxResults(max)
+                    .setParameter("afterId", afterId).setParameter("ok", DerivationStatus.OK).setMaxResults(max)
                     .list());
         } catch (PersistenceException e) {
             throw new DAOException(e);

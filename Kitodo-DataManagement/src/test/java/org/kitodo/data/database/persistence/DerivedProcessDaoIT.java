@@ -203,11 +203,19 @@ public class DerivedProcessDaoIT {
     @Test
     public void shouldStoreAndFindFailedRows() throws DAOException {
         derivedProcessDAO.save(DerivedProcess.failed(104, "IllegalStateException: broken"));
-        assertEquals(List.of(104), derivedProcessDAO.getIdsOfFailedRows(0, 10));
+        assertEquals(List.of(104), derivedProcessDAO.getIdsOfIncompleteRows(0, 10));
         assertEquals(Map.of(DerivationStatus.OK, 3L, DerivationStatus.FAILED, 1L), derivedProcessDAO.countByStatus());
         // failed rows are tried again anyway, so their fingerprints are not checked
         assertTrue(derivedProcessDAO.getFingerprints(0, 10).stream().noneMatch(row -> row[0].equals(104)));
         assertEquals("IllegalStateException: broken", derivedProcessDAO.getById(104).getDerivedError());
+    }
+
+    @Test
+    public void shouldFindDegradedRowsAsIncomplete() throws DAOException {
+        derivedProcessDAO.save(new DerivedProcess(104, "word", 1234L, List.of("cannot read meta.xml")));
+        assertEquals(List.of(104), derivedProcessDAO.getIdsOfIncompleteRows(0, 10));
+        // degraded rows are derived again anyway, so their fingerprints are not checked
+        assertTrue(derivedProcessDAO.getFingerprints(0, 10).stream().noneMatch(row -> row[0].equals(104)));
     }
 
     @Test
@@ -239,7 +247,10 @@ public class DerivedProcessDaoIT {
             assertTrue(dao.getById(brokenId).getTokens().contains("_broken"));
             assertTrue(dao.getById(processes.get(0).getId()).getTokens().contains("_first"));
             assertTrue(dao.getById(processes.get(2).getId()).getTokens().contains("_third"));
-            assertEquals(List.of(brokenId), dao.getIdsOfFailedRows(0, Integer.MAX_VALUE));
+            for (Process process : processes) {
+                boolean broken = process.getId().equals(brokenId);
+                assertEquals(broken, dao.getById(process.getId()).getDerivedStatus() == DerivationStatus.FAILED);
+            }
         } finally {
             for (Process process : processes) {
                 processDAO.remove(process);
@@ -327,7 +338,7 @@ public class DerivedProcessDaoIT {
         DerivedProcess created = derivedProcessDAO.getById(105);
         assertEquals(DerivationStatus.FAILED, created.getDerivedStatus());
         assertEquals("", created.getTokens());
-        assertEquals(List.of(101, 105), derivedProcessDAO.getIdsOfFailedRows(0, 10));
+        assertEquals(List.of(101, 105), derivedProcessDAO.getIdsOfIncompleteRows(0, 10));
     }
 
     @Test
