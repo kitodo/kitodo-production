@@ -111,6 +111,8 @@
                               ontimercomplete="$('#timerForm')[0].action='#{request.contextPath}/logout';$('#timerForm')[0].submit();"/>
                 </h:form>
             </ui:fragment>
+            <!-- last element of every page, naming its view; e.g. the selenium tests wait for it after a navigation -->
+            <div id="page-end" data-view="#{view.viewId}" style="display: none;"></div>
         </h:body>
     </f:view>
 </html>

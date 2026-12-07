@@ -54,7 +54,6 @@ public class Browser {
     private static final int DELAY_AFTER_CLICK_LINK_MIN = 500;
     private static final int DELAY_AFTER_CLICK_LINK_MAX = 1500;
     private static final int DELAY_AFTER_HOVER_MENU = 500;
-    private static final int DELAY_AFTER_INDEXING = 2000;
     private static final int DELAY_AFTER_LOGOUT = 3000;
     private static final int DELAY_AFTER_NEW_ITEM_CLICK = 500;
     private static final int DELAY_AFTER_PICK_LIST_CLICK = 1500;
@@ -256,15 +255,6 @@ public class Browser {
     }
 
     /**
-     * Gets delayAfterLogin.
-     *
-     * @return The delayAfterLogin.
-     */
-    public static int getDelayAfterLogin() {
-        return DELAY_AFTER_INDEXING;
-    }
-
-    /**
      * Gets delayAfterLogout.
      *
      * @return The delayAfterLogout.
@@ -343,6 +333,20 @@ public class Browser {
      */
     public static int getDelayAfterCatalogSelection() {
         return DELAY_AFTER_CATALOG_SELECTION;
+    }
+
+    /**
+     * Waits until a page other than the given one is loaded completely. The last element of every page names the view
+     * it belongs to (see base.xhtml), so it is only found once the whole page has been delivered.
+     *
+     * @param viewId
+     *            the view of the page that is left, e.g. "/pages/login.xhtml"
+     */
+    public static void waitForPageOtherThan(String viewId) {
+        await("Wait for a page other than " + viewId).pollInterval(100, TimeUnit.MILLISECONDS)
+                .atMost(30, TimeUnit.SECONDS).ignoreExceptions()
+                .until(() -> "complete".equals(webDriver.executeScript("return document.readyState"))
+                        && !viewId.equals(webDriver.findElement(By.id("page-end")).getAttribute("data-view")));
     }
 
     /**
