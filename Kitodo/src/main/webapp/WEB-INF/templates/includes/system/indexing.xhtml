@@ -12,6 +12,7 @@
 -->
 
 <ui:composition
+        xmlns:f="http://xmlns.jcp.org/jsf/core"
         xmlns:h="http://xmlns.jcp.org/jsf/html"
         xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
         xmlns:p="http://primefaces.org/ui">
@@ -83,6 +84,31 @@
                 </ui:repeat>
                 </tbody>
             </table>
+            <!-- the first incomplete rows with their errors, only if there are any -->
+            <ui:repeat id="derivedDataProblems" value="#{DerivedDataForm.rows}" var="row">
+                <h:panelGroup layout="block" styleClass="derived-data-problems" rendered="#{not empty row.problems}">
+                    <p>#{row.label}: #{DerivedDataForm.getProblemsHeading(row)}</p>
+                    <p:dataTable id="problemsTable" value="#{row.problems}" var="problem">
+                        <p:column headerText="#{msgs.id}" styleClass="derived-data-problem-id">
+                            <h:link outcome="processEdit" value="#{problem.id}"
+                                    rendered="#{DerivedDataForm.isProcessTable(row) and (SecurityAccessController.hasAuthorityToViewProcess() or SecurityAccessController.hasAuthorityToEditProcess())}">
+                                <f:param name="id" value="#{problem.id}"/>
+                            </h:link>
+                            <h:outputText value="#{problem.id}"
+                                          rendered="#{not (DerivedDataForm.isProcessTable(row) and (SecurityAccessController.hasAuthorityToViewProcess() or SecurityAccessController.hasAuthorityToEditProcess()))}"/>
+                        </p:column>
+                        <p:column headerText="#{msgs.title}">
+                            <h:outputText value="#{problem.title}"/>
+                        </p:column>
+                        <p:column headerText="#{msgs.status}" styleClass="derived-data-problem-status">
+                            <h:outputText value="#{DerivedDataForm.getProblemStatus(problem)}"/>
+                        </p:column>
+                        <p:column headerText="#{msgs.errorMessage}">
+                            <h:outputText value="#{problem.error}"/>
+                        </p:column>
+                    </p:dataTable>
+                </h:panelGroup>
+            </ui:repeat>
         </p:panel>
 
         <!-- the counts are read again only while a job runs, at most every 10 seconds -->

@@ -365,6 +365,27 @@ public class DerivedDAO<T extends DerivedBean> {
     }
 
     /**
+     * Returns incomplete rows, failed or degraded, in ascending order of the IDs,
+     * for example to show their errors.
+     *
+     * @param max
+     *            maximum number of rows
+     * @return the rows
+     * @throws DAOException
+     *             if the database cannot be accessed
+     */
+    public List<T> getIncompleteRows(int max) throws DAOException {
+        try (Session session = HibernateUtil.getSession()) {
+            return new ArrayList<>(session
+                    .createQuery("FROM " + beanEntity + " d WHERE d.derivedStatus <> :ok ORDER BY d.id",
+                        derivation.getBeanClass())
+                    .setParameter("ok", DerivationStatus.OK).setMaxResults(max).list());
+        } catch (PersistenceException e) {
+            throw new DAOException(e);
+        }
+    }
+
+    /**
      * Returns IDs of source rows that have no derived row yet, in ascending order.
      *
      * @param afterId

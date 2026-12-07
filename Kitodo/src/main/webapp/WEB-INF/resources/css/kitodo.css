@@ -4651,6 +4651,24 @@ System page
     margin-left: 8px;
 }
 
+.derived-data-problems {
+    margin-top: 24px;
+}
+
+.derived-data-problems > p {
+    margin: 0 0 8px 0;
+}
+
+.derived-data-problems .ui-datatable-tablewrapper > table {
+    table-layout: auto;
+}
+
+.derived-data-problems .derived-data-problem-id,
+.derived-data-problems .derived-data-problem-status {
+    width: 1%;
+    white-space: nowrap;
+}
+
 #createTemplatePopup input {
     border: 0;
     margin: 0;

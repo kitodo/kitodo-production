@@ -1352,6 +1352,25 @@ public class ProcessService extends BaseBeanService<Process, ProcessDAO> {
     }
 
     /**
+     * Returns the titles of processes.
+     *
+     * @param processIds
+     *            IDs of the processes
+     * @return the title of each process that exists, by ID
+     */
+    public Map<Integer, String> getTitles(Collection<Integer> processIds) {
+        if (processIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<Integer, String> titles = new HashMap<>();
+        for (Object[] row : dao.getProjectionByQuery("SELECT p.id, p.title FROM Process p WHERE p.id IN (:ids)",
+            Map.of("ids", processIds))) {
+            titles.put((Integer) row[0], (String) row[1]);
+        }
+        return titles;
+    }
+
+    /**
      * Determines how many processes have a specific identifier.
      *
      * <p>

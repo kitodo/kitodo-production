@@ -27,6 +27,8 @@ import jakarta.inject.Named;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.kitodo.data.database.beans.DerivedBean;
+import org.kitodo.data.database.beans.Process;
 import org.kitodo.data.database.enums.DerivationStatus;
 import org.kitodo.data.database.exceptions.DAOException;
 import org.kitodo.data.database.persistence.DerivedDAO;
@@ -61,114 +63,14 @@ public class DerivedDataForm implements Serializable {
      */
     private static final long COUNT_INTERVAL_SECONDS = 10;
 
-    private List<TableRow> rows;
+    /**
+     * How many incomplete rows are listed with their errors.
+     */
+    private static final int MAX_PROBLEMS = 10;
+
+    private List<DerivedDataFormRow> rows;
     private long lastRefresh;
     private boolean wasBusy;
-
-    /**
-     * The row counts of one table of derived data, or of another job.
-     */
-    public static class TableRow implements Serializable {
-        private final int jobIndex;
-        private final String label;
-        private final boolean table;
-        private long ok;
-        private long degraded;
-        private long failed;
-        private long missing;
-        private long outdated;
-        private boolean countFailed;
-
-        TableRow(int jobIndex, String label, boolean table) {
-            this.jobIndex = jobIndex;
-            this.label = label;
-            this.table = table;
-        }
-
-        /**
-         * Returns the position of the job in the list of jobs of the service.
-         *
-         * @return the position
-         */
-        public int getJobIndex() {
-            return jobIndex;
-        }
-
-        /**
-         * Returns the name to display.
-         *
-         * @return the name
-         */
-        public String getLabel() {
-            return label;
-        }
-
-        /**
-         * Returns whether the job keeps a table of derived data, so that there are row
-         * counts and a full rebuild is possible.
-         *
-         * @return whether it is a table
-         */
-        public boolean isTable() {
-            return table;
-        }
-
-        /**
-         * Returns the number of rows that were derived completely.
-         *
-         * @return the number of rows
-         */
-        public long getOk() {
-            return ok;
-        }
-
-        /**
-         * Returns the number of rows that were derived incompletely, for example
-         * because a file could not be read.
-         *
-         * @return the number of rows
-         */
-        public long getDegraded() {
-            return degraded;
-        }
-
-        /**
-         * Returns the number of rows whose last derivation failed.
-         *
-         * @return the number of rows
-         */
-        public long getFailed() {
-            return failed;
-        }
-
-        /**
-         * Returns the number of source rows that have no derived row yet.
-         *
-         * @return the number of rows
-         */
-        public long getMissing() {
-            return missing;
-        }
-
-        /**
-         * Returns the number of rows created by an older version of the derivation
-         * logic, or marked for a full rebuild.
-         *
-         * @return the number of rows
-         */
-        public long getOutdated() {
-            return outdated;
-        }
-
-        /**
-         * Returns whether the counts could not be read.
-         *
-         * @return whether counting failed
-         */
-        public boolean isCountFailed() {
-            return countFailed;
-        }
-    }
 
     /**
      * Returns the rows of the table, one per job. The counts are read on first
@@ -176,7 +78,7 @@ public class DerivedDataForm implements Serializable {
      *
      * @return the rows
      */
-    public List<TableRow> getRows() {
+    public List<DerivedDataFormRow> getRows() {
         if (Objects.isNull(rows)) {
             refresh();
         }
@@ -187,32 +89,89 @@ public class DerivedDataForm implements Serializable {
      * Reads the row counts again.
      */
     public void refresh() {
-        List<TableRow> newRows = new ArrayList<>();
+        List<DerivedDataFormRow> newRows = new ArrayList<>();
         List<DerivedDataJob> jobs = getService().getJobs();
         for (int i = 0; i < jobs.size(); i++) {
             DerivedDataJob job = jobs.get(i);
             if (job instanceof DerivedTableJob tableJob) {
                 DerivedDAO<?> dao = tableJob.getDao();
-                TableRow row = new TableRow(i,
+                DerivedDataFormRow row = new DerivedDataFormRow(i,
                         Helper.getTranslation("derivedData.table." + dao.getDerivation().getName()), true);
                 try {
                     Map<DerivationStatus, Long> counts = dao.countByStatus();
-                    row.ok = counts.getOrDefault(DerivationStatus.OK, 0L);
-                    row.degraded = counts.getOrDefault(DerivationStatus.DEGRADED, 0L);
-                    row.failed = counts.getOrDefault(DerivationStatus.FAILED, 0L);
-                    row.missing = dao.countWithoutRow();
-                    row.outdated = dao.countOutdated();
+                    row.setCounts(counts.getOrDefault(DerivationStatus.OK, 0L),
+                        counts.getOrDefault(DerivationStatus.DEGRADED, 0L),
+                        counts.getOrDefault(DerivationStatus.FAILED, 0L), dao.countWithoutRow(), dao.countOutdated());
+                    if (row.getDegraded() + row.getFailed() > 0) {
+                        row.setProblems(loadProblems(dao));
+                    }
                 } catch (DAOException | RuntimeException e) {
                     logger.error("Cannot count the rows of {}", job.getName(), e);
-                    row.countFailed = true;
+                    row.setCountFailed();
                 }
                 newRows.add(row);
             } else {
-                newRows.add(new TableRow(i, job.getName(), false));
+                newRows.add(new DerivedDataFormRow(i, job.getName(), false));
             }
         }
         rows = newRows;
         lastRefresh = System.nanoTime();
+    }
+
+    /**
+     * Loads the first incomplete rows of a table, with the titles of their source
+     * rows if these are processes.
+     */
+    private static List<DerivedDataFormProblem> loadProblems(DerivedDAO<?> dao) throws DAOException {
+        List<? extends DerivedBean> incomplete = dao.getIncompleteRows(MAX_PROBLEMS);
+        Map<Integer, String> titles = Map.of();
+        if (dao.getDerivation().getSourceClass().equals(Process.class)) {
+            titles = ServiceManager.getProcessService()
+                    .getTitles(incomplete.stream().map(DerivedBean::getId).toList());
+        }
+        List<DerivedDataFormProblem> problems = new ArrayList<>(incomplete.size());
+        for (DerivedBean bean : incomplete) {
+            problems.add(new DerivedDataFormProblem(bean.getId(), titles.getOrDefault(bean.getId(), ""),
+                    bean.getDerivedStatus() == DerivationStatus.FAILED, bean.getDerivedError()));
+        }
+        return problems;
+    }
+
+    /**
+     * Returns the heading of the list of incomplete rows, for example "Problems
+     * (10 of 25)".
+     *
+     * @param row
+     *            the row
+     * @return the heading
+     */
+    public String getProblemsHeading(DerivedDataFormRow row) {
+        return Helper.getTranslation("derivedData.problems", formatCount(row.getProblems().size()),
+            formatCount(row.getDegraded() + row.getFailed()));
+    }
+
+    /**
+     * Returns whether the derived data of a row belongs to processes, so that the
+     * incomplete rows can be linked to their processes.
+     *
+     * @param row
+     *            the row
+     * @return whether the source rows are processes
+     */
+    public boolean isProcessTable(DerivedDataFormRow row) {
+        return getJob(row) instanceof DerivedTableJob tableJob
+                && tableJob.getDao().getDerivation().getSourceClass().equals(Process.class);
+    }
+
+    /**
+     * Returns the translated status of an incomplete row.
+     *
+     * @param problem
+     *            the incomplete row
+     * @return "failed" or "incomplete", translated
+     */
+    public String getProblemStatus(DerivedDataFormProblem problem) {
+        return Helper.getTranslation(problem.isFailed() ? "derivedData.status.failed" : "derivedData.status.degraded");
     }
 
     /**
@@ -222,7 +181,7 @@ public class DerivedDataForm implements Serializable {
      */
     public void poll() {
         boolean busy = false;
-        for (TableRow row : getRows()) {
+        for (DerivedDataFormRow row : getRows()) {
             busy |= isBusy(row);
         }
         boolean due = System.nanoTime() - lastRefresh > TimeUnit.SECONDS.toNanos(COUNT_INTERVAL_SECONDS);
@@ -239,7 +198,7 @@ public class DerivedDataForm implements Serializable {
      *            the row
      * @return percent, from 0 to 100
      */
-    public int getProgress(TableRow row) {
+    public int getProgress(DerivedDataFormRow row) {
         long total = getTotal(row);
         if (!row.isTable() || row.isCountFailed() || total == 0) {
             return row.isTable() && !row.isCountFailed() ? 100 : 0;
@@ -255,7 +214,7 @@ public class DerivedDataForm implements Serializable {
      *            the row
      * @return the numbers, or an empty string if they are not known
      */
-    public String getCountText(TableRow row) {
+    public String getCountText(DerivedDataFormRow row) {
         if (!row.isTable() || row.isCountFailed()) {
             return "";
         }
@@ -270,7 +229,7 @@ public class DerivedDataForm implements Serializable {
      *            the row
      * @return translated counts, or an empty string if there are none
      */
-    public String getDetails(TableRow row) {
+    public String getDetails(DerivedDataFormRow row) {
         if (row.isCountFailed()) {
             return Helper.getTranslation("derivedData.countFailed");
         }
@@ -292,11 +251,11 @@ public class DerivedDataForm implements Serializable {
         return NumberFormat.getIntegerInstance(LocaleHelper.getCurrentLocale()).format(count);
     }
 
-    private static long getTotal(TableRow row) {
+    private static long getTotal(DerivedDataFormRow row) {
         return row.getOk() + row.getDegraded() + row.getFailed() + row.getMissing();
     }
 
-    private static long getUpToDate(TableRow row) {
+    private static long getUpToDate(DerivedDataFormRow row) {
         return Math.max(0, row.getOk() + row.getDegraded() + row.getFailed() - row.getOutdated());
     }
 
@@ -307,7 +266,7 @@ public class DerivedDataForm implements Serializable {
      *            the row
      * @return whether the job is busy
      */
-    public boolean isBusy(TableRow row) {
+    public boolean isBusy(DerivedDataFormRow row) {
         DerivedDataJob job = getJob(row);
         if (Objects.isNull(job)) {
             return false;
@@ -325,7 +284,7 @@ public class DerivedDataForm implements Serializable {
      *            the row
      * @return whether there is a problem
      */
-    public boolean isProblem(TableRow row) {
+    public boolean isProblem(DerivedDataFormRow row) {
         if (row.isCountFailed() || row.getFailed() > 0) {
             return true;
         }
@@ -342,7 +301,7 @@ public class DerivedDataForm implements Serializable {
      *            the row
      * @return whether everything is fine
      */
-    public boolean isSuccess(TableRow row) {
+    public boolean isSuccess(DerivedDataFormRow row) {
         return !isBusy(row) && !isProblem(row) && row.getMissing() == 0 && row.getOutdated() == 0;
     }
 
@@ -354,7 +313,7 @@ public class DerivedDataForm implements Serializable {
      *            the row
      * @return translated text
      */
-    public String getRunHistory(TableRow row) {
+    public String getRunHistory(DerivedDataFormRow row) {
         List<String> lines = new ArrayList<>();
         String lastSuccess = getLastSuccess(row);
         if (!lastSuccess.isEmpty()) {
@@ -383,7 +342,7 @@ public class DerivedDataForm implements Serializable {
      * @param row
      *            the row
      */
-    public void checkNow(TableRow row) {
+    public void checkNow(DerivedDataFormRow row) {
         if (!isEditable()) {
             return;
         }
@@ -404,7 +363,7 @@ public class DerivedDataForm implements Serializable {
      * @param row
      *            the row
      */
-    public void rebuildAll(TableRow row) {
+    public void rebuildAll(DerivedDataFormRow row) {
         if (!isEditable()) {
             return;
         }
@@ -425,7 +384,7 @@ public class DerivedDataForm implements Serializable {
      * @return translated state, or an empty string if it is waiting for its
      *         schedule
      */
-    public String getJobState(TableRow row) {
+    public String getJobState(DerivedDataFormRow row) {
         DerivedDataJob job = getJob(row);
         if (Objects.isNull(job)) {
             return "";
@@ -456,7 +415,7 @@ public class DerivedDataForm implements Serializable {
      *            the row
      * @return formatted time, or an empty string
      */
-    public String getLastSuccess(TableRow row) {
+    public String getLastSuccess(DerivedDataFormRow row) {
         JobStatus status = getStatus(row);
         return Objects.nonNull(status) ? format(status.lastSuccess()) : "";
     }
@@ -468,7 +427,7 @@ public class DerivedDataForm implements Serializable {
      *            the row
      * @return formatted time, or an empty string
      */
-    public String getLastFailure(TableRow row) {
+    public String getLastFailure(DerivedDataFormRow row) {
         JobStatus status = getStatus(row);
         return Objects.nonNull(status) ? format(status.lastFailure()) : "";
     }
@@ -480,7 +439,7 @@ public class DerivedDataForm implements Serializable {
      *            the row
      * @return the error, or an empty string
      */
-    public String getLastError(TableRow row) {
+    public String getLastError(DerivedDataFormRow row) {
         JobStatus status = getStatus(row);
         return Objects.nonNull(status) ? Objects.toString(status.lastError(), "") : "";
     }
@@ -513,12 +472,12 @@ public class DerivedDataForm implements Serializable {
         return key.equals(text) ? step : text;
     }
 
-    private DerivedDataJob getJob(TableRow row) {
+    private DerivedDataJob getJob(DerivedDataFormRow row) {
         List<DerivedDataJob> jobs = getService().getJobs();
         return row.getJobIndex() < jobs.size() ? jobs.get(row.getJobIndex()) : null;
     }
 
-    private JobStatus getStatus(TableRow row) {
+    private JobStatus getStatus(DerivedDataFormRow row) {
         List<JobStatus> statuses = getService().getJobStatuses();
         return row.getJobIndex() < statuses.size() ? statuses.get(row.getJobIndex()) : null;
     }
