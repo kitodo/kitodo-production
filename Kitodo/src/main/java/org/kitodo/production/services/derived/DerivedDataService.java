@@ -107,6 +107,7 @@ public class DerivedDataService {
     private final Map<DerivedDataJob, JobStatus> statuses = new ConcurrentHashMap<>();
     private final AtomicInteger pendingStartupRuns = new AtomicInteger();
     private final Set<DerivedDataJob> queued = ConcurrentHashMap.newKeySet();
+    private final Map<DerivedDataJob, Instant> nextRuns = new ConcurrentHashMap<>();
     private volatile List<DerivedDataJob> jobs = List.of();
     private volatile Phase phase = Phase.NOT_STARTED;
     private volatile DerivedDataJob currentJob;
@@ -302,6 +303,7 @@ public class DerivedDataService {
         taskScheduler.setErrorHandler(error -> logger.error("Unexpected error in background job", error));
         taskScheduler.initialize();
         scheduler = taskScheduler;
+        nextRuns.clear();
         anyScheduled = scheduled && jobs.stream().anyMatch(job -> Objects.nonNull(job.getSchedule()));
         if (!runAtStartup) {
             phase = Phase.IDLE;
@@ -332,15 +334,18 @@ public class DerivedDataService {
     /**
      * Returns a trigger for the schedule of a job. The next time is computed when
      * the previous run has ended, so a run that takes longer than the interval
-     * skips the missed times instead of catching up on them.
+     * skips the missed times instead of catching up on them. The next time is
+     * also kept for status displays.
      */
-    private static Trigger triggerFor(DerivedDataJob job) {
+    private Trigger triggerFor(DerivedDataJob job) {
         CronExpression schedule = job.getSchedule();
         return triggerContext -> {
             ZonedDateTime next = schedule.next(ZonedDateTime.now());
             if (Objects.isNull(next)) {
+                nextRuns.remove(job);
                 return null;
             }
+            nextRuns.put(job, next.toInstant());
             if (logger.isDebugEnabled()) {
                 long seconds = (Math.max(0, Duration.between(ZonedDateTime.now(), next).toMillis()) + 999) / 1000;
                 logger.debug("Next run of {} in {}s, at {}", job.getName(), seconds,
@@ -395,6 +400,7 @@ public class DerivedDataService {
         }
         scheduler.shutdown();
         scheduler = null;
+        nextRuns.clear();
         phase = Phase.STOPPED;
         logger.info("Background rebuild of derived data stopped");
     }
@@ -406,6 +412,18 @@ public class DerivedDataService {
      */
     public Phase getPhase() {
         return phase;
+    }
+
+    /**
+     * Returns when the next scheduled run of any job starts, or {@code null} if no
+     * run is scheduled. While a job runs, its next time is only computed when the
+     * run has ended.
+     *
+     * @return time of the next scheduled run, or {@code null}
+     */
+    public Instant getNextScheduledRun() {
+        Instant now = Instant.now();
+        return nextRuns.values().stream().filter(next -> next.isAfter(now)).min(Instant::compareTo).orElse(null);
     }
 
     /**

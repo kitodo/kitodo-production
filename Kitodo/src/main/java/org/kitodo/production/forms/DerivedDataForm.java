@@ -486,7 +486,8 @@ public class DerivedDataForm implements Serializable {
     }
 
     /**
-     * Returns the state of the background service.
+     * Returns the state of the background service. While it waits, the time of the
+     * next scheduled check is shown, if there is one.
      *
      * @return translated state
      */
@@ -497,6 +498,10 @@ public class DerivedDataForm implements Serializable {
         }
         if (!service.isEnabled()) {
             return Helper.getTranslation("derivedData.service.disabled");
+        }
+        Instant nextRun = service.getNextScheduledRun();
+        if (service.getPhase() == DerivedDataService.Phase.IDLE && Objects.nonNull(nextRun)) {
+            return Helper.getTranslation("derivedData.service.idleUntil", format(nextRun));
         }
         return Helper.getTranslation("derivedData.service." + service.getPhase().name().toLowerCase());
     }

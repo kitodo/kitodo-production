@@ -18,7 +18,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -137,9 +139,26 @@ public class DerivedDataServiceTest {
             waitFor(() -> secondlyRuns.get() >= 1);
             assertEquals(0, yearlyRuns.get(), "a job must not run at startup, only on its schedule");
             assertEquals(DerivedDataService.Phase.IDLE, service.getPhase());
+            // the secondly job is due next, the yearly one much later
+            Instant nextRun = service.getNextScheduledRun();
+            assertNotNull(nextRun);
+            assertTrue(nextRun.isBefore(Instant.now().plusSeconds(2)), "next run at " + nextRun);
         } finally {
             service.stop();
         }
+    }
+
+    @Test
+    public void shouldReportTheNextScheduledRun() {
+        CronExpression yearly = CronExpression.parse("0 0 0 1 1 *");
+        DerivedDataService service = new DerivedDataService();
+        try {
+            service.start(List.of(job("yearly", yearly, () -> { })), 500, 100, 1, 60, false, true);
+            assertEquals(yearly.next(ZonedDateTime.now()).toInstant(), service.getNextScheduledRun());
+        } finally {
+            service.stop();
+        }
+        assertNull(service.getNextScheduledRun());
     }
 
     @Test
