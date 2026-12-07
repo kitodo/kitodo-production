@@ -60,7 +60,9 @@ public class RoleServiceIT {
     public void shouldGetRole() throws Exception {
         Role role = roleService.getById(1);
         assertEquals("Admin", role.getTitle(), "Role title is not matching");
-        assertEquals("viewClient_globalAssignable", role.getAuthorities().get(1).getTitle(), "Role first authorities title is not matching");
+        // the order of the authorities depends on the database
+        assertTrue(role.getAuthorities().stream().anyMatch(authority -> "viewClient_globalAssignable".equals(authority.getTitle())),
+            "Role authorities do not contain the expected authority");
     }
 
     @Test
@@ -134,7 +136,9 @@ public class RoleServiceIT {
     public void shouldGetAuthorities() throws Exception {
         Role role = roleService.getById(1);
         List<Authority> actual = role.getAuthorities();
-        assertEquals("viewClient_globalAssignable", actual.get(1).getTitle(), "Permission strings doesn't match to given plain text!");
+        // the order of the authorities depends on the database
+        assertTrue(actual.stream().anyMatch(authority -> "viewClient_globalAssignable".equals(authority.getTitle())),
+            "Permission strings doesn't match to given plain text!");
     }
 
     @Test
