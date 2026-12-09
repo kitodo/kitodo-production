@@ -477,12 +477,6 @@ from system library in Java 11+ -->
                 <version>${fasterxml.jackson.version}</version>
             </dependency>
             <dependency>
-                <groupId>org.codehaus.plexus</groupId>
-                <artifactId>plexus-archiver</artifactId>
-                <version>4.16.0</version>
-                <scope>test</scope>
-            </dependency>
-            <dependency>
                 <!-- hibernate caching dependency -->
                 <groupId>org.ehcache</groupId>
                 <artifactId>ehcache</artifactId>
