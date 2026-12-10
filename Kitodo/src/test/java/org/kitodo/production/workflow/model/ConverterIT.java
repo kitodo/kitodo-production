@@ -33,13 +33,11 @@ public class ConverterIT {
 
     @BeforeAll
     public static void setUp() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertRolesFull();
     }
 
     @AfterAll
     public static void tearDown() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 

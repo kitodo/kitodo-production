@@ -15,9 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.kitodo.MockDatabase;
@@ -40,11 +38,6 @@ public class UpdateInternalMetaInformationTaskIT {
     private static final int RULESET_ID = 1;
     private static final int TEMPLATE_ID = 1;
 
-    @BeforeAll
-    public static void startSearchIndex() throws Exception {
-        MockDatabase.startNode();
-    }
-
     @BeforeEach
     public void prepareData() throws Exception {
         MockDatabase.insertProcessesFull();
@@ -58,11 +51,6 @@ public class UpdateInternalMetaInformationTaskIT {
     public void cleanUpData() throws Exception {
         ProcessTestUtils.removeTestProcess(testProcessId);
         MockDatabase.cleanDatabase();
-    }
-
-    @AfterAll
-    public static void stopSearchIndex() throws Exception {
-        MockDatabase.stopNode();
     }
 
     @Test

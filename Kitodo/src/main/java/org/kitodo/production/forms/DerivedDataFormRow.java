@@ -1,0 +1,157 @@
+/*
+ * (c) Kitodo. Key to digital objects e. V. <contact@kitodo.org>
+ *
+ * This file is part of the Kitodo project.
+ *
+ * It is licensed under GNU General Public License version 3 or later.
+ *
+ * For the full copyright and license information, please read the
+ * GPL3-License.txt file that was distributed with this source code.
+ */
+
+package org.kitodo.production.forms;
+
+import java.io.Serializable;
+import java.util.List;
+
+/**
+ * One row of the table of derived data on the system page: the counts of one
+ * table of derived data, or another job.
+ */
+public class DerivedDataFormRow implements Serializable {
+    private final int jobIndex;
+    private final String label;
+    private final boolean table;
+    private long ok;
+    private long degraded;
+    private long failed;
+    private long missing;
+    private long outdated;
+    private boolean countFailed;
+    private List<DerivedDataFormProblem> problems = List.of();
+
+    DerivedDataFormRow(int jobIndex, String label, boolean table) {
+        this.jobIndex = jobIndex;
+        this.label = label;
+        this.table = table;
+    }
+
+    /**
+     * Returns the position of the job in the list of jobs of the service.
+     *
+     * @return the position
+     */
+    public int getJobIndex() {
+        return jobIndex;
+    }
+
+    /**
+     * Returns the name to display.
+     *
+     * @return the name
+     */
+    public String getLabel() {
+        return label;
+    }
+
+    /**
+     * Returns whether the job keeps a table of derived data, so that there are row
+     * counts and a full rebuild is possible.
+     *
+     * @return whether it is a table
+     */
+    public boolean isTable() {
+        return table;
+    }
+
+    /**
+     * Returns the number of rows that were derived completely.
+     *
+     * @return the number of rows
+     */
+    public long getOk() {
+        return ok;
+    }
+
+    /**
+     * Returns the number of rows that were derived incompletely, for example
+     * because a file could not be read.
+     *
+     * @return the number of rows
+     */
+    public long getDegraded() {
+        return degraded;
+    }
+
+    /**
+     * Returns the number of rows whose last derivation failed.
+     *
+     * @return the number of rows
+     */
+    public long getFailed() {
+        return failed;
+    }
+
+    /**
+     * Returns the number of source rows that have no derived row yet.
+     *
+     * @return the number of rows
+     */
+    public long getMissing() {
+        return missing;
+    }
+
+    /**
+     * Returns the number of rows created by an older version of the derivation
+     * logic, or marked for a full rebuild.
+     *
+     * @return the number of rows
+     */
+    public long getOutdated() {
+        return outdated;
+    }
+
+    /**
+     * Returns whether the counts could not be read.
+     *
+     * @return whether counting failed
+     */
+    public boolean isCountFailed() {
+        return countFailed;
+    }
+
+    /**
+     * Returns the first incomplete rows with their errors, or an empty list if
+     * there are none.
+     *
+     * @return the incomplete rows
+     */
+    public List<DerivedDataFormProblem> getProblems() {
+        return problems;
+    }
+
+    /**
+     * Sets the counts of the derived rows.
+     */
+    void setCounts(long ok, long degraded, long failed, long missing, long outdated) {
+        this.ok = ok;
+        this.degraded = degraded;
+        this.failed = failed;
+        this.missing = missing;
+        this.outdated = outdated;
+    }
+
+    /**
+     * Marks that the counts could not be read.
+     */
+    void setCountFailed() {
+        this.countFailed = true;
+    }
+
+    /**
+     * Sets the first incomplete rows with their errors.
+     */
+    void setProblems(List<DerivedDataFormProblem> problems) {
+        this.problems = problems;
+    }
+}

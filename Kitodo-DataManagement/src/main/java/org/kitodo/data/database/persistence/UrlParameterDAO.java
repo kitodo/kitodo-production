@@ -64,11 +64,6 @@ public class UrlParameterDAO extends BaseDAO<UrlParameter> {
      * @return constrained list of persisted beans
      * @throws DAOException if a HibernateException is thrown
      */
-    @Override
-    public List<UrlParameter> getAllNotIndexed(int offset, int size) throws DAOException {
-        throw new UnsupportedOperationException();
-    }
-
     /**
      * Removes a UrlParameter object specified by the given urlParameterId from the database.
      * @param urlParameterId

@@ -11,6 +11,7 @@
 
 package org.kitodo.data.database.persistence;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,16 +46,9 @@ public class ProcessDAO extends BaseDAO<Process> {
     }
 
     @Override
-    public List<Process> getAllNotIndexed(int offset, int size) throws DAOException {
-        return retrieveObjects("FROM Process WHERE " + getDateFilter("creationDate")
-                + " AND (indexAction = 'INDEX' OR indexAction IS NULL) ORDER BY id ASC",
-            offset, size);
-    }
-
-    @Override
     public void save(Process process) throws DAOException {
-        process.dropKeywords();
         storeObject(process);
+        DerivedDataRegistry.sourcesSaved(Process.class, Collections.singletonList(process.getId()));
     }
 
     /**
@@ -83,15 +77,21 @@ public class ProcessDAO extends BaseDAO<Process> {
      *             procedure failure.
      */
     public void saveList(List<Process> list) throws DAOException {
-        for (Process process : list) {
-            process.dropKeywords();
-        }
         storeList(list);
+        DerivedDataRegistry.sourcesSaved(Process.class, list.stream().map(Process::getId).toList());
     }
 
     @Override
     public void remove(Integer id) throws DAOException {
         removeObject(Process.class, id);
+        // on MariaDB, the foreign key already removes the row
+        DerivedDataRegistry.sourcesRemoved(Process.class, Collections.singletonList(id));
+    }
+
+    @Override
+    public void remove(Process process) throws DAOException {
+        super.remove(process);
+        DerivedDataRegistry.sourcesRemoved(Process.class, Collections.singletonList(process.getId()));
     }
 
     /**

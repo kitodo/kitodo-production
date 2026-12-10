@@ -79,7 +79,6 @@ public class KitodoScriptServiceIT {
 
     @BeforeAll
     public static void prepareDatabase() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
         User userOne = ServiceManager.getUserService().getById(userId);
         SecurityTestUtils.addUserDataToSecurityContext(userOne, clientId);
@@ -87,7 +86,6 @@ public class KitodoScriptServiceIT {
 
     @AfterAll
     public static void cleanDatabase() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 
@@ -271,7 +269,6 @@ public class KitodoScriptServiceIT {
         processes.add(process);
         KitodoScriptService kitodoScript = ServiceManager.getKitodoScriptService();
         kitodoScript.execute(processes, script);
-        Thread.sleep(2000);
         final List<Process> processByMetadataAfter = ServiceManager.getProcessService()
                 .findByMetadata(metadataSearchMap);
         assertEquals(1, processByMetadataAfter.size(), "does not contain metadata");
@@ -315,7 +312,6 @@ public class KitodoScriptServiceIT {
         processes.add(process);
         KitodoScriptService kitodoScript = ServiceManager.getKitodoScriptService();
         kitodoScript.execute(processes, script);
-        Thread.sleep(2000);
         metadataFile = ServiceManager.getProcessService()
                 .readMetadataFile(process);
         workpiece = metadataFile.getWorkpiece();
@@ -361,7 +357,6 @@ public class KitodoScriptServiceIT {
         processes.add(process);
         KitodoScriptService kitodoScript = ServiceManager.getKitodoScriptService();
         kitodoScript.execute(processes, script);
-        Thread.sleep(2000);
         metadataFile = ServiceManager.getProcessService()
                 .readMetadataFile(process);
         workpiece = metadataFile.getWorkpiece();
@@ -407,7 +402,6 @@ public class KitodoScriptServiceIT {
         processes.add(process);
         KitodoScriptService kitodoScript = ServiceManager.getKitodoScriptService();
         kitodoScript.execute(processes, script);
-        Thread.sleep(2000);
         metadataFile = ServiceManager.getProcessService()
                 .readMetadataFile(process);
         workpiece = metadataFile.getWorkpiece();
@@ -453,7 +447,6 @@ public class KitodoScriptServiceIT {
         processes.add(process);
         KitodoScriptService kitodoScript = ServiceManager.getKitodoScriptService();
         kitodoScript.execute(processes, script);
-        Thread.sleep(2000);
         metadataFile = ServiceManager.getProcessService()
                 .readMetadataFile(process);
         workpiece = metadataFile.getWorkpiece();
@@ -474,7 +467,6 @@ public class KitodoScriptServiceIT {
     public void shouldCopyMultipleDataToChildren() throws Exception {
         Map<String, Integer> testProcessIds = MockDatabase.insertProcessesForHierarchyTests();
         ProcessTestUtils.copyHierarchyTestFiles(testProcessIds);
-        Thread.sleep(2000);
         String metadataKey = "DigitalCollection";
         HashMap<String, String> metadataSearchMap = new HashMap<>();
         metadataSearchMap.put(metadataKey, "Kollektion2");
@@ -487,7 +479,6 @@ public class KitodoScriptServiceIT {
         processes.add(ServiceManager.getProcessService().getById(testProcessIds.get(MockDatabase.HIERARCHY_PARENT)));
         KitodoScriptService kitodoScript = ServiceManager.getKitodoScriptService();
         kitodoScript.execute(processes, script);
-        Thread.sleep(2000);
         final List<Process> processByMetadataAfter = ServiceManager.getProcessService()
                 .findByMetadata(metadataSearchMap);
         assertEquals(3, processByMetadataAfter.size(), "does not contain metadata");
@@ -523,7 +514,6 @@ public class KitodoScriptServiceIT {
         processes.add(process);
         KitodoScriptService kitodoScript = ServiceManager.getKitodoScriptService();
         kitodoScript.execute(processes, script);
-        Thread.sleep(2000);
         final List<Process> processByMetadataAfter = ServiceManager.getProcessService()
                 .findByMetadata(metadataSearchMap, true);
         assertEquals(1, processByMetadataAfter.size(), "does not contain metadata");
@@ -573,7 +563,6 @@ public class KitodoScriptServiceIT {
         processes.add(process);
         KitodoScriptService kitodoScript = ServiceManager.getKitodoScriptService();
         kitodoScript.execute(processes, script);
-        Thread.sleep(2000);
         List<Process> processByMetadataAfter = ServiceManager.getProcessService().findByMetadata(metadataSearchMap);
         assertEquals(1, processByMetadataAfter.size(), "does not contain metadata");
         processByMetadataAfter = ServiceManager.getProcessService().findByMetadata(secondMetadataSearchMap);
@@ -619,7 +608,6 @@ public class KitodoScriptServiceIT {
         KitodoScriptService kitodoScript = ServiceManager.getKitodoScriptService();
         kitodoScript.execute(processes, script);
 
-        Thread.sleep(2000);
         processByMetadata = ServiceManager.getProcessService().findByMetadata(metadataSearchMap);
         assertEquals(1, processByMetadata.size(), "does not contain metadata");
 
@@ -659,7 +647,6 @@ public class KitodoScriptServiceIT {
         KitodoScriptService kitodoScript = ServiceManager.getKitodoScriptService();
         kitodoScript.execute(processes, script);
 
-        Thread.sleep(2000);
         processByMetadata = ServiceManager.getProcessService().findByMetadata(metadataSearchMap);
         assertEquals(1, processByMetadata.size(), "does not contain metadata");
 
@@ -685,7 +672,6 @@ public class KitodoScriptServiceIT {
         HashMap<String, String> metadataSearchMap = new HashMap<>();
         metadataSearchMap.put(metadataKey, "SecondMetaShort");
 
-        Thread.sleep(2000);
         List<Process> processByMetadata = ServiceManager.getProcessService().findByMetadata(metadataSearchMap);
         assertEquals(1, processByMetadata.size(), "should contain metadata");
 
@@ -704,7 +690,6 @@ public class KitodoScriptServiceIT {
         KitodoScriptService kitodoScript = ServiceManager.getKitodoScriptService();
         kitodoScript.execute(processes, script);
 
-        Thread.sleep(2000);
         processByMetadata = ServiceManager.getProcessService().findByMetadata(metadataSearchMap);
         assertEquals(0, processByMetadata.size(), "should not contain metadata");
 
@@ -730,7 +715,6 @@ public class KitodoScriptServiceIT {
         HashMap<String, String> metadataSearchMap = new HashMap<>();
         metadataSearchMap.put(metadataKey, "SecondMetaShort");
 
-        Thread.sleep(2000);
         List<Process> processByMetadata = ServiceManager.getProcessService().findByMetadata(metadataSearchMap);
         assertEquals(1, processByMetadata.size(), "should contain metadata");
 
@@ -749,7 +733,6 @@ public class KitodoScriptServiceIT {
         KitodoScriptService kitodoScript = ServiceManager.getKitodoScriptService();
         kitodoScript.execute(processes, script);
 
-        Thread.sleep(2000);
         processByMetadata = ServiceManager.getProcessService().findByMetadata(metadataSearchMap);
         assertEquals(0, processByMetadata.size(), "should not contain metadata");
 
@@ -775,7 +758,6 @@ public class KitodoScriptServiceIT {
         HashMap<String, String> metadataSearchMap = new HashMap<>();
         metadataSearchMap.put(metadataKey, "Proc");
 
-        Thread.sleep(2000);
         List<Process> processByMetadata = ServiceManager.getProcessService().findByMetadata(metadataSearchMap);
         assertEquals(1, processByMetadata.size(), "should contain metadata");
 
@@ -794,7 +776,6 @@ public class KitodoScriptServiceIT {
         KitodoScriptService kitodoScript = ServiceManager.getKitodoScriptService();
         kitodoScript.execute(processes, script);
 
-        Thread.sleep(2000);
         processByMetadata = ServiceManager.getProcessService().findByMetadata(metadataSearchMap);
         assertEquals(0, processByMetadata.size(), "should not contain metadata");
 
@@ -820,7 +801,6 @@ public class KitodoScriptServiceIT {
         HashMap<String, String> metadataSearchMap = new HashMap<>();
         metadataSearchMap.put(metadataKey, "SecondMetaShort");
 
-        Thread.sleep(2000);
         List<Process> processByMetadata = ServiceManager.getProcessService().findByMetadata(metadataSearchMap);
         assertEquals(1, processByMetadata.size(), "should contain metadata");
 
@@ -839,7 +819,6 @@ public class KitodoScriptServiceIT {
         KitodoScriptService kitodoScript = ServiceManager.getKitodoScriptService();
         kitodoScript.execute(processes, script);
 
-        Thread.sleep(2000);
         processByMetadata = ServiceManager.getProcessService().findByMetadata(metadataSearchMap);
         assertEquals(0, processByMetadata.size(), "should not contain metadata");
 
@@ -865,7 +844,6 @@ public class KitodoScriptServiceIT {
         HashMap<String, String> metadataSearchMap = new HashMap<>();
         metadataSearchMap.put(metadataKey, "SecondMetaShort");
 
-        Thread.sleep(2000);
         List<Process> processByMetadata = ServiceManager.getProcessService().findByMetadata(metadataSearchMap);
         assertEquals(1, processByMetadata.size(), "should contain metadata");
 
@@ -884,7 +862,6 @@ public class KitodoScriptServiceIT {
         KitodoScriptService kitodoScript = ServiceManager.getKitodoScriptService();
         kitodoScript.execute(processes, script);
 
-        Thread.sleep(2000);
         processByMetadata = ServiceManager.getProcessService().findByMetadata(metadataSearchMap);
         assertEquals(1, processByMetadata.size(), "should still contain metadata");
 
@@ -913,7 +890,6 @@ public class KitodoScriptServiceIT {
         HashMap<String, String> newMetadataSearchMap = new HashMap<>();
         newMetadataSearchMap.put(metadataKey, "Overwritten");
 
-        Thread.sleep(2000);
         List<Process> processByMetadata = ServiceManager.getProcessService().findByMetadata(oldMetadataSearchMap);
         assertEquals(1, processByMetadata.size(), "should contain metadata");
 
@@ -935,7 +911,6 @@ public class KitodoScriptServiceIT {
         KitodoScriptService kitodoScript = ServiceManager.getKitodoScriptService();
         kitodoScript.execute(processes, script);
 
-        Thread.sleep(2000);
         processByMetadata = ServiceManager.getProcessService().findByMetadata(oldMetadataSearchMap);
         assertEquals(0, processByMetadata.size(), "should not contain metadata anymore");
 
@@ -967,7 +942,6 @@ public class KitodoScriptServiceIT {
         HashMap<String, String> newMetadataSearchMap = new HashMap<>();
         newMetadataSearchMap.put(metadataKey, "Second process");
 
-        Thread.sleep(2000);
         List<Process> processByMetadata = ServiceManager.getProcessService().findByMetadata(oldMetadataSearchMap);
         assertEquals(1, processByMetadata.size(), "should contain metadata");
 
@@ -989,7 +963,6 @@ public class KitodoScriptServiceIT {
         KitodoScriptService kitodoScript = ServiceManager.getKitodoScriptService();
         kitodoScript.execute(processes, script);
 
-        Thread.sleep(2000);
         processByMetadata = ServiceManager.getProcessService().findByMetadata(oldMetadataSearchMap);
         assertEquals(0, processByMetadata.size(), "should not contain metadata anymore");
 
@@ -1021,7 +994,6 @@ public class KitodoScriptServiceIT {
         HashMap<String, String> newMetadataSearchMap = new HashMap<>();
         newMetadataSearchMap.put(metadataKey, String.valueOf(kitodoScriptTestProcessId));
 
-        Thread.sleep(2000);
         List<Process> processByMetadata = ServiceManager.getProcessService().findByMetadata(oldMetadataSearchMap);
         assertEquals(1, processByMetadata.size(), "should contain metadata");
 
@@ -1043,7 +1015,6 @@ public class KitodoScriptServiceIT {
         KitodoScriptService kitodoScript = ServiceManager.getKitodoScriptService();
         kitodoScript.execute(processes, script);
 
-        Thread.sleep(2000);
         processByMetadata = ServiceManager.getProcessService().findByMetadata(oldMetadataSearchMap);
         assertEquals(0, processByMetadata.size(), "should not contain metadata anymore");
 
