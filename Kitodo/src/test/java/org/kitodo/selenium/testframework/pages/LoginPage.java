@@ -25,6 +25,8 @@ import org.openqa.selenium.support.FindBy;
 
 public class LoginPage extends Page<LoginPage> {
 
+    private static final String VIEW_ID = "/pages/login.xhtml";
+
     @SuppressWarnings(UNUSED)
     @FindBy(id = "login")
     private WebElement loginButton;
@@ -57,9 +59,20 @@ public class LoginPage extends Page<LoginPage> {
      * 
      * @param user the user name
      * @param password the cleartext password 
-     * @throws InterruptedException in case there is an interruption
      */
-    public void performLogin(User user, String password) throws InterruptedException {
+    public void performLogin(User user, String password) {
+        submitLogin(user, password);
+        Browser.waitForPageOtherThan(VIEW_ID);
+    }
+
+    /**
+     * Enter user name and password into the login form and submit it for login, without waiting for the result. Use
+     * this for logins that are expected to fail.
+     *
+     * @param user the user name
+     * @param password the cleartext password
+     */
+    public void submitLogin(User user, String password) {
         // wait until all processes that were added during database initialization are indexed
         await().ignoreExceptions().pollInterval(100, TimeUnit.MILLISECONDS).atMost(5, TimeUnit.SECONDS)
             .until(() -> !ServiceManager.getIndexingService().isIndexCorrupted());
@@ -71,16 +84,14 @@ public class LoginPage extends Page<LoginPage> {
         passwordInput.sendKeys(password);
 
         loginButton.click();
-        Thread.sleep(Browser.getDelayAfterLogin());
     }
 
     /**
      * Login as admin user "kowal".
      * 
-     * @throws InterruptedException in case there is an interruption
      * @throws DAOException in case user details can not be retrieved from the database
      */
-    public void performLoginAsAdmin() throws InterruptedException, DAOException {
+    public void performLoginAsAdmin() throws DAOException {
         performLogin(ServiceManager.getUserService().getById(1), MockDatabase.DEFAULT_USER_PASSWORD);
     }
 }

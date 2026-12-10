@@ -144,10 +144,12 @@ public class TopNavigationPage extends Page<TopNavigationPage> {
     public void selectSessionClient(int id)throws Exception {
         chooseClient(id);
         acceptClientSelection();
-        Thread.sleep(Browser.getDelayAfterLogin());
+        Browser.waitForPageOtherThan("/pages/checks.xhtml");
     }
 
     private void chooseClient(int id) throws InterruptedException {
+        await("Wait for client selection").pollInterval(100, TimeUnit.MILLISECONDS).atMost(10, TimeUnit.SECONDS)
+                .ignoreExceptions().until(() -> clientSelectTrigger.isDisplayed());
         clientSelectTrigger.click();
         Thread.sleep(Browser.getDelayAfterPickListClick());
         Browser.getDriver().findElement(By.id("select-session-client-form:client_" + id)).click();
