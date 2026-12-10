@@ -43,12 +43,6 @@ public class PropertyDAO extends BaseDAO<Property> {
     }
 
     @Override
-    public List<Property> getAllNotIndexed(int offset, int size) throws DAOException {
-        return retrieveObjects("FROM Property WHERE indexAction = 'INDEX' OR indexAction IS NULL ORDER BY id ASC",
-            offset, size);
-    }
-
-    @Override
     public void remove(Integer propertyId) throws DAOException {
         removeObject(Property.class, propertyId);
     }

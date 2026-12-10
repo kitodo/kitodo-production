@@ -18,12 +18,10 @@ import static com.xebialabs.restito.semantics.Condition.parameter;
 import com.xebialabs.restito.semantics.Action;
 import com.xebialabs.restito.server.StubServer;
 
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.sql.Date;
 import java.sql.SQLException;
@@ -38,10 +36,10 @@ import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
-import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.IOUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -50,6 +48,7 @@ import org.awaitility.Durations;
 import org.h2.tools.Server;
 import org.hibernate.Session;
 import org.hibernate.Transaction;
+import org.hibernate.cfg.Configuration;
 import org.kitodo.api.externaldatamanagement.ImportConfigurationType;
 import org.kitodo.api.externaldatamanagement.SearchInterfaceType;
 import org.kitodo.api.schemaconverter.FileFormat;
@@ -88,6 +87,8 @@ import org.kitodo.data.database.enums.TaskEditType;
 import org.kitodo.data.database.enums.TaskStatus;
 import org.kitodo.data.database.enums.WorkflowStatus;
 import org.kitodo.data.database.exceptions.DAOException;
+import org.kitodo.data.database.persistence.DerivedDAO;
+import org.kitodo.data.database.persistence.DerivedDataRegistry;
 import org.kitodo.data.database.persistence.HibernateUtil;
 import org.kitodo.exceptions.WorkflowException;
 import org.kitodo.production.enums.ObjectType;
@@ -99,21 +100,14 @@ import org.kitodo.production.services.workflow.WorkflowControllerService;
 import org.kitodo.production.workflow.model.Converter;
 import org.kitodo.test.utils.ProcessTestUtils;
 import org.kitodo.test.utils.TestConstants;
-import org.opensearch.common.settings.Settings;
-import org.opensearch.env.Environment;
-import org.opensearch.node.Node;
-import org.opensearch.transport.Netty4Plugin;
 
 /**
  * Insert data to test database.
  */
 public class MockDatabase {
 
-    private static Node node;
     private static final String GLOBAL_ASSIGNABLE = "_globalAssignable";
     private static final String CLIENT_ASSIGNABLE = "_clientAssignable";
-    private static final String HTTP_TRANSPORT_PORT = "9305";
-    private static final String TARGET = "target";
     private static final String CHOICE = "choice";
     private static final String FIRST_VALUE = "first value";
     private static final Logger logger = LogManager.getLogger(MockDatabase.class);
@@ -133,30 +127,67 @@ public class MockDatabase {
     public static final String DEFAULT_USER_PASSWORD = "test";
     public static final int PORT = 8888;
 
+    /**
+     * Makes the in-memory H2 database of the tests reachable via TCP, for the
+     * Tomcat application of the selenium tests. Does nothing if the tests use
+     * a database server, such as MySQL or MariaDB, which the application
+     * reaches anyway.
+     *
+     * @throws SQLException
+     *             if the TCP server cannot be started
+     */
     public static void startDatabaseServer() throws SQLException {
-        tcpServer = Server.createTcpServer().start();
+        if (isH2()) {
+            tcpServer = Server.createTcpServer().start();
+        }
     }
 
+    /**
+     * Stops the TCP server of the H2 database, if it was started.
+     */
     public static void stopDatabaseServer() {
-        if (tcpServer.isRunning(true)) {
+        if (Objects.nonNull(tcpServer) && tcpServer.isRunning(true)) {
             tcpServer.shutdown();
         }
     }
 
-    public static void startNode() throws Exception {
-        if (node == null) {
-            final String nodeName = "index";
-            final String port = "9205"; // defined in test resources file hibernate.cfg.xml
-            Environment environment = prepareEnvironment(port, nodeName, Paths.get("target", "classes"));
-            removeOldDataDirectories("target/" + nodeName);
-            node = new ExtendedNode(environment, Collections.singleton(Netty4Plugin.class));
-            node.start();
+    /**
+     * Returns whether the tests use the in-memory H2 database, rather than a
+     * database server such as MySQL or MariaDB.
+     *
+     * @return whether the database is H2
+     */
+    private static boolean isH2() {
+        String url = new Configuration().configure().getProperty("hibernate.connection.url");
+        return Objects.nonNull(url) && url.startsWith("jdbc:h2:");
+    }
+
+    /**
+     * Derives all derived data, such as the search data of the processes, for
+     * the data inserted so far. Data that was derived when it was saved is
+     * derived again, as files like meta.xml may have been copied afterwards.
+     *
+     * @throws DAOException
+     *             if the database cannot be accessed
+     */
+    public static void deriveAllData() throws DAOException {
+        for (DerivedDAO<?> dao : DerivedDataRegistry.getAll()) {
+            dao.markAllOutdated();
+            deriveAll(dao, true);
+            deriveAll(dao, false);
         }
     }
 
-    public static void stopNode() throws Exception {
-        node.close();
-        node = null;
+    private static void deriveAll(DerivedDAO<?> dao, boolean outdated) throws DAOException {
+        int afterId = 0;
+        while (true) {
+            List<Integer> ids = outdated ? dao.getIdsOfOutdatedRows(afterId, 500) : dao.getIdsWithoutRow(afterId, 500);
+            if (ids.isEmpty()) {
+                return;
+            }
+            dao.derive(ids);
+            afterId = ids.get(ids.size() - 1);
+        }
     }
 
     public static void setUpAwaitility() {
@@ -263,26 +294,6 @@ public class MockDatabase {
         insertProjects();
         insertTemplates();
         insertDataEditorSettings();
-    }
-
-    private static void removeOldDataDirectories(String dataDirectory) throws Exception {
-        File dataDir = new File(dataDirectory);
-        if (dataDir.exists()) {
-            FileUtils.deleteDirectory(dataDir);
-        }
-    }
-
-    private static Environment prepareEnvironment(String httpPort, String nodeName, Path configPath) {
-        Settings settings = Settings.builder().put("node.name", nodeName)
-                .put("path.data", TARGET)
-                .put("path.logs", TARGET)
-                .put("path.home", TARGET)
-                .put("http.type", "netty4")
-                .put("http.port", httpPort)
-                .put("transport.tcp.port", HTTP_TRANSPORT_PORT)
-                .put("transport.type", "netty4")
-                .put("action.auto_create_index", "false").build();
-        return new Environment(settings, configPath);
     }
 
     public static void insertAuthorities() throws DAOException {
@@ -2203,34 +2214,45 @@ public class MockDatabase {
     }
 
     /**
-     * Clean database after class. Truncate all tables, reset id sequences and clear
+     * Clean database after class. Empty all tables, reset id sequences and clear
      * session.
      */
     public static void cleanDatabase() {
+        boolean h2 = isH2();
         Session session = HibernateUtil.getSession();
         Transaction transaction = session.beginTransaction();
         session.createNativeQuery("SET FOREIGN_KEY_CHECKS = 0").executeUpdate();
 
         Set<String> tables = new HashSet<>();
-        String query = "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES  where TABLE_SCHEMA='PUBLIC'";
+        String query = h2 ? "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES  where TABLE_SCHEMA='PUBLIC'"
+                : "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE()"
+                        + " AND TABLE_TYPE = 'BASE TABLE'";
         List<?> tableResult = session.createNativeQuery(query).getResultList();
         for (Object table : tableResult) {
             tables.add((String) table);
         }
 
         for (String table : tables) {
-            session.createNativeQuery("TRUNCATE TABLE " + table).executeUpdate();
+            if (h2) {
+                session.createNativeQuery("TRUNCATE TABLE `" + table + "`").executeUpdate();
+            } else {
+                // on MySQL and MariaDB, TRUNCATE drops and recreates the table, which is much slower
+                session.createNativeQuery("DELETE FROM `" + table + "`").executeUpdate();
+                session.createNativeQuery("ALTER TABLE `" + table + "` AUTO_INCREMENT = 1").executeUpdate();
+            }
         }
 
-        Set<String> sequences = new HashSet<>();
-        query = "SELECT SEQUENCE_NAME FROM INFORMATION_SCHEMA.SEQUENCES WHERE SEQUENCE_SCHEMA='PUBLIC'";
-        List<?> sequencesResult = session.createNativeQuery(query).getResultList();
-        for (Object test : sequencesResult) {
-            sequences.add((String) test);
-        }
+        if (h2) {
+            Set<String> sequences = new HashSet<>();
+            query = "SELECT SEQUENCE_NAME FROM INFORMATION_SCHEMA.SEQUENCES WHERE SEQUENCE_SCHEMA='PUBLIC'";
+            List<?> sequencesResult = session.createNativeQuery(query).getResultList();
+            for (Object test : sequencesResult) {
+                sequences.add((String) test);
+            }
 
-        for (String sequence : sequences) {
-            session.createNativeQuery("ALTER SEQUENCE " + sequence + " RESTART WITH 1").executeUpdate();
+            for (String sequence : sequences) {
+                session.createNativeQuery("ALTER SEQUENCE " + sequence + " RESTART WITH 1").executeUpdate();
+            }
         }
 
         session.createNativeQuery("SET FOREIGN_KEY_CHECKS = 1").executeUpdate();

@@ -54,7 +54,6 @@ public class UserServiceIT {
 
     @BeforeAll
     public static void prepareDatabase() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
         MockDatabase.setUpAwaitility();
 
@@ -63,7 +62,6 @@ public class UserServiceIT {
 
     @AfterAll
     public static void cleanDatabase() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
 
         fileService.delete(URI.create("users"));
@@ -209,8 +207,11 @@ public class UserServiceIT {
 
     @Test
     public void shouldGetAuthorityOfUser() throws Exception {
-        Authority authority = userService.getByLogin("kowal").getRoles().getFirst().getAuthorities().get(1);
-        assertEquals("viewClient_globalAssignable", authority.getTitle(), "Authority title is incorrect!");
+        // the order of the roles and authorities depends on the database
+        List<Authority> authorities = userService.getByLogin("kowal").getRoles().stream()
+                .flatMap(role -> role.getAuthorities().stream()).toList();
+        assertTrue(authorities.stream().anyMatch(authority -> "viewClient_globalAssignable".equals(authority.getTitle())),
+            "Authority title is incorrect!");
     }
 
     @Test

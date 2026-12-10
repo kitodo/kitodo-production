@@ -35,14 +35,12 @@ public class LazyBeanModelIT {
 
     @BeforeAll
     public static void setUp() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertClients();
         lazyBeanModel = new LazyBeanModel(clientService);
     }
 
     @AfterAll
     public static void tearDown() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 

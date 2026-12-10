@@ -145,7 +145,7 @@ public class Project extends BaseBean implements Comparable<Project> {
     /**
      * Field to define mode of hover in preview.
      */
-    @Column(name = "preview_hover_mode", columnDefinition = "VARCHAR")
+    @Column(name = "preview_hover_mode", columnDefinition = "VARCHAR(17)")
     @Enumerated(EnumType.STRING)
     private PreviewHoverMode previewHoverMode = PreviewHoverMode.OVERLAY;
 

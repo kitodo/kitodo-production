@@ -56,7 +56,7 @@ public enum TabIndex {
 
     // system page
     TASKMANAGER(0),
-    INDEXING(2),
+    DERIVED_DATA(2),
     MIGRATION(3),
 
     // user configuration

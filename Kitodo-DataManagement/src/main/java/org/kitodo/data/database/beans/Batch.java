@@ -51,7 +51,7 @@ public class Batch extends BaseBean {
     /**
      * The field type holds the batch type.
      */
-    @Column(name = "type", columnDefinition = "VARCHAR")
+    @Column(name = "type", columnDefinition = "VARCHAR(9)")
     @Enumerated(EnumType.STRING)
     private BatchType type;
 

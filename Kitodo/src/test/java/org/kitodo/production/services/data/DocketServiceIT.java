@@ -45,7 +45,6 @@ public class DocketServiceIT {
 
     @BeforeAll
     public static void prepareDatabase() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertClients();
         MockDatabase.insertDockets();
         MockDatabase.setUpAwaitility();
@@ -55,7 +54,6 @@ public class DocketServiceIT {
 
     @AfterAll
     public static void cleanDatabase() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 

@@ -18,9 +18,6 @@ import java.util.concurrent.TimeUnit;
 import org.apache.commons.lang3.SystemUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.hibernate.Session;
-import org.hibernate.search.mapper.orm.Search;
-import org.hibernate.search.mapper.orm.massindexing.MassIndexer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -32,8 +29,6 @@ import org.kitodo.FileLoader;
 import org.kitodo.MockDatabase;
 import org.kitodo.config.ConfigCore;
 import org.kitodo.config.enums.ParameterCore;
-import org.kitodo.data.database.beans.Process;
-import org.kitodo.data.database.persistence.HibernateUtil;
 import org.kitodo.selenium.testframework.helper.ScreenshotTestWatcher;
 
 import static org.awaitility.Awaitility.await;
@@ -48,15 +43,10 @@ public class BaseTestSelenium {
 
     @BeforeAll
     public static void setUp() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
         MockDatabase.startDatabaseServer();
 
-        try (Session ormSession = HibernateUtil.getSession()) {
-            MassIndexer massIndexer = Search.session(ormSession).massIndexer(Process.class);
-            massIndexer.dropAndCreateSchemaOnStart(true);
-            massIndexer.startAndWait();
-        }
+        MockDatabase.deriveAllData();
 
         usersDirectory.mkdir();
 
@@ -93,11 +83,6 @@ public class BaseTestSelenium {
 
         usersDirectory.delete();
 
-        // The search server node is not stopped here, but kept running across
-        // all selenium test classes, because the Tomcat application would keep
-        // stale connections to a restarted index server and the first index
-        // query of every test class would stall. The node is stopped when the
-        // JVM terminates, so it is kept only within this surefire execution.
         MockDatabase.stopDatabaseServer();
         MockDatabase.cleanDatabase();
     }

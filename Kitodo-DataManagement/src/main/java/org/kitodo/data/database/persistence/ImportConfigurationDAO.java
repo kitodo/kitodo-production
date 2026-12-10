@@ -63,11 +63,6 @@ public class ImportConfigurationDAO extends BaseDAO<ImportConfiguration> {
      * @param size   amount of results
      * @return constrained list of persisted beans
      */
-    @Override
-    public List<ImportConfiguration> getAllNotIndexed(int offset, int size) throws DAOException {
-        throw new UnsupportedOperationException();
-    }
-
     /**
      * Removes ImportConfiguration object specified by the given importConfigurationId from the database.
      *

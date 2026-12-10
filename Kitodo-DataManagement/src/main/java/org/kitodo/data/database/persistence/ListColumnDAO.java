@@ -57,11 +57,6 @@ public class ListColumnDAO extends BaseDAO<ListColumn> {
     }
 
     @Override
-    public List<ListColumn> getAllNotIndexed(int offset, int size) {
-        throw new UnsupportedOperationException();
-    }
-
-    @Override
     public void remove(Integer listColumnId) throws DAOException {
         removeObject(ListColumn.class, listColumnId);
     }

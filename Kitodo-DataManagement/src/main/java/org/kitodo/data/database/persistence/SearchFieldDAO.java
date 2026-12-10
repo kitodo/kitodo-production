@@ -58,11 +58,6 @@ public class SearchFieldDAO extends BaseDAO<SearchField> {
      * @param size   amount of results
      * @return constrained list of persisted beans
      */
-    @Override
-    public List<SearchField> getAllNotIndexed(int offset, int size) throws DAOException {
-        throw new UnsupportedOperationException();
-    }
-
     /**
      * Removes BaseBean object specified by the given searchFieldId from the database.
      *

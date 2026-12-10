@@ -694,7 +694,77 @@ public enum ParameterCore implements ParameterInterface {
      * Optional parameter that determines how many folders with warning or
      * errors are listed in the LTP validation report.
      */
-    LTP_VALIDATION_MAX_REPORTED_FOLDERS(new Parameter<>("LongTermPreservationValidation.maxReportedFolders", 3));
+    LTP_VALIDATION_MAX_REPORTED_FOLDERS(new Parameter<>("LongTermPreservationValidation.maxReportedFolders", 3)),
+
+    /**
+     * Whether the derived data of processes (such as the search tokens) is checked
+     * and rebuilt in the background. If not, it is only checked when an
+     * administrator starts the check. Boolean, defaults to {@code true}.
+     */
+    DERIVED_DATA_REBUILD_ENABLED(new Parameter<>("derivedData.rebuild.enabled", true)),
+
+    /**
+     * Whether the background rebuild checks the derived data once right after
+     * startup. Boolean, defaults to {@code true}.
+     */
+    DERIVED_DATA_REBUILD_STARTUP_ENABLED(new Parameter<>("derivedData.rebuild.startup.enabled", true)),
+
+    /**
+     * Whether the background rebuild checks the derived data regularly, at the
+     * times of {@link #DERIVED_DATA_REBUILD_SCHEDULE_CRON}. Boolean, defaults to
+     * {@code true}.
+     */
+    DERIVED_DATA_REBUILD_SCHEDULE_ENABLED(new Parameter<>("derivedData.rebuild.schedule.enabled", true)),
+
+    /**
+     * When the background rebuild checks the derived data regularly (missing and
+     * outdated rows, and meta.xml files modified outside of Kitodo), as a cron
+     * expression with six fields (second, minute, hour, day of month, month, day
+     * of week) or a macro like {@code @daily}, see Spring's
+     * {@code CronExpression}. Defaults to every hour.
+     */
+    DERIVED_DATA_REBUILD_SCHEDULE_CRON(new Parameter<>("derivedData.rebuild.schedule.cron", "0 0 * * * *")),
+
+    /**
+     * Share of the time, in percent, that the background rebuild works while it
+     * derives rows. After each step, it pauses in proportion to how long the step
+     * took. Integer from 1 to 100, defaults to 50; 100 means no pauses.
+     */
+    DERIVED_DATA_REBUILD_INGEST_LOAD(new Parameter<>("derivedData.rebuild.ingest.load", 50)),
+
+    /**
+     * Number of processes the background rebuild derives in one step. Integer,
+     * defaults to 500.
+     */
+    DERIVED_DATA_REBUILD_INGEST_BATCH(new Parameter<>("derivedData.rebuild.ingest.batch", 500)),
+
+    /**
+     * Number of threads that read meta.xml files in parallel while deriving rows,
+     * in the background job and when processes are saved. On a network drive,
+     * parallel reading is much faster. Integer, defaults to 4.
+     */
+    DERIVED_DATA_REBUILD_INGEST_THREADS(new Parameter<>("derivedData.rebuild.ingest.threads", 4)),
+
+    /**
+     * Seconds to wait for the next meta.xml file to be read while deriving rows.
+     * If a network drive does not respond, the remaining rows are marked as failed,
+     * keep their data, and are derived again in the next run. Integer, defaults to
+     * 60.
+     */
+    DERIVED_DATA_REBUILD_INGEST_TIMEOUT(new Parameter<>("derivedData.rebuild.ingest.timeout", 60)),
+
+    /**
+     * Number of threads that check meta.xml modification times in parallel. On a
+     * network drive, parallel checks are much faster. Integer, defaults to 4.
+     */
+    DERIVED_DATA_REBUILD_CHECK_THREADS(new Parameter<>("derivedData.rebuild.check.threads", 4)),
+
+    /**
+     * Seconds to wait for the modification times of one chunk of 1000 meta.xml
+     * files. If a network drive does not respond, the chunk is skipped and checked
+     * again in the next run. Integer, defaults to 60.
+     */
+    DERIVED_DATA_REBUILD_CHECK_TIMEOUT(new Parameter<>("derivedData.rebuild.check.timeout", 60));
 
     private final Parameter<?> parameter;
 

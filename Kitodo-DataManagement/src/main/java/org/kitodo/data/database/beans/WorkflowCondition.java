@@ -25,7 +25,7 @@ import org.kitodo.data.database.enums.WorkflowConditionType;
 @Table(name = "workflowcondition")
 public class WorkflowCondition extends BaseBean {
 
-    @Column(name = "type", columnDefinition = "VARCHAR")
+    @Column(name = "type", columnDefinition = "VARCHAR(50)")
     @Enumerated(EnumType.STRING)
     private WorkflowConditionType type;
 

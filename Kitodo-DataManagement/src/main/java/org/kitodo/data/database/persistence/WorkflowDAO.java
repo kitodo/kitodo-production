@@ -39,12 +39,6 @@ public class WorkflowDAO extends BaseDAO<Workflow> {
     }
 
     @Override
-    public List<Workflow> getAllNotIndexed(int offset, int size) throws DAOException {
-        return retrieveObjects("FROM Workflow WHERE indexAction = 'INDEX' OR indexAction IS NULL ORDER BY id ASC",
-            offset, size);
-    }
-
-    @Override
     public void remove(Integer id) throws DAOException {
         removeObject(Workflow.class, id);
     }

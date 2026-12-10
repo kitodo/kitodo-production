@@ -52,7 +52,6 @@ public class ExportMetsIT {
 
     @BeforeAll
     public static void setUp() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
 
         User user = ServiceManager.getUserService().getById(1);
@@ -78,7 +77,6 @@ public class ExportMetsIT {
     @AfterAll
     public static void tearDown() throws Exception {
         SecurityTestUtils.cleanSecurityContext();
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
         fileService.delete(URI.create(metadataDirectory));
         fileService.delete(ConfigCore.getUriParameter(ParameterCore.DIR_USERS));
