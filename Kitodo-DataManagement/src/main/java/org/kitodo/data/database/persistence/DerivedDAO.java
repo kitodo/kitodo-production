@@ -462,15 +462,18 @@ public class DerivedDAO<T extends DerivedBean> {
     }
 
     /**
-     * Counts the source rows that have no derived row yet.
+     * Counts the source rows that have no derived row yet. 
+     * 
+     * <p>This is the difference of the row counts of both tables, because a derived 
+     * row cannot exist without its source row: the foreign key deletes it with the source row. 
      *
      * @return number of source rows
      * @throws DAOException
      *             if the database cannot be accessed
      */
     public long countWithoutRow() throws DAOException {
-        return count("SELECT COUNT(*) FROM " + sourceEntity + " s WHERE NOT EXISTS (SELECT 1 FROM " + beanEntity
-                + " d WHERE d.id = s.id)", Map.of());
+        long sourceRows = count("SELECT COUNT(*) FROM " + sourceEntity, Map.of());
+        return Math.max(0, sourceRows - count());
     }
 
     /**

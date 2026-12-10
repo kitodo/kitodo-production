@@ -26,3 +26,4 @@ CREATE TABLE derived_process (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE FULLTEXT INDEX ft_derived_process_tokens ON derived_process (tokens);
+CREATE INDEX idx_derived_process_status_version ON derived_process (derived_status, derived_version);

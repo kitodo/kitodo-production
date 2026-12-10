@@ -376,10 +376,13 @@ public class DerivedProcessDaoIT {
         Process process = new Process();
         process.setTitle("Count_Me");
         processDAO.save(process);
+        derivedProcessDAO.remove(List.of(101, 102, 103));
         try {
             long missingBefore = derivedProcessDAO.countWithoutRow();
             derivedProcessDAO.remove(List.of(process.getId()));
             assertEquals(missingBefore + 1, derivedProcessDAO.countWithoutRow());
+            derivedProcessDAO.save(new DerivedProcess(process.getId(), "count_me", null));
+            assertEquals(missingBefore, derivedProcessDAO.countWithoutRow());
         } finally {
             processDAO.remove(process);
         }
