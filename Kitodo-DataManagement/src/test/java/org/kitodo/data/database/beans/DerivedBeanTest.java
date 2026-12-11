@@ -43,7 +43,7 @@ public class DerivedBeanTest {
         DerivedProcess row = DerivedProcess.failed(1, "IllegalStateException: broken");
         assertEquals(DerivationStatus.FAILED, row.getDerivedStatus());
         assertEquals("IllegalStateException: broken", row.getDerivedError());
-        assertEquals("", row.getTokens());
+        assertEquals("___", row.getTokens(), "should only have the token that every row has");
         assertNull(row.getMetaXmlMtime());
     }
 

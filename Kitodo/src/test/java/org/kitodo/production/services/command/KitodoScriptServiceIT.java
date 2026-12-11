@@ -497,7 +497,7 @@ public class KitodoScriptServiceIT {
         HashMap<String, String> metadataSearchMap = new HashMap<>();
         metadataSearchMap.put(metadataKey, "legal note");
 
-        final List<Process> processByMetadata = ServiceManager.getProcessService().findByMetadata(metadataSearchMap, true);
+        final List<Process> processByMetadata = ServiceManager.getProcessService().findByMetadata(metadataSearchMap);
         assertEquals(0, processByMetadata.size(), "should not contain metadata beforehand");
 
         assertTrue(mainMetsFile.exists(), "File meta.xml should exist");
@@ -515,7 +515,7 @@ public class KitodoScriptServiceIT {
         KitodoScriptService kitodoScript = ServiceManager.getKitodoScriptService();
         kitodoScript.execute(processes, script);
         final List<Process> processByMetadataAfter = ServiceManager.getProcessService()
-                .findByMetadata(metadataSearchMap, true);
+                .findByMetadata(metadataSearchMap);
         assertEquals(1, processByMetadataAfter.size(), "does not contain metadata");
 
         assertTrue(mainMetsFile.exists(), "File meta.xml should exist");

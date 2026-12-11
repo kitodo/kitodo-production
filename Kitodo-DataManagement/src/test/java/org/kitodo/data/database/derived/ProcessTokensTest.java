@@ -117,7 +117,7 @@ public class ProcessTokensTest {
         addLongWordsBeyondMaxBytes(tokens);
         String result = tokens.getTokens();
         assertTrue(result.getBytes(StandardCharsets.UTF_8).length <= ProcessTokens.MAX_BYTES);
-        assertTrue(result.startsWith("_important __tnatropmi _title __eltit "));
+        assertTrue(result.startsWith("___ _important __tnatropmi _title __eltit "));
         assertFalse(result.endsWith(" "));
     }
 
@@ -125,7 +125,7 @@ public class ProcessTokensTest {
     public void shouldJoinTokensWithSpaces() {
         ProcessTokens tokens = new ProcessTokens(1);
         tokens.addWords("one two three");
-        assertEquals("one two three", tokens.getTokens());
+        assertEquals("___ one two three", tokens.getTokens());
     }
 
     @Test

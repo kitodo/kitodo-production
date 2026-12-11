@@ -456,23 +456,17 @@ public class ProcessService extends BaseBeanService<Process, ProcessDAO> {
      * <!-- Used in the import service to locate parent processes. The map
      * contains exactly one entry: a metadata key which is
      * use="recordIdentifier", and as value the remote ID of the parent process
-     * (for example its PPN). exactMatch is always true here. -->
+     * (for example its PPN). -->
      *
      * @param metadata
      *            metadata entries that the process must have
-     * @param exactMatch
-     *            whether all metadata entries must be found in the process,
-     *            otherwise at least one
      * @return all found processes
      * @throws DAOException
      *             if there was an error during the search, or if the metadata
      *             is not indexed
      */
-    public List<Process> findByMetadata(Map<String, String> metadata, boolean exactMatch) throws DAOException {
+    public List<Process> findByMetadata(Map<String, String> metadata) throws DAOException {
         BeanQuery query = new BeanQuery(Process.class);
-        if (!exactMatch) {
-            query.setFulltextFiltersAsAlternatives();
-        }
         query.restrictToClient(ServiceManager.getUserService().getSessionClientId());
         Collection<Integer> projectIDs = ServiceManager.getUserService().getCurrentUser().getProjects().stream().filter(
             Project::isActive).map(Project::getId).collect(Collectors.toList());
@@ -485,28 +479,14 @@ public class ProcessService extends BaseBeanService<Process, ProcessDAO> {
     }
 
     /**
-     * Find processes by metadata. Matches do not need to be exact.
-     *
-     * @param metadata
-     *            key is metadata tag and value is metadata content
-     * @return list of Process objects with processes for specific metadata tag
-     */
-    public List<Process> findByMetadata(Map<String, String> metadata) throws DAOException {
-        return findByMetadata(metadata, false);
-    }
-
-    /**
      * Find processes by metadata across all projects of the current client.
      *
      * @param metadata
      *            key is metadata tag and value is metadata content
      * @return list of ProcessDTO objects with processes for specific metadata tag
      */
-    public List<Process> findByMetadataInAllProjects(Map<String, String> metadata, boolean exactMatch) {
+    public List<Process> findByMetadataInAllProjects(Map<String, String> metadata) {
         BeanQuery query = new BeanQuery(Process.class);
-        if (!exactMatch) {
-            query.setFulltextFiltersAsAlternatives();
-        }
         query.restrictToClient(ServiceManager.getUserService().getSessionClientId());
         query.restrictWithUserFilterString(metadata.entrySet().stream().map(entry -> '"' + entry.getKey() + ':' + entry
                 .getValue() + '"').collect(Collectors.joining(" ")));

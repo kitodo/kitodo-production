@@ -45,7 +45,7 @@ import org.kitodo.config.KitodoConfig;
  * character that is neither a letter nor a digit. The underscore is the only
  * other character that MariaDB's fulltext parser treats as part of a word, and
  * since normal words can never contain it, it is used as a marker. There are
- * four kinds of tokens.
+ * five kinds of tokens.
  *
  * <p>
  * Plain words: words of length 3 or more of the process ID, project title,
@@ -68,11 +68,17 @@ import org.kitodo.config.KitodoConfig;
  * value, for example {@code titledocmain_berlin} and {@code maintitle_berlin}.
  *
  * <p>
+ * The token {@value #ALL_ROWS}, which every row has. A fulltext query in boolean
+ * mode with only excluded terms finds nothing, so a search with only negated
+ * filters requires this token, for example {@code +___ -berlin}. Unlike
+ * {@code NOT MATCH(...)}, such a query can use the FULLTEXT index.
+ *
+ * <p>
  * Limits. MariaDB does not index tokens longer than 84 characters, so longer
  * tokens are truncated to 84 characters (marker included), and a warning is
  * logged. The whole string is limited to {@link #MAX_BYTES} bytes; if it is
- * longer, the last tokens are left out and a warning is logged. The title tokens
- * come first, the metadata last.
+ * longer, the last tokens are left out and a warning is logged. The token
+ * {@value #ALL_ROWS} comes first, then the title tokens, the metadata last.
  *
  * <p>
  * When the token scheme changes, increase
@@ -105,6 +111,14 @@ public final class ProcessTokens {
      * is left for the rest of the statement.
      */
     public static final int MAX_BYTES = 16_000_000;
+
+    /**
+     * The token that every row has, so that a fulltext query can require it when
+     * it only excludes other tokens. It consists of underscores only, which no
+     * other token does, and it is as long as the minimum word length, so that
+     * MariaDB indexes it.
+     */
+    public static final String ALL_ROWS = "___";
 
     static final String TITLE_MARKER = "_";
     static final String REVERSED_TITLE_MARKER = "__";
@@ -435,8 +449,8 @@ public final class ProcessTokens {
 
     /**
      * Returns the tokens as a space-separated string of at most {@link #MAX_BYTES}
-     * bytes. If the tokens are too long, the last ones are left out and a warning is
-     * logged.
+     * bytes, starting with the token {@value #ALL_ROWS} that every row has. If the
+     * tokens are too long, the last ones are left out and a warning is logged.
      *
      * @return the tokens
      */
@@ -444,11 +458,11 @@ public final class ProcessTokens {
         if (Objects.nonNull(joinedTokens)) {
             return joinedTokens;
         }
-        StringBuilder result = new StringBuilder();
-        int bytes = 0;
+        StringBuilder result = new StringBuilder(ALL_ROWS);
+        int bytes = ALL_ROWS.length();
         int written = 0;
         for (String token : tokens) {
-            int tokenBytes = token.getBytes(StandardCharsets.UTF_8).length + (written > 0 ? 1 : 0);
+            int tokenBytes = token.getBytes(StandardCharsets.UTF_8).length + 1;
             if (bytes + tokenBytes > MAX_BYTES) {
                 logger.warn("Search tokens of process {} exceed {} bytes; {} of {} tokens were left out", processId,
                     MAX_BYTES, tokens.size() - written, tokens.size());
@@ -456,10 +470,7 @@ public final class ProcessTokens {
                         + tokens.size() + " tokens were left out");
                 break;
             }
-            if (written > 0) {
-                result.append(' ');
-            }
-            result.append(token);
+            result.append(' ').append(token);
             bytes += tokenBytes;
             written++;
         }

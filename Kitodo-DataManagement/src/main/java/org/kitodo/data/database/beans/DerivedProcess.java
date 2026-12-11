@@ -20,6 +20,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 
+import org.kitodo.data.database.derived.ProcessTokens;
 import org.kitodo.data.database.enums.DerivationStatus;
 
 /**
@@ -104,15 +105,16 @@ public class DerivedProcess extends DerivedBean {
 
     private DerivedProcess(Integer processId, String error) {
         super(processId, CURRENT_VERSION, DerivationStatus.FAILED, error);
-        this.tokens = "";
+        this.tokens = ProcessTokens.ALL_ROWS;
     }
 
     /**
      * Creates a failed row for a process whose data could not be derived. When it
      * is written, an existing row is only marked as failed and keeps its tokens, so
      * the process can still be found with its previous data. Only if there is no
-     * row yet is this row stored; it has no tokens, so the process is not found by
-     * the search until it is derived successfully.
+     * row yet is this row stored; it has only the token that every row has, so the
+     * process is not found by the search until it is derived successfully, except
+     * by searches with only negated filters.
      *
      * @param processId
      *            ID of the process

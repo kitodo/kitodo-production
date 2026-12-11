@@ -14,10 +14,9 @@ package org.kitodo.production.services.data;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
 
 import org.kitodo.data.database.derived.ProcessTokens;
-import org.kitodo.data.database.functions.FulltextFunctionContributor;
 
 /**
  * A portion of the filter entered by the user that is resolved through the
@@ -43,9 +42,6 @@ import org.kitodo.data.database.functions.FulltextFunctionContributor;
  * at {@link BeanQuery#applyFulltextRestriction(String)}.
  */
 class FulltextQueryPart implements UserSpecifiedFilter {
-
-    private static final String MATCH = FulltextFunctionContributor.FULLTEXT_MATCH;
-    private static final String PREFIX = FulltextFunctionContributor.FULLTEXT_PREFIX;
 
     private final FilterField filterField;
     private final String key;
@@ -94,6 +90,16 @@ class FulltextQueryPart implements UserSpecifiedFilter {
     }
 
     /**
+     * Returns whether the part is negated, so that the processes found by it are
+     * excluded.
+     *
+     * @return whether the part is negated
+     */
+    boolean isNegated() {
+        return !operand;
+    }
+
+    /**
      * Returns the group of alternatives this part belongs to. Positive parts for
      * the same field, or for the same metadata key, are alternatives: one of them
      * must match. Free search parts and negated parts belong to no group, each
@@ -112,48 +118,49 @@ class FulltextQueryPart implements UserSpecifiedFilter {
     }
 
     /**
-     * Forms the HQL condition for this part.
+     * Builds the fulltext query in boolean mode for this part, without its
+     * negation, which {@link BeanQuery} adds when it combines the parts. The
+     * result is a single term or a group in parentheses, so that an operator
+     * can be put in front of it.
      *
-     * @param column
-     *            the tokens column in HQL, for example
-     *            {@code derivedProcess.tokens}
-     * @param parameter
-     *            adds a query parameter with the given value and returns its
-     *            placeholder, for example {@code :fulltext2}
-     * @return the condition, or {@code null} if there is nothing to search for, for
+     * <p>
+     * For example, the free search for "Berlin" gives
+     * {@code (berlin _berlin* __nilreb*)}: the word, or a part of the title
+     * starting or ending with it. The metadata search for "TitleDocMain:Berlin 2"
+     * gives {@code (+titledocmain_berlin +titledocmain_2)}.
+     *
+     * @return the query, or {@code null} if there is nothing to search for, for
      *         example because all words are too short
      */
-    String formCondition(String column, UnaryOperator<String> parameter) {
-        List<String> conditions = new ArrayList<>();
-        if (key != null) {
+    String buildQuery() {
+        List<String> wordQueries = new ArrayList<>();
+        if (Objects.nonNull(key)) {
             if (words.isEmpty() && key.codePointCount(0, key.length()) >= ProcessTokens.MIN_WORD_LENGTH) {
-                conditions.add(function(MATCH, column, parameter, key));
+                wordQueries.add(ProcessTokens.truncate(key));
             }
             for (String word : words) {
-                conditions.add(function(MATCH, column, parameter, ProcessTokens.keyValue(key, word)));
+                wordQueries.add(ProcessTokens.truncate(ProcessTokens.keyValue(key, word)));
             }
         } else {
             boolean free = filterField != FilterField.PROCESS_TITLE;
             for (String word : words) {
                 List<String> alternatives = new ArrayList<>();
                 if (free) {
-                    alternatives.add(function(MATCH, column, parameter, word));
+                    alternatives.add(ProcessTokens.truncate(word));
                 }
-                alternatives.add(function(PREFIX, column, parameter, ProcessTokens.titlePrefix(word)));
-                alternatives.add(function(PREFIX, column, parameter, ProcessTokens.titleSuffix(word)));
-                conditions.add('(' + String.join(" OR ", alternatives) + ')');
+                // in boolean mode, a trailing '*' makes the token a prefix
+                alternatives.add(ProcessTokens.truncate(ProcessTokens.titlePrefix(word)) + '*');
+                alternatives.add(ProcessTokens.truncate(ProcessTokens.titleSuffix(word)) + '*');
+                wordQueries.add('(' + String.join(" ", alternatives) + ')');
             }
         }
-        if (conditions.isEmpty()) {
+        if (wordQueries.isEmpty()) {
             return null;
         }
-        String condition = conditions.size() == 1 ? conditions.getFirst()
-                : '(' + String.join(" AND ", conditions) + ')';
-        return operand ? condition : "NOT " + condition;
-    }
-
-    private static String function(String function, String column, UnaryOperator<String> parameter, String token) {
-        return function + '(' + column + ", " + parameter.apply(ProcessTokens.truncate(token)) + ')';
+        if (wordQueries.size() == 1) {
+            return wordQueries.getFirst();
+        }
+        return wordQueries.stream().map(wordQuery -> "+" + wordQuery).collect(Collectors.joining(" ", "(", ")"));
     }
 
     @Override

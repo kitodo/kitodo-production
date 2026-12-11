@@ -24,6 +24,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 
+import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.Test;
 import org.kitodo.data.database.beans.Process;
 import org.kitodo.data.database.beans.Project;
@@ -255,13 +256,8 @@ public class BeanQueryTest {
         assertThat("should join the derived table", query, containsString(
             "INNER JOIN DerivedProcess derivedProcess ON derivedProcess.id = process.id"));
         assertThat("should search word, title prefix and title suffix", query, containsString(
-            "WHERE (fulltext_match(derivedProcess.tokens, :fulltext)"
-                    + " OR fulltext_prefix(derivedProcess.tokens, :fulltext2)"
-                    + " OR fulltext_prefix(derivedProcess.tokens, :fulltext3))"));
-        Map<String, Object> parameters = beanQuery.getQueryParameters();
-        assertThat(parameters.get("fulltext"), is("berlin"));
-        assertThat(parameters.get("fulltext2"), is("_berlin"));
-        assertThat(parameters.get("fulltext3"), is("__nilreb"));
+            "WHERE fulltext_match(derivedProcess.tokens, '+(berlin _berlin* __nilreb*)')"));
+        assertThat("should not need parameters", beanQuery.getQueryParameters().isEmpty(), is(true));
     }
 
     @Test
@@ -272,10 +268,9 @@ public class BeanQueryTest {
         String query = beanQuery.formQueryForAll();
         assertThat("should join the derived table", query, containsString(
             "INNER JOIN DerivedProcess derivedProcess ON derivedProcess.id = task.process.id"));
-        assertThat("should exclude title prefix and title suffix", query, containsString(
-            "NOT (fulltext_prefix(derivedProcess.tokens, :fulltext)"
-                    + " OR fulltext_prefix(derivedProcess.tokens, :fulltext2))"));
-        assertThat(beanQuery.getQueryParameters().get("fulltext"), is("_berlin"));
+        assertThat("should exclude title prefix and title suffix from all rows", query, containsString(
+            "WHERE fulltext_match(derivedProcess.tokens, '+___ -(_berlin* __nilreb*)')"));
+        assertThat("should not use NOT, which cannot use the index", query, not(containsString("NOT ")));
     }
 
     @Test
@@ -284,7 +279,7 @@ public class BeanQueryTest {
         beanQuery.restrictWithUserFilterString("search:-Berlin");
         beanQuery.applyFulltextRestriction("id");
         assertThat("should exclude the word", beanQuery.formQueryForAll(), containsString(
-            "WHERE NOT (fulltext_match(derivedProcess.tokens, :fulltext)"));
+            "WHERE fulltext_match(derivedProcess.tokens, '+___ -(berlin _berlin* __nilreb*)')"));
     }
 
     @Test
@@ -292,23 +287,8 @@ public class BeanQueryTest {
         BeanQuery beanQuery = new BeanQuery(Process.class);
         beanQuery.restrictWithUserFilterString("\"TitleDocMain:Berlin 2\"");
         beanQuery.applyFulltextRestriction("id");
-        assertThat("should require all words of the value", beanQuery.formQueryForAll(), containsString(
-            "WHERE (fulltext_match(derivedProcess.tokens, :fulltext)"
-                    + " AND fulltext_match(derivedProcess.tokens, :fulltext2))"));
-        Map<String, Object> parameters = beanQuery.getQueryParameters();
-        assertThat(parameters.get("fulltext"), is("titledocmain_berlin"));
-        assertThat("should keep short value words", parameters.get("fulltext2"), is("titledocmain_2"));
-    }
-
-    @Test
-    public void shouldApplyFulltextFiltersAsAlternatives() {
-        BeanQuery beanQuery = new BeanQuery(Process.class);
-        beanQuery.setFulltextFiltersAsAlternatives();
-        beanQuery.restrictWithUserFilterString("\"TitleDocMain:Berlin\" \"CatalogIDDigital:123\"");
-        beanQuery.applyFulltextRestriction("id");
-        assertThat("should combine the filters with OR", beanQuery.formQueryForAll(), containsString(
-            "WHERE (fulltext_match(derivedProcess.tokens, :fulltext)"
-                    + " OR fulltext_match(derivedProcess.tokens, :fulltext2))"));
+        assertThat("should require all words of the value, also short ones", beanQuery.formQueryForAll(),
+            containsString("WHERE fulltext_match(derivedProcess.tokens, '+(+titledocmain_berlin +titledocmain_2)')"));
     }
 
     @Test
@@ -317,10 +297,8 @@ public class BeanQueryTest {
         beanQuery.restrictWithUserFilterString("\"TitleDocMain:Berlin\" \"titledocmain:Hamburg\" process:Map");
         beanQuery.applyFulltextRestriction("id");
         assertThat("should OR the same key and AND the other field", beanQuery.formQueryForAll(), containsString(
-            "WHERE ((fulltext_match(derivedProcess.tokens, :fulltext)"
-                    + " OR fulltext_match(derivedProcess.tokens, :fulltext2))"
-                    + " AND (fulltext_prefix(derivedProcess.tokens, :fulltext3)"
-                    + " OR fulltext_prefix(derivedProcess.tokens, :fulltext4)))"));
+            "WHERE fulltext_match(derivedProcess.tokens,"
+                    + " '+(titledocmain_berlin titledocmain_hamburg) +(_map* __pam*)')"));
     }
 
     @Test
@@ -329,10 +307,7 @@ public class BeanQueryTest {
         beanQuery.restrictWithUserFilterString("\"process:Map|process:Atlas\"");
         beanQuery.applyFulltextRestriction("id");
         assertThat("should OR both titles", beanQuery.formQueryForAll(), containsString(
-            "WHERE ((fulltext_prefix(derivedProcess.tokens, :fulltext)"
-                    + " OR fulltext_prefix(derivedProcess.tokens, :fulltext2))"
-                    + " OR (fulltext_prefix(derivedProcess.tokens, :fulltext3)"
-                    + " OR fulltext_prefix(derivedProcess.tokens, :fulltext4)))"));
+            "WHERE fulltext_match(derivedProcess.tokens, '+((_map* __pam*) (_atlas* __salta*))')"));
     }
 
     @Test
@@ -341,21 +316,35 @@ public class BeanQueryTest {
         beanQuery.restrictWithUserFilterString("\"process:Map|process:Atlas\" -process:Berlin -process:Hamburg");
         beanQuery.applyFulltextRestriction("id");
         assertThat("should OR the titles and exclude each negated title", beanQuery.formQueryForAll(),
-            containsString("WHERE (((fulltext_prefix(derivedProcess.tokens, :fulltext)"
-                    + " OR fulltext_prefix(derivedProcess.tokens, :fulltext2))"
-                    + " OR (fulltext_prefix(derivedProcess.tokens, :fulltext3)"
-                    + " OR fulltext_prefix(derivedProcess.tokens, :fulltext4)))"
-                    + " AND NOT (fulltext_prefix(derivedProcess.tokens, :fulltext5)"
-                    + " OR fulltext_prefix(derivedProcess.tokens, :fulltext6))"
-                    + " AND NOT (fulltext_prefix(derivedProcess.tokens, :fulltext7)"
-                    + " OR fulltext_prefix(derivedProcess.tokens, :fulltext8)))"));
+            containsString("WHERE fulltext_match(derivedProcess.tokens, '+((_map* __pam*) (_atlas* __salta*))"
+                    + " -(_berlin* __nilreb*) -(_hamburg* __grubmah*)')"));
 
         BeanQuery freeWords = new BeanQuery(Process.class);
         freeWords.restrictWithUserFilterString("Berlin Hamburg");
         freeWords.applyFulltextRestriction("id");
         assertThat("should require both free words", freeWords.formQueryForAll(), containsString(
-            "fulltext_prefix(derivedProcess.tokens, :fulltext3)) AND (fulltext_match(derivedProcess.tokens,"
-                    + " :fulltext4)"));
+            "WHERE fulltext_match(derivedProcess.tokens,"
+                    + " '+(berlin _berlin* __nilreb*) +(hamburg _hamburg* __grubmah*)')"));
+    }
+
+    @Test
+    public void shouldExcludeAnyOfSeveralNegatedFilters() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("-process:Berlin \"-TitleDocMain:Hamburg Map\"");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should exclude processes found by any negated filter", beanQuery.formQueryForAll(),
+            containsString("WHERE fulltext_match(derivedProcess.tokens,"
+                    + " '+___ -(+titledocmain_hamburg +titledocmain_map) -(_berlin* __nilreb*)')"));
+    }
+
+    @Test
+    public void shouldPutAllFulltextFiltersIntoOneMatch() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("Berlin process:Map \"TitleDocMain:Atlas\" -Hamburg");
+        beanQuery.applyFulltextRestriction("id");
+        String query = beanQuery.formQueryForAll();
+        assertThat("should call the function once", StringUtils.countMatches(query, "fulltext_match("), is(1));
+        assertThat("should not use OR", query, not(containsString(" OR ")));
     }
 
     @Test

@@ -23,6 +23,7 @@ import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.Pair;
@@ -31,6 +32,8 @@ import org.kitodo.data.database.beans.DerivedProcess;
 import org.kitodo.data.database.beans.Process;
 import org.kitodo.data.database.beans.Role;
 import org.kitodo.data.database.beans.Task;
+import org.kitodo.data.database.derived.ProcessTokens;
+import org.kitodo.data.database.fulltext.FulltextFunctionContributor;
 import org.kitodo.production.enums.ProcessState;
 import org.kitodo.production.services.ServiceManager;
 import org.primefaces.model.SortOrder;
@@ -60,7 +63,6 @@ public class BeanQuery {
     private final Collection<String> leftJoins = new ArrayList<>();
     private final Collection<String> restrictions = new ArrayList<>();
     private final List<String> restrictionAlternatives = new ArrayList<>();
-    private boolean fulltextFiltersAsAlternatives = false;
     private Pair<String, String> sorting;
     private final List<FulltextQueryPart> fulltextQueries = new ArrayList<>();
     private final Map<String, Object> parameters = new HashMap<>();
@@ -243,10 +245,10 @@ public class BeanQuery {
 
     /**
      * Applies the fulltext filters entered by the user. The query is joined with
-     * the derived table {@code derived_process}, and the filters become conditions
-     * on its fulltext column. Processes that do not have a row in that table yet
-     * are not found by a fulltext search; the rows are created when a process is
-     * saved and by the background job.
+     * the derived table {@code derived_process}, and the filters become one
+     * fulltext query in boolean mode on its fulltext column. Processes that do
+     * not have a row in that table yet are not found by a fulltext search; the
+     * rows are created when a process is saved and by the background job.
      *
      * <p>
      * Filters for the same field, for example {@code "process:First"} and
@@ -262,40 +264,66 @@ public class BeanQuery {
      *            example "id" for processes or "process.id" for tasks
      */
     public void applyFulltextRestriction(String field) {
-        if (fulltextQueries.isEmpty()) {
-            return;
-        }
-        Map<String, List<String>> groups = new LinkedHashMap<>();
-        for (FulltextQueryPart fulltextQuery : fulltextQueries) {
-            String condition = fulltextQuery.formCondition(FULLTEXT_ALIAS + ".tokens", this::addFulltextParameter);
-            if (Objects.nonNull(condition)) {
-                String group = Objects.requireNonNullElse(fulltextQuery.getAlternativesGroup(),
-                    "#" + groups.size());
-                groups.computeIfAbsent(group, unused -> new ArrayList<>()).add(condition);
-            }
-        }
+        String query = buildFulltextQuery(fulltextQueries);
         fulltextQueries.clear();
-        List<String> conditions = new ArrayList<>();
-        for (List<String> alternatives : groups.values()) {
-            conditions.add(alternatives.size() == 1 ? alternatives.getFirst()
-                    : '(' + String.join(" OR ", alternatives) + ')');
-        }
-        if (conditions.isEmpty()) {
+        if (Objects.isNull(query)) {
             return;
         }
-        innerJoins.add(DerivedProcess.class.getSimpleName() + ' ' + FULLTEXT_ALIAS + " ON " + FULLTEXT_ALIAS
-                + ".id = " + varName + '.' + field);
-        if (conditions.size() == 1) {
-            restrictions.add(conditions.getFirst());
-        } else {
-            restrictions.add('(' + String.join(fulltextFiltersAsAlternatives ? " OR " : " AND ", conditions) + ')');
-        }
+        innerJoins.add(
+            DerivedProcess.class.getSimpleName() 
+            + ' ' + FULLTEXT_ALIAS 
+            + " ON " + FULLTEXT_ALIAS
+            + ".id = " + varName 
+            + '.' + field
+        );
+        restrictions.add(FulltextFunctionContributor.getHQL(FULLTEXT_ALIAS + ".tokens", query));
     }
 
-    private String addFulltextParameter(String token) {
-        String parameterName = uniqueParameterName("fulltext");
-        parameters.put(parameterName, token);
-        return ':' + parameterName;
+    /**
+     * Combines the fulltext filters into one fulltext query in boolean mode, for
+     * example {@code "process:Map|process:Atlas" Berlin -Hamburg} into
+     *
+     * <pre>
+     * +(berlin _berlin* __nilreb*) +((_map* __pam*) (_atlas* __salta*)) -(hamburg _hamburg* __grubmah*)
+     * </pre>
+     *
+     * <p>
+     * If all filters are negated, {@value ProcessTokens#ALL_ROWS} is required
+     * instead, as a query with only excluded terms finds nothing.
+     *
+     * @param parts
+     *            the fulltext filters entered by the user
+     * @return the query, or {@code null} if there is nothing to search for, for
+     *         example because all words are too short
+     */
+    private static String buildFulltextQuery(List<FulltextQueryPart> parts) {
+        Map<String, List<String>> groups = new LinkedHashMap<>();
+        List<String> negated = new ArrayList<>();
+        for (FulltextQueryPart part : parts) {
+            String query = part.buildQuery();
+            if (Objects.isNull(query)) {
+                continue;
+            }
+            if (part.isNegated()) {
+                negated.add(query);
+            } else {
+                String group = Objects.requireNonNullElse(part.getAlternativesGroup(), "#" + groups.size());
+                groups.computeIfAbsent(group, unused -> new ArrayList<>()).add(query);
+            }
+        }
+        List<String> positive = new ArrayList<>();
+        for (List<String> alternatives : groups.values()) {
+            positive.add(alternatives.size() == 1 ? alternatives.getFirst()
+                    : '(' + String.join(" ", alternatives) + ')');
+        }
+        if (positive.isEmpty() && negated.isEmpty()) {
+            return null;
+        }
+        List<String> required = positive.isEmpty() ? List.of(ProcessTokens.ALL_ROWS) : positive;
+        return Stream.concat(
+                required.stream().map(query -> "+" + query),
+                negated.stream().map(query -> "-" + query)
+            ).collect(Collectors.joining(" "));
     }
 
     /**
@@ -420,14 +448,6 @@ public class BeanQuery {
             sorting = Pair.of(sortField.startsWith("lastTask") || sortField.startsWith("CASE") ? sortField
                     : varName + '.' + sortField, SortOrder.DESCENDING.equals(sortOrder) ? "DESC" : "ASC");
         }
-    }
-
-    /**
-     * Sets a flag that multiple fulltext filters are formed as an OR query: a hit
-     * must match one of them instead of all of them.
-     */
-    public void setFulltextFiltersAsAlternatives() {
-        this.fulltextFiltersAsAlternatives = true;
     }
 
     /**
