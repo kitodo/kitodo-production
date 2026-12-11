@@ -43,6 +43,13 @@ public class DerivedTableJobIT {
     }
 
     @Test
+    public void shouldSkipTheDatabaseChecksOnTestDatabase() throws Exception {
+        // the test database is H2, which has no InnoDB buffer pool and no stopwords
+        assertTrue(DerivedDataService.getInstance().checkBufferPool().isEmpty());
+        assertTrue(DerivedDataService.getInstance().checkStopwords().isEmpty());
+    }
+
+    @Test
     public void shouldCreateMissingRowsAndRebuildAllRowsOnRequest() throws Exception {
         List<Integer> processIds = ServiceManager.getProcessService().getAll().stream().map(Process::getId).toList();
         assertFalse(processIds.isEmpty());

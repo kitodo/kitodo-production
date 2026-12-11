@@ -17,21 +17,28 @@ import java.time.LocalDateTime;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 
 import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.kitodo.config.ConfigCore;
 import org.kitodo.config.enums.ParameterCore;
+import org.kitodo.data.database.exceptions.DAOException;
 import org.kitodo.data.database.persistence.DerivedDAO;
 import org.kitodo.data.database.persistence.DerivedDataRegistry;
+import org.kitodo.data.database.persistence.InnoDbStatus;
 import org.springframework.scheduling.Trigger;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.scheduling.support.CronExpression;
@@ -132,6 +139,17 @@ public class DerivedDataService {
     }
 
     /**
+     * Initializes the derived data at application startup.
+     */
+    public static void initialize() {
+        instance.startIfEnabled();
+        CompletableFuture.runAsync(() -> {
+            instance.warnIfBufferPoolTooSmall();
+            instance.warnIfBuiltInStopwordsUsed();
+        });
+    }
+
+    /**
      * Adds a job. Jobs added after the service was started run from its next start.
      *
      * @param job
@@ -148,6 +166,90 @@ public class DerivedDataService {
      */
     public boolean isEnabled() {
         return ConfigCore.getBooleanParameterOrDefaultValue(ParameterCore.DERIVED_DATA_REBUILD_ENABLED);
+    }
+
+    /**
+     * Compares the buffer pool of the database with the size of the derived
+     * tables.
+     *
+     * @return the comparison, or empty if the database is not MariaDB or MySQL
+     * @throws DAOException
+     *             if the database cannot be accessed
+     */
+    public Optional<BufferPoolCheck> checkBufferPool() throws DAOException {
+        OptionalLong bufferPoolSize = InnoDbStatus.getBufferPoolSize();
+        if (bufferPoolSize.isEmpty()) {
+            return Optional.empty();
+        }
+        long derivedDataSize = 0;
+        for (DerivedDAO<?> dao : DerivedDataRegistry.getAll()) {
+            derivedDataSize += InnoDbStatus.getTableSize(dao.getTableName()).orElse(0);
+        }
+        return Optional.of(new BufferPoolCheck(bufferPoolSize.getAsLong(), derivedDataSize));
+    }
+
+    /**
+     * Logs a warning if the buffer pool of the database is too small for fast
+     * searches. Problems reading the sizes are logged, but do not stop anything.
+     */
+    public void warnIfBufferPoolTooSmall() {
+        try {
+            Optional<BufferPoolCheck> check = checkBufferPool();
+            if (check.isPresent() && check.get().isTooSmall()) {
+                logger.warn("The InnoDB buffer pool of the database ({}) is smaller than the search data ({}). "
+                        + "Searches with many hits may be slow. Set innodb_buffer_pool_size to at least {}.",
+                    BufferPoolCheck.formatSize(check.get().bufferPoolSize(), Locale.ENGLISH),
+                    BufferPoolCheck.formatSize(check.get().derivedDataSize(), Locale.ENGLISH),
+                    BufferPoolCheck.formatSize(check.get().getRecommendedSize(), Locale.ENGLISH));
+            }
+        } catch (DAOException | RuntimeException e) {
+            logger.warn("Cannot compare the buffer pool of the database with the size of the search data: {}",
+                e.getMessage());
+        }
+    }
+
+    /**
+     * Returns whether the database leaves out common words, such as "the" or
+     * "und", when it builds a fulltext index, so that these words cannot be found.
+     * See {@link InnoDbStatus#usesBuiltInStopwords()}.
+     *
+     * @return whether the built-in stopword list is used, or empty if the
+     *         database is not MariaDB or MySQL
+     * @throws DAOException
+     *             if the database cannot be accessed
+     */
+    public Optional<Boolean> checkStopwords() throws DAOException {
+        return InnoDbStatus.usesBuiltInStopwords();
+    }
+
+    /**
+     * Returns the names of the derived tables, for example to name them in
+     * instructions for administrators.
+     *
+     * @return comma-separated table names
+     */
+    public String getDerivedTableNames() {
+        return DerivedDataRegistry.getAll().stream().map(DerivedDAO::getTableName)
+                .collect(Collectors.joining(", "));
+    }
+
+    /**
+     * Logs a warning if the database uses its built-in stopword list for
+     * fulltext indexes. Problems reading the setting are logged, but do not stop
+     * anything.
+     */
+    public void warnIfBuiltInStopwordsUsed() {
+        try {
+            if (checkStopwords().orElse(false)) {
+                logger.warn("The database leaves out common words such as \"the\", \"for\" or \"und\" from the "
+                        + "fulltext index (innodb_ft_enable_stopword is on), so searches for them find nothing. "
+                        + "Set innodb_ft_enable_stopword=OFF in the database configuration, then rebuild the "
+                        + "fulltext index with OPTIMIZE TABLE {}. \"Rebuild all\" in Kitodo does not change "
+                        + "the index.", getDerivedTableNames());
+            }
+        } catch (DAOException | RuntimeException e) {
+            logger.warn("Cannot read the stopword setting of the database: {}", e.getMessage());
+        }
     }
 
     /**

@@ -23,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 
 import jakarta.persistence.PersistenceException;
+import jakarta.persistence.Table;
 
 import org.apache.commons.collections4.ListUtils;
 import org.apache.logging.log4j.Level;
@@ -112,6 +113,17 @@ public class DerivedDAO<T extends DerivedBean> {
      */
     public Derivation<T> getDerivation() {
         return derivation;
+    }
+
+    /**
+     * Returns the name of the derived table in the database.
+     *
+     * @return the table name, from the {@link Table} annotation of the bean
+     */
+    public String getTableName() {
+        Table table = derivation.getBeanClass().getAnnotation(Table.class);
+        return Objects.nonNull(table) && !table.name().isEmpty() ? table.name()
+                : derivation.getBeanClass().getSimpleName();
     }
 
     /**

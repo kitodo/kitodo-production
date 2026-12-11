@@ -18,8 +18,10 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
 import jakarta.faces.view.ViewScoped;
@@ -35,6 +37,7 @@ import org.kitodo.data.database.persistence.DerivedDAO;
 import org.kitodo.production.helper.Helper;
 import org.kitodo.production.helper.LocaleHelper;
 import org.kitodo.production.services.ServiceManager;
+import org.kitodo.production.services.derived.BufferPoolCheck;
 import org.kitodo.production.services.derived.DerivedDataJob;
 import org.kitodo.production.services.derived.DerivedDataService;
 import org.kitodo.production.services.derived.DerivedDataService.JobStatus;
@@ -69,6 +72,8 @@ public class DerivedDataForm implements Serializable {
     private static final int MAX_PROBLEMS = 10;
 
     private List<DerivedDataFormRow> rows;
+    private String bufferPoolWarning = "";
+    private String stopwordWarning = "";
     private long lastRefresh;
     private boolean wasBusy;
 
@@ -115,7 +120,68 @@ public class DerivedDataForm implements Serializable {
             }
         }
         rows = newRows;
+        bufferPoolWarning = formBufferPoolWarning();
+        stopwordWarning = formStopwordWarning();
         lastRefresh = System.nanoTime();
+    }
+
+    /**
+     * Returns a warning if the buffer pool of the database is too small for fast
+     * searches, with the recommended size. It is read together with the counts.
+     *
+     * @return translated warning, or an empty string if there is nothing to warn
+     *         about
+     */
+    public String getBufferPoolWarning() {
+        if (Objects.isNull(rows)) {
+            refresh();
+        }
+        return bufferPoolWarning;
+    }
+
+    /**
+     * Returns a warning if the database leaves out common words from the fulltext
+     * index, so that searches for them find nothing, with instructions how to fix
+     * it. It is read together with the counts.
+     *
+     * @return translated warning, or an empty string if there is nothing to warn
+     *         about
+     */
+    public String getStopwordWarning() {
+        if (Objects.isNull(rows)) {
+            refresh();
+        }
+        return stopwordWarning;
+    }
+
+    private static String formStopwordWarning() {
+        try {
+            if (!getService().checkStopwords().orElse(false)) {
+                return "";
+            }
+            return Helper.getTranslation("derivedData.stopwordsEnabled");
+        } catch (DAOException | RuntimeException e) {
+            logger.warn("Cannot read the stopword setting of the database: {}", e.getMessage());
+            return "";
+        }
+    }
+
+    private static String formBufferPoolWarning() {
+        try {
+            Optional<BufferPoolCheck> check = getService().checkBufferPool();
+            if (check.isEmpty() || !check.get().isTooSmall()) {
+                return "";
+            }
+            Locale locale = LocaleHelper.getCurrentLocale();
+            return Helper.getTranslation("derivedData.bufferPoolTooSmall",
+                BufferPoolCheck.formatSize(check.get().bufferPoolSize(), locale),
+                BufferPoolCheck.formatSize(check.get().derivedDataSize(), locale),
+                BufferPoolCheck.formatSize(check.get().getRecommendedSize(), locale));
+        } catch (DAOException | RuntimeException e) {
+            logger.warn("Cannot compare the buffer pool of the database with the size of the search data: {}",
+                e.getMessage());
+            return "";
+        }
     }
 
     /**

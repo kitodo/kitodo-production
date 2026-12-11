@@ -61,7 +61,7 @@ public class KitodoProduction implements ServletContextListener, HttpSessionList
         manifest.ifPresent(version::setupFromManifest);
         instance.complete(this);
         startActiveMQ();
-        DerivedDataService.getInstance().startIfEnabled();
+        DerivedDataService.initialize();
     }
 
     private static Optional<Manifest> retrieveManifestFileAsStream(ServletContext context) {
