@@ -28,6 +28,7 @@ import org.kitodo.production.controller.SessionClientController;
 import org.kitodo.production.helper.Helper;
 import org.kitodo.production.security.CustomLoginSuccessHandler;
 import org.kitodo.production.services.ServiceManager;
+import org.kitodo.production.services.security.SecurityAccessService;
 
 @Named("LoginForm")
 @SessionScoped
@@ -36,6 +37,7 @@ public class LoginForm implements Serializable {
     private User loggedUser;
     private boolean firstVisit = true;
     private static final String DESKTOP_VIEW = "desktop";
+    private static final String SYSTEM_PAGE_TAB = "system?tabIndex=";
 
     /**
      * Gets current authenticated User.
@@ -92,8 +94,10 @@ public class LoginForm implements Serializable {
     }
 
     /**
-     * Displays the client selection dialog, if the user has to choose a client,
-     * or else redirects to the requested page.
+     * Displays the client selection dialog, if the user has to choose a client.
+     * Otherwise, redirects users who can edit the derived data to the derived
+     * data tab of the system page if derived rows are missing, and all others to
+     * the requested page.
      */
     public void performPostLoginChecks() throws DAOException, IOException {
         ExternalContext context = FacesContext.getCurrentInstance().getExternalContext();
@@ -101,6 +105,8 @@ public class LoginForm implements Serializable {
         if (controller.getAvailableClientsOfCurrentUser().size() > 1
                 && Objects.isNull(controller.getCurrentSessionClient())) {
             controller.showClientSelectDialog();
+        } else if (CustomLoginSuccessHandler.isDerivedDataIncompleteForEditor()) {
+            context.redirect(SYSTEM_PAGE_TAB + determineDerivedDataTab());
         } else {
             redirect(context);
         }
@@ -124,5 +130,21 @@ public class LoginForm implements Serializable {
         } else {
             context.redirect(context.getRequestContextPath() + originalRequest);
         }
+    }
+
+    /**
+     * Returns the index of the derived data tab on the system page. Tabs the user
+     * may not see are not rendered and do not count.
+     */
+    private static int determineDerivedDataTab() {
+        SecurityAccessService securityAccessService = ServiceManager.getSecurityAccessService();
+        int derivedDataTabIndex = 2;
+        if (!securityAccessService.hasAuthorityToViewTermsPage()) {
+            derivedDataTabIndex -= 1;
+        }
+        if (!securityAccessService.hasAuthorityToViewTaskManagerPage()) {
+            derivedDataTabIndex -= 1;
+        }
+        return derivedDataTabIndex;
     }
 }

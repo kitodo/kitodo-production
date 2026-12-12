@@ -223,6 +223,26 @@ public class DerivedDataService {
     }
 
     /**
+     * Returns whether a derived table has fewer rows than its source table, for
+     * example if the derived data has not been built yet after an update. Then
+     * searches do not find all objects.
+     *
+     * @return whether source rows have no derived row
+     * @throws DAOException
+     *             if the database cannot be accessed
+     */
+    public boolean hasMissingRows() throws DAOException {
+        for (DerivedDAO<?> dao : DerivedDataRegistry.getAll()) {
+            long missing = dao.countWithoutRow();
+            if (missing > 0) {
+                logger.warn("{} rows of {} are missing", missing, dao.getTableName());
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Returns the names of the derived tables, for example to name them in
      * instructions for administrators.
      *

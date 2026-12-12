@@ -18,7 +18,12 @@ import java.util.Objects;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.kitodo.data.database.exceptions.DAOException;
 import org.kitodo.production.controller.SessionClientController;
+import org.kitodo.production.services.ServiceManager;
+import org.kitodo.production.services.derived.DerivedDataService;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.web.DefaultRedirectStrategy;
 import org.springframework.security.web.RedirectStrategy;
@@ -29,6 +34,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class CustomLoginSuccessHandler implements AuthenticationSuccessHandler {
 
+    private static final Logger logger = LogManager.getLogger(CustomLoginSuccessHandler.class);
     private static final String DESKTOP_LANDING_PAGE = "/pages/desktop";
     private static final String EMPTY_LANDING_PAGE = "/pages/checks";
     private static final String SAVED_REQUEST = "SPRING_SECURITY_SAVED_REQUEST";
@@ -40,9 +46,10 @@ public class CustomLoginSuccessHandler implements AuthenticationSuccessHandler {
                                         Authentication authentication) throws IOException {
 
         SessionClientController controller = new SessionClientController();
-        if (controller.getAvailableClientsOfCurrentUser().size() > 1
-                && Objects.isNull(controller.getDefaultClientOfCurrentUser())) {
-            // redirect to empty landing page, where the client selection dialog is displayed
+        if (isDerivedDataIncompleteForEditor() || (controller.getAvailableClientsOfCurrentUser().size() > 1
+                && Objects.isNull(controller.getDefaultClientOfCurrentUser()))) {
+            // redirect to empty landing page, where the client selection dialog is displayed,
+            // or from where users who can edit the derived data are sent to the system page
             redirectStrategy.sendRedirect(httpServletRequest, httpServletResponse, EMPTY_LANDING_PAGE);
         } else {
             if (Objects.nonNull(httpServletRequest.getSession())) {
@@ -51,6 +58,25 @@ public class CustomLoginSuccessHandler implements AuthenticationSuccessHandler {
                 redirectStrategy.sendRedirect(httpServletRequest, httpServletResponse,
                         getOriginalRequest(httpServletRequest.getSession().getAttribute(SAVED_REQUEST)));
             }
+        }
+    }
+
+    /**
+     * Returns whether the current user can edit the derived data, and derived rows
+     * are missing. Then the user is sent to the derived data tab of the system
+     * page after login.
+     *
+     * @return whether derived rows are missing for a user who can rebuild them
+     */
+    public static boolean isDerivedDataIncompleteForEditor() {
+        if (!ServiceManager.getSecurityAccessService().hasAuthorityToEditIndex()) {
+            return false;
+        }
+        try {
+            return DerivedDataService.getInstance().hasMissingRows();
+        } catch (DAOException | RuntimeException e) {
+            logger.warn("Cannot check whether derived data is missing: {}", e.getMessage());
+            return false;
         }
     }
 
