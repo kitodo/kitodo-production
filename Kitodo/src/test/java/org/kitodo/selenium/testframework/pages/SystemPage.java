@@ -31,7 +31,7 @@ public class SystemPage extends Page<SystemPage> {
     private WebElement systemTabView;
 
     @SuppressWarnings(UNUSED)
-    @FindBy(id = "systemTabView:derivedDataForm:derivedDataRows:0:rebuildAll")
+    @FindBy(id = "systemTabView:derivedDataForm:derivedDataRows:0:rebuildAll_button")
     private WebElement rebuildAllDerivedProcessDataButton;
 
     @SuppressWarnings(UNUSED)

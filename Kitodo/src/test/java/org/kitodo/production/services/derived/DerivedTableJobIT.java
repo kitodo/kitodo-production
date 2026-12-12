@@ -66,7 +66,7 @@ public class DerivedTableJobIT {
         DerivedDataJobContext context = new DerivedDataJobContext(500, 100, 1, 60);
         job.run(context);
         assertFalse(job.isFullRebuildRequested());
-        assertEquals(0, dao.countOutdated());
+        assertEquals(0, dao.countOutdatedOrStale());
         assertTrue(context.getProcessedCount() >= processIds.size(),
             "All rows must be derived again, but only " + context.getProcessedCount() + " were");
     }
@@ -89,5 +89,28 @@ public class DerivedTableJobIT {
         assertNotEquals("stale", degraded.getTokens());
         assertNotEquals("cannot read meta.xml for a moment", degraded.getDerivedError());
         assertNotEquals("IllegalStateException: temporary", dao.getById(failedId).getDerivedError());
+    }
+
+    @Test
+    public void shouldDeriveOnlyPendingRowsWhenStartedByChanges() throws Exception {
+        List<Integer> processIds = ServiceManager.getProcessService().getAll().stream().map(Process::getId).toList();
+        new DerivedTableJob(dao, null).run(new DerivedDataJobContext(500, 100, 1, 60));
+        int degradedId = processIds.get(0);
+        int staleId = processIds.get(1);
+        dao.save(new DerivedProcess(degradedId, "degraded", null, List.of("cannot read meta.xml for a moment")));
+        dao.save(new DerivedProcess(staleId, "old project title", null));
+        dao.markStale(List.of(staleId));
+
+        new DerivedTableJob(dao, null).run(new DerivedDataJobContext(500, 100, 1, 60,
+                DerivedDataRunRequest.PENDING_CHANGES));
+
+        DerivedProcess stale = dao.getById(staleId);
+        assertNotEquals("old project title", stale.getTokens());
+        assertFalse(stale.isDerivedStale());
+        // incomplete rows are only tried again by a full check
+        assertEquals("degraded", dao.getById(degradedId).getTokens());
+
+        new DerivedTableJob(dao, null).run(new DerivedDataJobContext(500, 100, 1, 60));
+        assertNotEquals("degraded", dao.getById(degradedId).getTokens());
     }
 }

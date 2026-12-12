@@ -78,9 +78,14 @@ public class DerivedDAO<T extends DerivedBean> {
     private static final int DELETE_CHUNK_SIZE = 1000;
 
     /**
-     * Range of IDs marked as outdated in one statement.
+     * Range of IDs marked as stale in one statement, when all rows are marked.
      */
     private static final int MARK_CHUNK_SIZE = 10_000;
+
+    /**
+     * Number of given IDs marked as stale in one statement.
+     */
+    private static final int MARK_IDS_CHUNK_SIZE = 1000;
 
     /**
      * One lock per derived table, shared by all DAOs of the table.
@@ -318,14 +323,15 @@ public class DerivedDAO<T extends DerivedBean> {
 
     /**
      * Marks an existing row as failed, keeping its data, or inserts the given empty
-     * failed row if there is none.
+     * failed row if there is none. The row is no longer stale: failed rows are
+     * tried again by every full check, but not by every run for stale rows.
      */
     private void markFailedInSession(StatelessSession session, T failedRow) {
         int updated = session
-                .createMutationQuery(
-                    "UPDATE " + beanEntity + " SET derivedStatus = :failed, derivedError = :error WHERE id = :id")
+                .createMutationQuery("UPDATE " + beanEntity
+                        + " SET derivedStatus = :failed, derivedError = :error, derivedStale = :stale WHERE id = :id")
                 .setParameter("failed", DerivationStatus.FAILED).setParameter("error", failedRow.getDerivedError())
-                .setParameter("id", failedRow.getId()).executeUpdate();
+                .setParameter("stale", false).setParameter("id", failedRow.getId()).executeUpdate();
         if (updated == 0) {
             session.upsert(failedRow);
         }
@@ -448,6 +454,23 @@ public class DerivedDAO<T extends DerivedBean> {
     }
 
     /**
+     * Returns IDs of rows whose source data has changed since they were derived,
+     * in ascending order. See {@link #markStale(Collection)}.
+     *
+     * @param afterId
+     *            only IDs greater than this one are returned
+     * @param max
+     *            maximum number of IDs
+     * @return source IDs
+     * @throws DAOException
+     *             if the database cannot be accessed
+     */
+    public List<Integer> getIdsOfStaleRows(int afterId, int max) throws DAOException {
+        return getIds("SELECT d.id FROM " + beanEntity + " d WHERE d.id > :afterId AND d.derivedStale = :stale "
+                + "ORDER BY d.id", Map.of("afterId", afterId, "stale", true), max);
+    }
+
+    /**
      * Returns IDs of incomplete rows in ascending order.
      *
      * @param afterId
@@ -515,39 +538,99 @@ public class DerivedDAO<T extends DerivedBean> {
     }
 
     /**
-     * Marks all rows as outdated, so that the background job derives them again.
-     * The rows keep their data until then, so searches still work. The rows are
-     * updated in chunks, each in its own short transaction.
+     * Counts the rows that are outdated or stale, each only once, for example to
+     * show how many rows are up to date.
+     *
+     * @return number of rows
+     * @throws DAOException
+     *             if the database cannot be accessed
+     */
+    public long countOutdatedOrStale() throws DAOException {
+        return count("SELECT COUNT(*) FROM " + beanEntity + " d WHERE d.derivedVersion < :version "
+                + "OR d.derivedStale = :stale", Map.of("version", derivation.getCurrentVersion(), "stale", true));
+    }
+
+    /**
+     * Counts the rows whose source data has changed since they were derived.
+     *
+     * @return number of rows
+     * @throws DAOException
+     *             if the database cannot be accessed
+     */
+    public long countStale() throws DAOException {
+        return count("SELECT COUNT(*) FROM " + beanEntity + " d WHERE d.derivedStale = :stale",
+            Map.of("stale", true));
+    }
+
+    /**
+     * Marks rows as stale, so that the background job derives them again. The
+     * rows keep their data until then, so searches still work with it. Source IDs
+     * without a row are ignored; the background job creates their rows anyway.
+     *
+     * <p>
+     * The rows are marked under the lock of the table, after the change of the
+     * source data has been committed. So a row derived at the same time from the
+     * old data is either written before and then marked, or derived after the mark
+     * from the new data.
+     *
+     * @param sourceIds
+     *            IDs of the source rows
+     * @return number of rows marked
+     * @throws DAOException
+     *             if the database cannot be accessed
+     */
+    public long markStale(Collection<Integer> sourceIds) throws DAOException {
+        List<Integer> ids = sourceIds.stream().filter(Objects::nonNull).distinct().toList();
+        long marked = 0;
+        for (List<Integer> chunk : ListUtils.partition(ids, MARK_IDS_CHUNK_SIZE)) {
+            marked += updateStale("d.id IN (:ids)", Map.of("ids", chunk));
+        }
+        return marked;
+    }
+
+    /**
+     * Marks all rows as stale, so that the background job derives all of them
+     * again. The rows keep their data until then, so searches still work. The rows
+     * are updated in chunks, each in its own short transaction.
      *
      * @return number of rows marked
      * @throws DAOException
      *             if the database cannot be accessed
      */
-    public long markAllOutdated() throws DAOException {
-        long marked = 0;
+    public long markAllStale() throws DAOException {
+        Integer maxId;
         try (Session session = HibernateUtil.getSession()) {
-            Integer maxId = session.createQuery("SELECT MAX(d.id) FROM " + beanEntity + " d", Integer.class)
+            maxId = session.createQuery("SELECT MAX(d.id) FROM " + beanEntity + " d", Integer.class)
                     .getSingleResult();
-            if (Objects.isNull(maxId)) {
-                return 0;
-            }
-            for (int fromId = 0; fromId < maxId; fromId += MARK_CHUNK_SIZE) {
-                lock.lock();
-                try {
-                    Transaction transaction = session.beginTransaction();
-                    marked += session
-                            .createMutationQuery("UPDATE " + beanEntity + " d SET d.derivedVersion = 0 "
-                                    + "WHERE d.id > :fromId AND d.id <= :toId")
-                            .setParameter("fromId", fromId).setParameter("toId", fromId + MARK_CHUNK_SIZE)
-                            .executeUpdate();
-                    transaction.commit();
-                } finally {
-                    lock.unlock();
-                }
-            }
-            return marked;
         } catch (PersistenceException e) {
             throw new DAOException(e);
+        }
+        if (Objects.isNull(maxId)) {
+            return 0;
+        }
+        long marked = 0;
+        for (int fromId = 0; fromId < maxId; fromId += MARK_CHUNK_SIZE) {
+            marked += updateStale("d.id > :fromId AND d.id <= :toId",
+                Map.of("fromId", fromId, "toId", fromId + MARK_CHUNK_SIZE));
+        }
+        return marked;
+    }
+
+    private int updateStale(String condition, Map<String, Object> parameters) throws DAOException {
+        lock.lock();
+        try (Session session = HibernateUtil.getSession()) {
+            Transaction transaction = session.beginTransaction();
+            var update = session.createMutationQuery("UPDATE " + beanEntity + " d SET d.derivedStale = :stale "
+                    + "WHERE " + condition);
+            update.setParameter("stale", true);
+            parameters.forEach(update::setParameter);
+            int updated = update.executeUpdate();
+            transaction.commit();
+            return updated;
+        } catch (PersistenceException e) {
+            throw new DAOException(e);
+        } finally {
+            lock.unlock();
         }
     }
 

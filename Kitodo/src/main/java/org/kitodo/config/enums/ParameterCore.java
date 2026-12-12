@@ -696,54 +696,58 @@ public enum ParameterCore implements ParameterInterface {
      */
     LTP_VALIDATION_MAX_REPORTED_FOLDERS(new Parameter<>("LongTermPreservationValidation.maxReportedFolders", 3)),
 
-    /**
-     * Whether the derived data of processes (such as the search tokens) is checked
-     * and rebuilt in the background. If not, it is only checked when an
-     * administrator starts the check. Boolean, defaults to {@code true}.
+    /*
+     * DERIVED DATA
+     *
+     * When the background job runs
      */
-    DERIVED_DATA_REBUILD_ENABLED(new Parameter<>("derivedData.rebuild.enabled", true)),
 
     /**
-     * Whether the background rebuild checks the derived data once right after
-     * startup. Boolean, defaults to {@code true}.
+     * Whether the background job checks the derived data of processes (such as
+     * the search tokens) once right after startup. Without this and without a
+     * schedule, it is only checked when an administrator starts the check, but
+     * changes are still derived. Boolean, defaults to {@code true}.
      */
-    DERIVED_DATA_REBUILD_STARTUP_ENABLED(new Parameter<>("derivedData.rebuild.startup.enabled", true)),
+    DERIVED_DATA_BACKGROUND_RUN_AT_STARTUP(new Parameter<>("derivedData.background.runAtStartup", true)),
 
     /**
-     * Whether the background rebuild checks the derived data regularly, at the
-     * times of {@link #DERIVED_DATA_REBUILD_SCHEDULE_CRON}. Boolean, defaults to
-     * {@code true}.
-     */
-    DERIVED_DATA_REBUILD_SCHEDULE_ENABLED(new Parameter<>("derivedData.rebuild.schedule.enabled", true)),
-
-    /**
-     * When the background rebuild checks the derived data regularly (missing and
+     * When the background job checks the derived data regularly (missing and
      * outdated rows, and meta.xml files modified outside of Kitodo), as a cron
      * expression with six fields (second, minute, hour, day of month, month, day
      * of week) or a macro like {@code @daily}, see Spring's
-     * {@code CronExpression}. Defaults to every hour.
+     * {@code CronExpression}. Empty means no regular checks. Defaults to every
+     * hour.
      */
-    DERIVED_DATA_REBUILD_SCHEDULE_CRON(new Parameter<>("derivedData.rebuild.schedule.cron", "0 0 * * * *")),
+    DERIVED_DATA_BACKGROUND_SCHEDULE_CRON(new Parameter<>("derivedData.background.schedule.cron", "0 0 * * * *")),
+
+    /*
+     * How fast the background job works
+     */
 
     /**
-     * Share of the time, in percent, that the background rebuild works while it
-     * derives rows. After each step, it pauses in proportion to how long the step
-     * took. Integer from 1 to 100, defaults to 50; 100 means no pauses.
+     * Share of the time, in percent, that the background job works in slow mode,
+     * which scheduled checks use. After each step, it pauses in proportion to how
+     * long the step took. Integer from 1 to 100, defaults to 50; 100 means no
+     * pauses.
      */
-    DERIVED_DATA_REBUILD_INGEST_LOAD(new Parameter<>("derivedData.rebuild.ingest.load", 50)),
+    DERIVED_DATA_BACKGROUND_SLOW_MODE_LOAD(new Parameter<>("derivedData.background.slowMode.load", 50)),
 
     /**
-     * Number of processes the background rebuild derives in one step. Integer,
+     * Number of processes the background job derives in one step. Integer,
      * defaults to 500.
      */
-    DERIVED_DATA_REBUILD_INGEST_BATCH(new Parameter<>("derivedData.rebuild.ingest.batch", 500)),
+    DERIVED_DATA_BACKGROUND_BATCH_SIZE(new Parameter<>("derivedData.background.batchSize", 500)),
+
+    /*
+     * Reading meta.xml files
+     */
 
     /**
      * Number of threads that read meta.xml files in parallel while deriving rows,
      * in the background job and when processes are saved. On a network drive,
      * parallel reading is much faster. Integer, defaults to 4.
      */
-    DERIVED_DATA_REBUILD_INGEST_THREADS(new Parameter<>("derivedData.rebuild.ingest.threads", 4)),
+    DERIVED_DATA_META_XML_READ_THREADS(new Parameter<>("derivedData.metaXml.read.threads", 4)),
 
     /**
      * Seconds to wait for the next meta.xml file to be read while deriving rows.
@@ -751,20 +755,42 @@ public enum ParameterCore implements ParameterInterface {
      * keep their data, and are derived again in the next run. Integer, defaults to
      * 60.
      */
-    DERIVED_DATA_REBUILD_INGEST_TIMEOUT(new Parameter<>("derivedData.rebuild.ingest.timeout", 60)),
+    DERIVED_DATA_META_XML_READ_TIMEOUT_SECONDS(new Parameter<>("derivedData.metaXml.read.timeoutSeconds", 60)),
 
     /**
      * Number of threads that check meta.xml modification times in parallel. On a
      * network drive, parallel checks are much faster. Integer, defaults to 4.
      */
-    DERIVED_DATA_REBUILD_CHECK_THREADS(new Parameter<>("derivedData.rebuild.check.threads", 4)),
+    DERIVED_DATA_META_XML_CHECK_THREADS(new Parameter<>("derivedData.metaXml.check.threads", 4)),
 
     /**
      * Seconds to wait for the modification times of one chunk of 1000 meta.xml
      * files. If a network drive does not respond, the chunk is skipped and checked
      * again in the next run. Integer, defaults to 60.
      */
-    DERIVED_DATA_REBUILD_CHECK_TIMEOUT(new Parameter<>("derivedData.rebuild.check.timeout", 60));
+    DERIVED_DATA_META_XML_CHECK_TIMEOUT_SECONDS(new Parameter<>("derivedData.metaXml.check.timeoutSeconds", 60)),
+
+    /*
+     * Reacting to changes
+     */
+
+    /**
+     * Maximum number of source rows, such as processes, whose derived data is
+     * updated synchronously when a change affects several of them, for example
+     * when processes are added to a batch. If more are affected, for example when
+     * a project is renamed, they are marked and updated in the background.
+     * Integer, defaults to 20; 0 updates all changes of several rows in the
+     * background.
+     */
+    DERIVED_DATA_CHANGES_SYNCHRONOUS_LIMIT(new Parameter<>("derivedData.changes.synchronousLimit", 20)),
+
+    /**
+     * Whether changes updated in the background start the background job right
+     * away. If not, they are updated at the next scheduled check. Boolean,
+     * defaults to {@code true}.
+     */
+    DERIVED_DATA_CHANGES_START_BACKGROUND_IMMEDIATELY(
+        new Parameter<>("derivedData.changes.startBackgroundImmediately", true));
 
     private final Parameter<?> parameter;
 

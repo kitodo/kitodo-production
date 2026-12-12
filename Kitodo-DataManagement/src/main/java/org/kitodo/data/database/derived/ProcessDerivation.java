@@ -32,8 +32,13 @@ import jakarta.persistence.PersistenceException;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.hibernate.Session;
+import org.kitodo.data.database.beans.Batch;
+import org.kitodo.data.database.beans.Comment;
 import org.kitodo.data.database.beans.DerivedProcess;
 import org.kitodo.data.database.beans.Process;
+import org.kitodo.data.database.beans.Project;
+import org.kitodo.data.database.beans.Ruleset;
+import org.kitodo.data.database.beans.Task;
 import org.kitodo.data.database.exceptions.DAOException;
 import org.kitodo.data.database.persistence.HibernateUtil;
 
@@ -44,6 +49,24 @@ import org.kitodo.data.database.persistence.HibernateUtil;
  * outside of Kitodo are found by the background job.
  */
 public class ProcessDerivation implements Derivation<DerivedProcess> {
+
+    /**
+     * Data of other entities read by {@link #loadSources(List)}. Keep both in
+     * step: data read there but not declared here is only updated by the
+     * scheduled checks.
+     */
+    private static final List<DerivationDependency> DEPENDENCIES = List.of(
+        DerivationDependency.of(Project.class, "title",
+                "SELECT x.id, p.id FROM Process p JOIN p.project x WHERE x.id IN (:ids)", false),
+        DerivationDependency.of(Ruleset.class, "file",
+                "SELECT x.id, p.id FROM Process p JOIN p.ruleset x WHERE x.id IN (:ids)", false),
+        DerivationDependency.of(Batch.class, "title",
+                "SELECT x.id, p.id FROM Batch x JOIN x.processes p WHERE x.id IN (:ids)", true),
+        DerivationDependency.of(Task.class, "title",
+                "SELECT x.id, x.process.id FROM Task x WHERE x.id IN (:ids) AND x.process IS NOT NULL", true),
+        DerivationDependency.of(Comment.class, "message",
+                "SELECT x.id, x.process.id FROM Comment x WHERE x.id IN (:ids) AND x.process IS NOT NULL", true));
+
     private static final Logger logger = LogManager.getLogger(ProcessDerivation.class);
 
     private static final int DEFAULT_INGEST_THREADS = 4;
@@ -182,6 +205,15 @@ public class ProcessDerivation implements Derivation<DerivedProcess> {
     @Override
     public DerivedProcess failed(Integer processId, String error) {
         return DerivedProcess.failed(processId, error);
+    }
+
+    /**
+     * Returns the data of other entities that the search data of a process is
+     * made of, see {@link #loadSources(List)}.
+     */
+    @Override
+    public List<DerivationDependency> getDependencies() {
+        return DEPENDENCIES;
     }
 
     @Override

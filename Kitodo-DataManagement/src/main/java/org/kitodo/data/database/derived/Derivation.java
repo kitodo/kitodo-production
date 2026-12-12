@@ -117,6 +117,19 @@ public interface Derivation<T extends DerivedBean> {
     }
 
     /**
+     * Returns the data of other entities that the derivation reads, so that their
+     * changes update the derived rows. Changes of the source rows themselves
+     * always update their derived rows, and need not be declared. Data read from
+     * outside of the database is covered by the fingerprint, see
+     * {@link #getFingerprintAttribute()}.
+     *
+     * @return the dependencies, may be empty
+     */
+    default List<DerivationDependency> getDependencies() {
+        return List.of();
+    }
+
+    /**
      * Returns the name of the bean attribute that holds the fingerprint of external
      * data, or {@code null} if the derived data depends only on the database.
      *

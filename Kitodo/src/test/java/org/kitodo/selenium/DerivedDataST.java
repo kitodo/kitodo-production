@@ -60,7 +60,7 @@ public class DerivedDataST extends BaseTestSelenium {
         await("Wait for all rows to be derived again").pollInterval(1, TimeUnit.SECONDS)
                 .atMost(60, TimeUnit.SECONDS).ignoreExceptions()
                 .until(() -> allRowsDerivedSince(processIds, started));
-        assertEquals(0, dao.countOutdated());
+        assertEquals(0, dao.countOutdatedOrStale());
         assertEquals(0, dao.countWithoutRow());
         await("Wait for the derived data tab to show the rebuild as complete").pollInterval(1, TimeUnit.SECONDS)
                 .atMost(30, TimeUnit.SECONDS).ignoreExceptions()

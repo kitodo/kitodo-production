@@ -27,23 +27,56 @@
                         <td>#{row.label}</td>
                         <td>
                             <h:panelGroup rendered="#{DerivedDataForm.editable}">
-                                <p:commandButton id="checkNow"
-                                                 value="#{msgs['derivedData.checkNow']}"
-                                                 action="#{DerivedDataForm.checkNow(row)}"
-                                                 update="@form :notifications"
-                                                 disabled="#{DerivedDataForm.isBusy(row)}"
-                                                 styleClass="indexing-button"/>
-                                <p:commandButton id="rebuildAll"
-                                                 value="#{msgs['derivedData.rebuildAll']}"
-                                                 action="#{DerivedDataForm.rebuildAll(row)}"
-                                                 rendered="#{row.table}"
-                                                 update="@form :notifications"
-                                                 disabled="#{DerivedDataForm.isBusy(row)}"
-                                                 styleClass="indexing-button secondary">
+                                <!-- the button works fast; its menu offers fast and slow, scheduled runs are always slow -->
+                                <p:splitButton id="checkNow"
+                                               value="#{msgs['derivedData.checkNow']}"
+                                               action="#{DerivedDataForm.checkNow(row, 'FAST')}"
+                                               rendered="#{not DerivedDataForm.isBusy(row)}"
+                                               update="@form :notifications"
+                                               styleClass="indexing-button">
+                                    <p:menuitem value="#{msgs['derivedData.speed.fast']}"
+                                                action="#{DerivedDataForm.checkNow(row, 'FAST')}"
+                                                update="@form :notifications"/>
+                                    <p:menuitem value="#{msgs['derivedData.speed.slow']}"
+                                                action="#{DerivedDataForm.checkNow(row, 'SLOW')}"
+                                                update="@form :notifications"/>
+                                </p:splitButton>
+                                <p:splitButton id="rebuildAll"
+                                               value="#{msgs['derivedData.rebuildAll']}"
+                                               action="#{DerivedDataForm.rebuildAll(row, 'FAST')}"
+                                               rendered="#{row.table and not DerivedDataForm.isBusy(row)}"
+                                               update="@form :notifications"
+                                               styleClass="indexing-button secondary">
                                     <p:confirm header="#{msgs['derivedData.rebuildAll']}"
                                                message="#{msgs['derivedData.rebuildAllConfirm']}"
                                                icon="ui-icon-alert"/>
-                                </p:commandButton>
+                                    <p:menuitem value="#{msgs['derivedData.speed.fast']}"
+                                                action="#{DerivedDataForm.rebuildAll(row, 'FAST')}"
+                                                update="@form :notifications">
+                                        <p:confirm header="#{msgs['derivedData.rebuildAll']}"
+                                                   message="#{msgs['derivedData.rebuildAllConfirm']}"
+                                                   icon="ui-icon-alert"/>
+                                    </p:menuitem>
+                                    <p:menuitem value="#{msgs['derivedData.speed.slow']}"
+                                                action="#{DerivedDataForm.rebuildAll(row, 'SLOW')}"
+                                                update="@form :notifications">
+                                        <p:confirm header="#{msgs['derivedData.rebuildAll']}"
+                                                   message="#{msgs['derivedData.rebuildAllConfirm']}"
+                                                   icon="ui-icon-alert"/>
+                                    </p:menuitem>
+                                </p:splitButton>
+                                <p:commandButton id="toggleSpeed"
+                                                 value="#{DerivedDataForm.toggleSpeedLabel}"
+                                                 action="#{DerivedDataForm.toggleSpeed(row)}"
+                                                 rendered="#{DerivedDataForm.isRunning(row)}"
+                                                 update="@form"
+                                                 styleClass="indexing-button secondary"/>
+                                <p:commandButton id="cancel"
+                                                 value="#{msgs['derivedData.cancel']}"
+                                                 action="#{DerivedDataForm.cancel(row)}"
+                                                 rendered="#{DerivedDataForm.isBusy(row)}"
+                                                 update="@form :notifications"
+                                                 styleClass="indexing-button secondary"/>
                             </h:panelGroup>
                         </td>
                         <td>
@@ -138,8 +171,10 @@
             </p>
         </p:panel>
 
-        <!-- the counts are read again only while a job runs, at most every 10 seconds -->
-        <p:poll interval="3" listener="#{DerivedDataForm.poll()}" update="indexingTable"/>
+        <!-- the counts are read again only while a job runs, at most every 10 seconds; no update while a menu
+             or the confirmation is open, as the update would close it -->
+        <p:poll interval="3" listener="#{DerivedDataForm.poll()}" update="indexingTable"
+                onstart="return $('.ui-splitbuttonmenu:visible, .ui-confirm-dialog:visible').length === 0;"/>
     </h:form>
 
 </ui:composition>

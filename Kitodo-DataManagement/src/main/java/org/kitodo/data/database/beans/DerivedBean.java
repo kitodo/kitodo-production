@@ -58,6 +58,15 @@ public abstract class DerivedBean {
     private Integer derivedVersion;
 
     /**
+     * Whether the source data has changed since the row was derived, so that the
+     * background job derives it again. This is set for changes that affect many
+     * source rows at once, such as renaming a project. A newly derived row is
+     * never stale.
+     */
+    @Column(name = "derived_stale", nullable = false)
+    private boolean derivedStale;
+
+    /**
      * Whether the row was derived completely, incompletely, or not at all.
      */
     @Column(name = "derived_status", columnDefinition = "VARCHAR", nullable = false)
@@ -144,6 +153,10 @@ public abstract class DerivedBean {
 
     public Integer getDerivedVersion() {
         return derivedVersion;
+    }
+
+    public boolean isDerivedStale() {
+        return derivedStale;
     }
 
     public DerivationStatus getDerivedStatus() {

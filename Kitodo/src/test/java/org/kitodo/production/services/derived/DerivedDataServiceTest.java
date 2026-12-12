@@ -22,11 +22,13 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZonedDateTime;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
 import org.junit.jupiter.api.Test;
@@ -168,7 +170,8 @@ public class DerivedDataServiceTest {
         DerivedDataService service = new DerivedDataService();
         try {
             service.start(List.of(counting), 500, 100, 1, 60, false, false);
-            assertEquals(DerivedDataService.Phase.IDLE, service.getPhase());
+            assertEquals(DerivedDataService.Phase.FINISHED, service.getPhase(),
+                "Without a startup run and a schedule, the service only waits for requests");
             Thread.sleep(200);
             assertEquals(0, runs.get());
 
@@ -220,6 +223,136 @@ public class DerivedDataServiceTest {
         assertFalse(service.runNow(job));
     }
 
+    @Test
+    public void shouldCancelRunningJobDuringItsPause() throws InterruptedException {
+        AtomicReference<DerivedDataJobContext> context = new AtomicReference<>();
+        CountDownLatch pausing = new CountDownLatch(1);
+        DerivedDataJob endless = contextJob("endless", context, () -> {
+            while (true) {
+                pausing.countDown();
+                // one second of work at a load of 1 % means a pause of 99 seconds
+                context.get().pauseAfter(System.nanoTime() - TimeUnit.SECONDS.toNanos(1));
+            }
+        });
+        DerivedDataService service = new DerivedDataService();
+        try {
+            service.start(List.of(endless), 500, 1, 1, 60, false, false);
+            assertTrue(service.runNow(endless));
+            assertTrue(pausing.await(5, TimeUnit.SECONDS));
+
+            assertTrue(service.cancel(endless));
+
+            waitFor(() -> !service.isRunning(endless));
+            DerivedDataService.JobStatus status = service.getJobStatuses().get(0);
+            assertNull(status.lastFailure(), "A cancelled run is not a failure");
+            assertNull(status.lastSuccess());
+            assertFalse(service.cancel(endless), "Nothing is left to cancel");
+        } finally {
+            service.stop();
+        }
+    }
+
+    @Test
+    public void shouldNotRunCancelledWaitingJob() throws InterruptedException {
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch blockingStarted = new CountDownLatch(1);
+        AtomicInteger waitingRuns = new AtomicInteger();
+        DerivedDataJob blocking = job("blocking", null, () -> {
+            blockingStarted.countDown();
+            release.await();
+        });
+        DerivedDataJob waiting = job("waiting", null, () -> waitingRuns.incrementAndGet());
+        DerivedDataService service = new DerivedDataService();
+        try {
+            service.start(List.of(blocking, waiting), 500, 100, 1, 60, false, false);
+            assertTrue(service.runNow(blocking));
+            assertTrue(blockingStarted.await(5, TimeUnit.SECONDS));
+            assertTrue(service.runNow(waiting));
+
+            assertTrue(service.cancel(waiting));
+            assertFalse(service.isQueued(waiting));
+            release.countDown();
+
+            waitFor(() -> !service.isRunning(blocking));
+            Thread.sleep(200);
+            assertEquals(0, waitingRuns.get());
+            // it can be requested again
+            assertTrue(service.runNow(waiting));
+            waitFor(() -> waitingRuns.get() == 1);
+        } finally {
+            service.stop();
+        }
+    }
+
+    @Test
+    public void shouldSwitchRunningJobToFast() throws InterruptedException {
+        AtomicReference<DerivedDataJobContext> context = new AtomicReference<>();
+        AtomicInteger steps = new AtomicInteger();
+        DerivedDataJob endless = contextJob("endless", context, () -> {
+            while (true) {
+                steps.incrementAndGet();
+                context.get().pauseAfter(System.nanoTime() - TimeUnit.SECONDS.toNanos(1));
+            }
+        });
+        DerivedDataService service = new DerivedDataService();
+        try {
+            service.start(List.of(endless), 500, 1, 1, 60, false, false);
+            assertTrue(service.runNow(endless));
+            waitFor(() -> steps.get() == 1);
+            Thread.sleep(200);
+            assertEquals(1, steps.get(), "The slow job must still be pausing");
+            assertEquals(DerivationSpeed.SLOW, service.getSpeed());
+
+            assertTrue(service.setSpeed(endless, DerivationSpeed.FAST));
+
+            waitFor(() -> steps.get() > 100);
+            assertEquals(DerivationSpeed.FAST, service.getSpeed());
+            service.cancel(endless);
+            waitFor(() -> !service.isRunning(endless));
+        } finally {
+            service.stop();
+        }
+    }
+
+    @Test
+    public void shouldCombineRequestsForWaitingJob() throws InterruptedException {
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch blockingStarted = new CountDownLatch(1);
+        DerivedDataJob blocking = job("blocking", null, () -> {
+            blockingStarted.countDown();
+            release.await();
+        });
+        AtomicReference<DerivedDataJobContext> context = new AtomicReference<>();
+        DerivedDataJob requested = contextJob("requested", context, () -> { });
+        DerivedDataService service = new DerivedDataService();
+        try {
+            service.start(List.of(blocking, requested), 500, 100, 1, 60, false, false);
+            assertTrue(service.runNow(blocking));
+            assertTrue(blockingStarted.await(5, TimeUnit.SECONDS));
+
+            assertTrue(service.runNow(requested, DerivedDataRunRequest.PENDING_CHANGES));
+            assertFalse(service.runNow(requested,
+                new DerivedDataRunRequest(DerivationSpeed.FAST, DerivationScope.FULL_CHECK)));
+            assertFalse(service.runNow(requested, DerivedDataRunRequest.PENDING_CHANGES));
+            release.countDown();
+
+            waitFor(() -> Objects.nonNull(context.get()) && !service.isRunning(requested));
+            assertEquals(DerivationSpeed.FAST, context.get().getSpeed());
+            assertEquals(DerivationScope.FULL_CHECK, context.get().getScope());
+        } finally {
+            service.stop();
+        }
+    }
+
+    @Test
+    public void shouldMergeRunRequests() {
+        DerivedDataRunRequest fastPending = new DerivedDataRunRequest(DerivationSpeed.FAST, DerivationScope.PENDING);
+        assertEquals(new DerivedDataRunRequest(DerivationSpeed.FAST, DerivationScope.FULL_CHECK),
+            fastPending.merge(DerivedDataRunRequest.SCHEDULED));
+        assertEquals(DerivedDataRunRequest.PENDING_CHANGES,
+            DerivedDataRunRequest.PENDING_CHANGES.merge(DerivedDataRunRequest.PENDING_CHANGES));
+    }
+
     private static void waitFor(BooleanSupplier condition) throws InterruptedException {
         long deadline = System.currentTimeMillis() + 10_000;
         while (!condition.getAsBoolean()) {
@@ -242,6 +375,27 @@ public class DerivedDataServiceTest {
 
             @Override
             public void run(DerivedDataJobContext context) throws InterruptedException {
+                body.run();
+            }
+        };
+    }
+
+    private static DerivedDataJob contextJob(String name, AtomicReference<DerivedDataJobContext> context,
+            JobBody body) {
+        return new DerivedDataJob() {
+            @Override
+            public String getName() {
+                return name;
+            }
+
+            @Override
+            public CronExpression getSchedule() {
+                return null;
+            }
+
+            @Override
+            public void run(DerivedDataJobContext runContext) throws InterruptedException {
+                context.set(runContext);
                 body.run();
             }
         };

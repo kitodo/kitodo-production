@@ -145,16 +145,16 @@ public class MockDatabase {
      */
     public static void deriveAllData() throws DAOException {
         for (DerivedDAO<?> dao : DerivedDataRegistry.getAll()) {
-            dao.markAllOutdated();
+            dao.markAllStale();
             deriveAll(dao, true);
             deriveAll(dao, false);
         }
     }
 
-    private static void deriveAll(DerivedDAO<?> dao, boolean outdated) throws DAOException {
+    private static void deriveAll(DerivedDAO<?> dao, boolean stale) throws DAOException {
         int afterId = 0;
         while (true) {
-            List<Integer> ids = outdated ? dao.getIdsOfOutdatedRows(afterId, 500) : dao.getIdsWithoutRow(afterId, 500);
+            List<Integer> ids = stale ? dao.getIdsOfStaleRows(afterId, 500) : dao.getIdsWithoutRow(afterId, 500);
             if (ids.isEmpty()) {
                 return;
             }

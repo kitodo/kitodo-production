@@ -28,6 +28,8 @@ public class DerivedDataFormRow implements Serializable {
     private long failed;
     private long missing;
     private long outdated;
+    private long stale;
+    private long outdatedOrStale;
     private boolean countFailed;
     private LazyDerivedDataProblemModel problems;
 
@@ -104,12 +106,32 @@ public class DerivedDataFormRow implements Serializable {
 
     /**
      * Returns the number of rows created by an older version of the derivation
-     * logic, or marked for a full rebuild.
+     * logic.
      *
      * @return the number of rows
      */
     public long getOutdated() {
         return outdated;
+    }
+
+    /**
+     * Returns the number of rows whose source data has changed, waiting to be
+     * derived again in the background, for example after a project was renamed or
+     * a full rebuild was started.
+     *
+     * @return the number of rows
+     */
+    public long getStale() {
+        return stale;
+    }
+
+    /**
+     * Returns the number of rows that are outdated or stale, each counted once.
+     *
+     * @return the number of rows
+     */
+    public long getOutdatedOrStale() {
+        return outdatedOrStale;
     }
 
     /**
@@ -134,12 +156,15 @@ public class DerivedDataFormRow implements Serializable {
     /**
      * Sets the counts of the derived rows.
      */
-    void setCounts(long ok, long degraded, long failed, long missing, long outdated) {
+    void setCounts(long ok, long degraded, long failed, long missing, long outdated, long stale,
+            long outdatedOrStale) {
         this.ok = ok;
         this.degraded = degraded;
         this.failed = failed;
         this.missing = missing;
         this.outdated = outdated;
+        this.stale = stale;
+        this.outdatedOrStale = outdatedOrStale;
     }
 
     /**

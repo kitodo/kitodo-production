@@ -447,17 +447,37 @@ public class DerivedProcessDaoIT {
     }
 
     @Test
-    public void shouldMarkAllRowsAsOutdatedAndKeepTheirData() throws DAOException {
+    public void shouldMarkAllRowsAsStaleAndKeepTheirData() throws DAOException {
         // beyond the first chunk of IDs
         derivedProcessDAO.save(new DerivedProcess(25_000, "leipzig", null));
+        assertEquals(0, derivedProcessDAO.countStale());
+
+        assertEquals(4, derivedProcessDAO.markAllStale());
+
+        assertEquals(4, derivedProcessDAO.countStale());
+        assertEquals(4, derivedProcessDAO.countOutdatedOrStale());
+        // stale is independent of the version
         assertEquals(0, derivedProcessDAO.countOutdated());
-
-        assertEquals(4, derivedProcessDAO.markAllOutdated());
-
-        assertEquals(4, derivedProcessDAO.countOutdated());
-        assertEquals(List.of(101, 102, 103, 25_000), derivedProcessDAO.getIdsOfOutdatedRows(0, 10));
+        assertEquals(List.of(101, 102, 103, 25_000), derivedProcessDAO.getIdsOfStaleRows(0, 10));
         assertEquals("xpineseve berlinx dresden", derivedProcessDAO.getById(102).getTokens());
         assertEquals(List.of(101), find(match("berlin")));
+    }
+
+    @Test
+    public void shouldMarkGivenRowsAsStaleUntilDerivedAgain() throws DAOException {
+        // 999 has no row and is ignored
+        assertEquals(2, derivedProcessDAO.markStale(List.of(101, 103, 999)));
+        assertEquals(List.of(101, 103), derivedProcessDAO.getIdsOfStaleRows(0, 10));
+        assertTrue(derivedProcessDAO.getById(101).isDerivedStale());
+
+        // a newly written row is not stale
+        derivedProcessDAO.save(new DerivedProcess(101, "berlin", null));
+        assertEquals(List.of(103), derivedProcessDAO.getIdsOfStaleRows(0, 10));
+
+        // a failed row is not stale either: failed rows are retried by every full check
+        derivedProcessDAO.markFailed(Map.of(103, "IllegalStateException: broken"));
+        assertEquals(0, derivedProcessDAO.countStale());
+        assertEquals(DerivationStatus.FAILED, derivedProcessDAO.getById(103).getDerivedStatus());
     }
 
     private static String match(String query) {

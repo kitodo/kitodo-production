@@ -4655,7 +4655,8 @@ System page
     padding-left: 0;
 }
 
-#derivedDataTable .ui-button + .ui-button {
+/* only between the buttons, not between a split button and its own menu button */
+#derivedDataTable .indexing-button + .indexing-button {
     margin-left: 8px;
 }
 

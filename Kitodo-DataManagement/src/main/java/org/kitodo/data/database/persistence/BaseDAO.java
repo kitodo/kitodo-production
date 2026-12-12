@@ -114,6 +114,8 @@ public abstract class BaseDAO<T extends BaseBean> implements Serializable {
      */
     public void remove(T baseBean) throws DAOException {
         if (baseBean.getId() != null) {
+            DerivedDataChangeDetector derivedDataChanges = DerivedDataChangeDetector
+                    .beforeRemove(Hibernate.getClass(baseBean), baseBean.getId());
             try (Session session = HibernateUtil.getSession()) {
                 Stopwatch stopwatch = new Stopwatch(baseBean, "remove");
                 Transaction transaction = session.beginTransaction();
@@ -127,6 +129,7 @@ public abstract class BaseDAO<T extends BaseBean> implements Serializable {
             } catch (PersistenceException e) {
                 throw new DAOException(e);
             }
+            derivedDataChanges.afterRemove();
         }
     }
 
@@ -369,6 +372,7 @@ public abstract class BaseDAO<T extends BaseBean> implements Serializable {
      *             if a HibernateException is thrown
      */
     static void removeObject(Class<?> cls, Integer objectId) throws DAOException {
+        DerivedDataChangeDetector derivedDataChanges = DerivedDataChangeDetector.beforeRemove(cls, objectId);
         try (Session session = HibernateUtil.getSession()) {
             Stopwatch stopwatch = new Stopwatch(objectId, "removeObject");
             Transaction transaction = session.beginTransaction();
@@ -386,6 +390,7 @@ public abstract class BaseDAO<T extends BaseBean> implements Serializable {
                 throw new DAOException(e);
             }
         }
+        derivedDataChanges.afterRemove();
     }
 
     /**
@@ -521,12 +526,14 @@ public abstract class BaseDAO<T extends BaseBean> implements Serializable {
     }
 
     /**
-     * Store given object.
+     * Store given object. Afterwards, derived data that depends on it is updated,
+     * see {@link DerivedDataChangeDetector}.
      *
      * @param object
      *            to persist
      */
     void storeObject(T object) throws DAOException {
+        DerivedDataChangeDetector derivedDataChanges = DerivedDataChangeDetector.beforeSave(List.of(object));
         try (Session session = HibernateUtil.getSession()) {
             Transaction transaction = session.beginTransaction();
             session.saveOrUpdate(object);
@@ -535,15 +542,18 @@ public abstract class BaseDAO<T extends BaseBean> implements Serializable {
         } catch (PersistenceException e) {
             throw new DAOException(e);
         }
+        derivedDataChanges.afterSave();
     }
 
     /**
-     * Store given list of objects.
+     * Store given list of objects. Afterwards, derived data that depends on them is
+     * updated, see {@link DerivedDataChangeDetector}.
      *
      * @param list
      *            of objects
      */
     void storeList(List<T> list) throws DAOException {
+        DerivedDataChangeDetector derivedDataChanges = DerivedDataChangeDetector.beforeSave(list);
         try (Session session = HibernateUtil.getSession()) {
             Transaction transaction = session.beginTransaction();
             for (Object obj : list) {
@@ -554,6 +564,7 @@ public abstract class BaseDAO<T extends BaseBean> implements Serializable {
         } catch (RuntimeException e) {
             throw new DAOException(e);
         }
+        derivedDataChanges.afterSave();
     }
 
     /**

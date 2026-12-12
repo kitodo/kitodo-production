@@ -31,7 +31,7 @@ import org.kitodo.data.database.persistence.DerivedDAO;
 import org.springframework.scheduling.support.CronExpression;
 
 /**
- * Keeps one table of derived data up to date. Each run has four phases.
+ * Keeps one table of derived data up to date. Each run has up to five phases.
  *
  * <p>
  * 1. Missing rows: create them, so that new source rows are covered as fast as
@@ -42,23 +42,32 @@ import org.springframework.scheduling.support.CronExpression;
  * derivation logic.
  *
  * <p>
- * 3. Incomplete rows: derive failed and degraded rows again, as their problem
- * may have been temporary, such as an unreadable file on a network drive. If
- * they fail again, this is only logged at debug level, as it was already
- * reported.
+ * 3. Stale rows: regenerate rows whose source data has changed, as marked by a
+ * change of many source rows (see
+ * {@link org.kitodo.data.database.persistence.DerivedDataRegistry#deriveInBackground})
+ * or by a full rebuild.
  *
  * <p>
- * 4. Changed external data: if the derivation has a fingerprint of external
- * data, regenerate rows whose stored fingerprint differs from the current one,
- * for example because a file was changed outside of Kitodo.
+ * 4. Incomplete rows, only in a {@linkplain DerivationScope#FULL_CHECK full
+ * check}: derive failed and degraded rows again, as their problem may have been
+ * temporary, such as an unreadable file on a network drive. If they fail again,
+ * this is only logged at debug level, as it was already reported.
+ *
+ * <p>
+ * 5. Changed external data, only in a full check: if the derivation has a
+ * fingerprint of external data, regenerate rows whose stored fingerprint
+ * differs from the current one, for example because a file was changed outside
+ * of Kitodo.
  *
  * <p>
  * The fingerprints of external data are read by several threads in parallel: on
  * a network drive, most of the time of a check is spent waiting for the server.
  *
  * <p>
- * If a full rebuild was requested, the run first marks all rows as outdated, so
- * that phase 2 derives all of them again. The rows keep their data until then.
+ * If a full rebuild was requested, the run first marks all rows as stale, so
+ * that phase 3 derives all of them again. The rows keep their data until then.
+ * If the run is cancelled, the rows not derived yet stay stale and are derived
+ * in the next run.
  */
 public class DerivedTableJob implements DerivedDataJob {
     private static final Logger logger = LogManager.getLogger(DerivedTableJob.class);
@@ -122,6 +131,13 @@ public class DerivedTableJob implements DerivedDataJob {
     }
 
     /**
+     * Withdraws a requested full rebuild that has not started yet.
+     */
+    public void cancelFullRebuildRequest() {
+        fullRebuildRequested.set(false);
+    }
+
+    /**
      * Returns whether a full rebuild was requested, but has not started yet.
      *
      * @return whether a full rebuild is pending
@@ -133,19 +149,24 @@ public class DerivedTableJob implements DerivedDataJob {
     @Override
     public void run(DerivedDataJobContext context) throws InterruptedException {
         if (fullRebuildRequested.getAndSet(false)) {
-            context.setStep("markOutdated");
+            context.setStep("markStale");
             try {
-                long marked = dao.markAllOutdated();
-                logger.info("Rebuild of {}: {} rows marked as outdated", getName(), marked);
+                long marked = dao.markAllStale();
+                logger.info("Rebuild of {}: {} rows marked as stale", getName(), marked);
             } catch (DAOException | RuntimeException e) {
                 fullRebuildRequested.set(true);
-                throw new IllegalStateException("cannot mark the rows of " + getName() + " as outdated", e);
+                throw new IllegalStateException("cannot mark the rows of " + getName() + " as stale", e);
             }
         }
         context.setStep("missing");
         deriveAll(dao::getIdsWithoutRow, dao::derive, context);
         context.setStep("outdated");
         deriveAll(dao::getIdsOfOutdatedRows, dao::derive, context);
+        context.setStep("stale");
+        deriveAll(dao::getIdsOfStaleRows, dao::derive, context);
+        if (context.getScope() != DerivationScope.FULL_CHECK) {
+            return;
+        }
         context.setStep("incomplete");
         deriveAll(dao::getIdsOfIncompleteRows, dao::deriveIncompleteAgain, context);
         if (Objects.nonNull(dao.getDerivation().getFingerprintAttribute())) {
@@ -174,7 +195,7 @@ public class DerivedTableJob implements DerivedDataJob {
             } catch (DAOException | RuntimeException e) {
                 if (++attempts < MAX_ATTEMPTS) {
                     logger.warn("Rebuild of {}: step after ID {} failed, trying again", getName(), afterId, e);
-                    Thread.sleep(ERROR_DELAY_MILLIS);
+                    context.sleep(ERROR_DELAY_MILLIS);
                     continue;
                 }
                 logger.error("Rebuild of {}: skipping {} rows after ID {}", getName(), context.getBatchSize(), afterId,

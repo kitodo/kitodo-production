@@ -12,11 +12,18 @@
 package org.kitodo.production.services.derived;
 
 import java.time.Instant;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Settings, throttling and progress reporting for a {@link DerivedDataJob}.
+ *
+ * <p>
+ * The speed can be changed and the run can be cancelled while the job runs,
+ * from other threads. Both take effect at the next pause: a pause in progress
+ * ends early. A cancelled run ends with a {@link CancellationException} from
+ * {@link #pauseAfter(long)} or {@link #sleep(long)}.
  */
 public class DerivedDataJobContext {
 
@@ -28,6 +35,10 @@ public class DerivedDataJobContext {
     private final AtomicLong checkedCount = new AtomicLong();
     private volatile String step = "";
     private volatile Instant stepSince = Instant.now();
+    private volatile long processedBeforeStep;
+    private final DerivationScope scope;
+    private volatile DerivationSpeed speed;
+    private volatile boolean cancelled;
 
     /**
      * Creates a context.
@@ -42,6 +53,27 @@ public class DerivedDataJobContext {
      *            how long to wait for one chunk of parallel checks
      */
     public DerivedDataJobContext(int batchSize, int load, int checkThreads, int checkTimeoutSeconds) {
+        this(batchSize, load, checkThreads, checkTimeoutSeconds, DerivedDataRunRequest.SCHEDULED);
+    }
+
+    /**
+     * Creates a context for a requested run.
+     *
+     * @param batchSize
+     *            number of rows to process in one step
+     * @param load
+     *            share of the time, in percent, that the job works in slow mode
+     * @param checkThreads
+     *            number of threads for parallel checks, for example of files
+     * @param checkTimeoutSeconds
+     *            how long to wait for one chunk of parallel checks
+     * @param request
+     *            speed and scope of the run
+     */
+    public DerivedDataJobContext(int batchSize, int load, int checkThreads, int checkTimeoutSeconds,
+            DerivedDataRunRequest request) {
+        this.scope = request.scope();
+        this.speed = request.speed();
         this.batchSize = Math.max(1, batchSize);
         this.load = Math.min(100, Math.max(1, load));
         this.checkThreads = Math.max(1, checkThreads);
@@ -78,22 +110,113 @@ public class DerivedDataJobContext {
     }
 
     /**
+     * Returns what the run does.
+     *
+     * @return the scope
+     */
+    public DerivationScope getScope() {
+        return scope;
+    }
+
+    /**
+     * Returns how fast the run works.
+     *
+     * @return the speed
+     */
+    public DerivationSpeed getSpeed() {
+        return speed;
+    }
+
+    /**
+     * Changes how fast the run works. A pause in progress is shortened or extended
+     * accordingly.
+     *
+     * @param speed
+     *            the new speed
+     */
+    public synchronized void setSpeed(DerivationSpeed speed) {
+        this.speed = speed;
+        notifyAll();
+    }
+
+    /**
+     * Cancels the run. It ends at the next pause; a pause in progress ends at
+     * once. A step in progress is finished first.
+     */
+    public synchronized void cancel() {
+        cancelled = true;
+        notifyAll();
+    }
+
+    /**
+     * Returns whether the run was cancelled.
+     *
+     * @return whether it was cancelled
+     */
+    public boolean isCancelled() {
+        return cancelled;
+    }
+
+    /**
      * Pauses after a step, so that the job works only for the configured share of
      * the time. The pause grows with the duration of the step: if the server or a
-     * network drive is busy, steps take longer, and the job yields more.
+     * network drive is busy, steps take longer, and the job yields more. In fast
+     * mode, there is no pause.
      *
      * @param stepStart
      *            {@link System#nanoTime()} at the start of the step
      * @throws InterruptedException
      *             if the background service is stopped
+     * @throws CancellationException
+     *             if the run was cancelled
      */
     public void pauseAfter(long stepStart) throws InterruptedException {
-        long workNanos = System.nanoTime() - stepStart;
-        long pauseMillis = TimeUnit.NANOSECONDS.toMillis(workNanos * (100 - load) / load);
-        if (pauseMillis > 0) {
-            Thread.sleep(pauseMillis);
-        } else if (Thread.interrupted()) {
+        long pauseStart = System.nanoTime();
+        long workNanos = pauseStart - stepStart;
+        synchronized (this) {
+            while (true) {
+                throwIfCancelled();
+                long pauseNanos = speed == DerivationSpeed.FAST ? 0 : workNanos * (100 - load) / load;
+                long remainingMillis = TimeUnit.NANOSECONDS.toMillis(pauseStart + pauseNanos - System.nanoTime());
+                if (remainingMillis <= 0) {
+                    break;
+                }
+                wait(remainingMillis);
+            }
+        }
+        if (Thread.interrupted()) {
             throw new InterruptedException();
+        }
+    }
+
+    /**
+     * Waits for the given time, for example before a failed step is tried again.
+     * The wait ends early if the run is cancelled.
+     *
+     * @param millis
+     *            time to wait
+     * @throws InterruptedException
+     *             if the background service is stopped
+     * @throws CancellationException
+     *             if the run was cancelled
+     */
+    public void sleep(long millis) throws InterruptedException {
+        long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(millis);
+        synchronized (this) {
+            while (true) {
+                throwIfCancelled();
+                long remainingMillis = TimeUnit.NANOSECONDS.toMillis(end - System.nanoTime());
+                if (remainingMillis <= 0) {
+                    return;
+                }
+                wait(remainingMillis);
+            }
+        }
+    }
+
+    private void throwIfCancelled() {
+        if (cancelled) {
+            throw new CancellationException("cancelled by an administrator");
         }
     }
 
@@ -106,6 +229,7 @@ public class DerivedDataJobContext {
      *            short name of the step, for example "outdated"
      */
     public void setStep(String step) {
+        this.processedBeforeStep = processedCount.get();
         this.step = step;
         this.stepSince = Instant.now();
     }
@@ -146,6 +270,15 @@ public class DerivedDataJobContext {
      */
     public long getProcessedCount() {
         return processedCount.get();
+    }
+
+    /**
+     * Returns the number of rows processed in the current step.
+     *
+     * @return number of rows
+     */
+    public long getStepProcessedCount() {
+        return processedCount.get() - processedBeforeStep;
     }
 
     /**

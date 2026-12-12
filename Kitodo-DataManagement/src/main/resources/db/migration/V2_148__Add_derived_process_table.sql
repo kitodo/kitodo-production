@@ -18,6 +18,7 @@ CREATE TABLE derived_process (
   tokens MEDIUMTEXT NOT NULL,
   meta_xml_mtime BIGINT(20) DEFAULT NULL,
   derived_version INT(11) NOT NULL,
+  derived_stale TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 if source data changed and row is now stale',
   derived_status VARCHAR(255) NOT NULL DEFAULT 'OK' COMMENT 'OK, DEGRADED or FAILED',
   derived_error VARCHAR(1000) DEFAULT NULL COMMENT 'problems for administrators, if not OK',
   derived_at DATETIME DEFAULT NULL,
@@ -27,3 +28,4 @@ CREATE TABLE derived_process (
 
 CREATE FULLTEXT INDEX ft_derived_process_tokens ON derived_process (tokens);
 CREATE INDEX idx_derived_process_status_version ON derived_process (derived_status, derived_version);
+CREATE INDEX idx_derived_process_stale ON derived_process (derived_stale);

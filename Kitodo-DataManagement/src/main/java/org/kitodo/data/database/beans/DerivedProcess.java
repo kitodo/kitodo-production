@@ -35,8 +35,9 @@ import org.kitodo.data.database.enums.DerivationStatus;
  * {@code ON DELETE CASCADE} exists in the database (migration V2_148).
  */
 @Entity
-@Table(name = "derived_process", indexes = @Index(name = "idx_derived_process_status_version",
-        columnList = "derived_status, derived_version"))
+@Table(name = "derived_process", indexes = {
+    @Index(name = "idx_derived_process_status_version", columnList = "derived_status, derived_version"),
+    @Index(name = "idx_derived_process_stale", columnList = "derived_stale") })
 @AttributeOverride(name = "id", column = @Column(name = "process_id", nullable = false))
 public class DerivedProcess extends DerivedBean {
 
