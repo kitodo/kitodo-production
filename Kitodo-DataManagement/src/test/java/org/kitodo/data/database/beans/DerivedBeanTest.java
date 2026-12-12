@@ -35,7 +35,7 @@ public class DerivedBeanTest {
     public void shouldBeDegradedWithProblems() {
         DerivedProcess row = new DerivedProcess(1, "tokens", null, List.of("no meta.xml file", "token truncated"));
         assertEquals(DerivationStatus.DEGRADED, row.getDerivedStatus());
-        assertEquals("no meta.xml file; token truncated", row.getDerivedError());
+        assertEquals("no meta.xml file\ntoken truncated", row.getDerivedError());
     }
 
     @Test

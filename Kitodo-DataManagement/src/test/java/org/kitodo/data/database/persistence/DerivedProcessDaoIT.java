@@ -270,10 +270,12 @@ public class DerivedProcessDaoIT {
     public void shouldFindDegradedRowsAsIncomplete() throws DAOException {
         derivedProcessDAO.save(new DerivedProcess(104, "word", 1234L, List.of("cannot read meta.xml")));
         assertEquals(List.of(104), derivedProcessDAO.getIdsOfIncompleteRows(0, 10));
-        List<DerivedProcess> incomplete = derivedProcessDAO.getIncompleteRows(10);
+        List<DerivedProcess> incomplete = derivedProcessDAO.getIncompleteRows(0, 10);
         assertEquals(1, incomplete.size());
         assertEquals(DerivationStatus.DEGRADED, incomplete.get(0).getDerivedStatus());
         assertEquals("cannot read meta.xml", incomplete.get(0).getDerivedError());
+        assertEquals(1, derivedProcessDAO.countIncomplete());
+        assertEquals(List.of(), derivedProcessDAO.getIncompleteRows(1, 10));
         // degraded rows are derived again anyway, so their fingerprints are not checked
         assertTrue(derivedProcessDAO.getFingerprints(0, 10).stream().noneMatch(row -> row[0].equals(104)));
     }

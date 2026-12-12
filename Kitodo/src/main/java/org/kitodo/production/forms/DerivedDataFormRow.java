@@ -12,7 +12,8 @@
 package org.kitodo.production.forms;
 
 import java.io.Serializable;
-import java.util.List;
+
+import org.kitodo.production.model.LazyDerivedDataProblemModel;
 
 /**
  * One row of the table of derived data on the system page: the counts of one
@@ -28,7 +29,7 @@ public class DerivedDataFormRow implements Serializable {
     private long missing;
     private long outdated;
     private boolean countFailed;
-    private List<DerivedDataFormProblem> problems = List.of();
+    private LazyDerivedDataProblemModel problems;
 
     DerivedDataFormRow(int jobIndex, String label, boolean table) {
         this.jobIndex = jobIndex;
@@ -121,12 +122,12 @@ public class DerivedDataFormRow implements Serializable {
     }
 
     /**
-     * Returns the first incomplete rows with their errors, or an empty list if
-     * there are none.
+     * Returns the incomplete rows with their errors, loaded page by page, or
+     * {@code null} if there are none.
      *
-     * @return the incomplete rows
+     * @return the incomplete rows, or {@code null}
      */
-    public List<DerivedDataFormProblem> getProblems() {
+    public LazyDerivedDataProblemModel getProblems() {
         return problems;
     }
 
@@ -149,9 +150,9 @@ public class DerivedDataFormRow implements Serializable {
     }
 
     /**
-     * Sets the first incomplete rows with their errors.
+     * Sets the incomplete rows with their errors.
      */
-    void setProblems(List<DerivedDataFormProblem> problems) {
+    void setProblems(LazyDerivedDataProblemModel problems) {
         this.problems = problems;
     }
 }

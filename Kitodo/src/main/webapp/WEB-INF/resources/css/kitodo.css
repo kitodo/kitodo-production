@@ -4677,6 +4677,11 @@ System page
     white-space: nowrap;
 }
 
+/* each problem of a row on its own line */
+.derived-data-problems .derived-data-problem-error {
+    white-space: pre-line;
+}
+
 #createTemplatePopup input {
     border: 0;
     margin: 0;

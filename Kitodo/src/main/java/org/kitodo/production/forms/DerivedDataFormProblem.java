@@ -24,7 +24,19 @@ public class DerivedDataFormProblem implements Serializable {
     private final boolean failed;
     private final String error;
 
-    DerivedDataFormProblem(Integer id, String title, boolean failed, String error) {
+    /**
+     * Creates an incomplete row to show.
+     *
+     * @param id
+     *            ID of the source row, such as the process ID
+     * @param title
+     *            title of the source row, may be empty
+     * @param failed
+     *            whether deriving failed, otherwise the data is degraded
+     * @param error
+     *            description of the problem
+     */
+    public DerivedDataFormProblem(Integer id, String title, boolean failed, String error) {
         this.id = id;
         this.title = title;
         this.failed = failed;

@@ -29,13 +29,13 @@ import jakarta.inject.Named;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.kitodo.data.database.beans.DerivedBean;
 import org.kitodo.data.database.beans.Process;
 import org.kitodo.data.database.enums.DerivationStatus;
 import org.kitodo.data.database.exceptions.DAOException;
 import org.kitodo.data.database.persistence.DerivedDAO;
 import org.kitodo.production.helper.Helper;
 import org.kitodo.production.helper.LocaleHelper;
+import org.kitodo.production.model.LazyDerivedDataProblemModel;
 import org.kitodo.production.services.ServiceManager;
 import org.kitodo.production.services.derived.BufferPoolCheck;
 import org.kitodo.production.services.derived.DerivedDataJob;
@@ -65,11 +65,6 @@ public class DerivedDataForm implements Serializable {
      * progress bars move without loading the database too much.
      */
     private static final long COUNT_INTERVAL_SECONDS = 10;
-
-    /**
-     * How many incomplete rows are listed with their errors.
-     */
-    private static final int MAX_PROBLEMS = 10;
 
     private List<DerivedDataFormRow> rows;
     private String bufferPoolWarning = "";
@@ -108,7 +103,8 @@ public class DerivedDataForm implements Serializable {
                         counts.getOrDefault(DerivationStatus.DEGRADED, 0L),
                         counts.getOrDefault(DerivationStatus.FAILED, 0L), dao.countWithoutRow(), dao.countOutdated());
                     if (row.getDegraded() + row.getFailed() > 0) {
-                        row.setProblems(loadProblems(dao));
+                        row.setProblems(new LazyDerivedDataProblemModel(dao.getDerivation().getBeanClass(),
+                                row.getDegraded() + row.getFailed(), getPreviousProblems(i)));
                     }
                 } catch (DAOException | RuntimeException e) {
                     logger.error("Cannot count the rows of {}", job.getName(), e);
@@ -123,6 +119,18 @@ public class DerivedDataForm implements Serializable {
         bufferPoolWarning = formBufferPoolWarning();
         stopwordWarning = formStopwordWarning();
         lastRefresh = System.nanoTime();
+    }
+
+    /**
+     * Returns the incomplete rows shown so far for a job, so that the table of a
+     * new model stays on its page.
+     */
+    private LazyDerivedDataProblemModel getPreviousProblems(int jobIndex) {
+        if (Objects.isNull(rows)) {
+            return null;
+        }
+        return rows.stream().filter(row -> row.getJobIndex() == jobIndex).findFirst()
+                .map(DerivedDataFormRow::getProblems).orElse(null);
     }
 
     /**
@@ -185,35 +193,15 @@ public class DerivedDataForm implements Serializable {
     }
 
     /**
-     * Loads the first incomplete rows of a table, with the titles of their source
-     * rows if these are processes.
-     */
-    private static List<DerivedDataFormProblem> loadProblems(DerivedDAO<?> dao) throws DAOException {
-        List<? extends DerivedBean> incomplete = dao.getIncompleteRows(MAX_PROBLEMS);
-        Map<Integer, String> titles = Map.of();
-        if (dao.getDerivation().getSourceClass().equals(Process.class)) {
-            titles = ServiceManager.getProcessService()
-                    .getTitles(incomplete.stream().map(DerivedBean::getId).toList());
-        }
-        List<DerivedDataFormProblem> problems = new ArrayList<>(incomplete.size());
-        for (DerivedBean bean : incomplete) {
-            problems.add(new DerivedDataFormProblem(bean.getId(), titles.getOrDefault(bean.getId(), ""),
-                    bean.getDerivedStatus() == DerivationStatus.FAILED, bean.getDerivedError()));
-        }
-        return problems;
-    }
-
-    /**
      * Returns the heading of the list of incomplete rows, for example "Problems
-     * (10 of 25)".
+     * (25)".
      *
      * @param row
      *            the row
      * @return the heading
      */
     public String getProblemsHeading(DerivedDataFormRow row) {
-        return Helper.getTranslation("derivedData.problems", formatCount(row.getProblems().size()),
-            formatCount(row.getDegraded() + row.getFailed()));
+        return Helper.getTranslation("derivedData.problems", formatCount(row.getDegraded() + row.getFailed()));
     }
 
     /**

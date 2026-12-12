@@ -377,24 +377,38 @@ public class DerivedDAO<T extends DerivedBean> {
     }
 
     /**
-     * Returns incomplete rows, failed or degraded, in ascending order of the IDs,
-     * for example to show their errors.
+     * Returns a page of incomplete rows, failed or degraded, in ascending order of
+     * the IDs, for example to show their errors.
      *
+     * @param first
+     *            number of incomplete rows to skip
      * @param max
      *            maximum number of rows
      * @return the rows
      * @throws DAOException
      *             if the database cannot be accessed
      */
-    public List<T> getIncompleteRows(int max) throws DAOException {
+    public List<T> getIncompleteRows(int first, int max) throws DAOException {
         try (Session session = HibernateUtil.getSession()) {
             return new ArrayList<>(session
                     .createQuery("FROM " + beanEntity + " d WHERE d.derivedStatus <> :ok ORDER BY d.id",
                         derivation.getBeanClass())
-                    .setParameter("ok", DerivationStatus.OK).setMaxResults(max).list());
+                    .setParameter("ok", DerivationStatus.OK).setFirstResult(first).setMaxResults(max).list());
         } catch (PersistenceException e) {
             throw new DAOException(e);
         }
+    }
+
+    /**
+     * Counts the incomplete rows, failed or degraded.
+     *
+     * @return number of rows
+     * @throws DAOException
+     *             if the database cannot be accessed
+     */
+    public long countIncomplete() throws DAOException {
+        return count("SELECT COUNT(*) FROM " + beanEntity + " d WHERE d.derivedStatus <> :ok",
+            Map.of("ok", DerivationStatus.OK));
     }
 
     /**

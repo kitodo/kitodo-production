@@ -125,10 +125,10 @@ public abstract class DerivedBean {
      *
      * @param problems
      *            problems, may be empty
-     * @return the problems, separated by "; ", or {@code null} if there are none
+     * @return the problems, one per line, or {@code null} if there are none
      */
     public static String formatError(Collection<String> problems) {
-        return problems.isEmpty() ? null : truncateError(String.join("; ", problems));
+        return problems.isEmpty() ? null : truncateError(String.join("\n", problems));
     }
 
     private static String truncateError(String error) {

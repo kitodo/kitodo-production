@@ -95,11 +95,22 @@
                 </h:panelGroup>
             </h:panelGroup>
 
-            <!-- the first incomplete rows with their errors, only if there are any -->
+            <!-- the incomplete rows with their errors, loaded page by page, only if there are any -->
             <ui:repeat id="derivedDataProblems" value="#{DerivedDataForm.rows}" var="row">
                 <h:panelGroup layout="block" styleClass="derived-data-problems" rendered="#{not empty row.problems}">
                     <p>#{row.label}: #{DerivedDataForm.getProblemsHeading(row)}</p>
-                    <p:dataTable id="problemsTable" value="#{row.problems}" var="problem">
+                    <p:dataTable id="problemsTable"
+                                 value="#{row.problems}"
+                                 var="problem"
+                                 rowKey="#{problem.id}"
+                                 first="#{row.problems.first}"
+                                 lazy="true"
+                                 paginator="true"
+                                 paginatorAlwaysVisible="false"
+                                 rows="10"
+                                 paginatorTemplate="{CurrentPageReport} {FirstPageLink} {PreviousPageLink} {JumpToPageInput} {NextPageLink} {LastPageLink}"
+                                 currentPageReportTemplate="#{msgs.currentPageReportTemplate}"
+                                 paginatorPosition="bottom">
                         <p:column headerText="#{msgs.id}" styleClass="derived-data-problem-id">
                             <h:link outcome="processEdit" value="#{problem.id}"
                                     rendered="#{DerivedDataForm.isProcessTable(row) and (SecurityAccessController.hasAuthorityToViewProcess() or SecurityAccessController.hasAuthorityToEditProcess())}">
@@ -114,7 +125,7 @@
                         <p:column headerText="#{msgs.status}" styleClass="derived-data-problem-status">
                             <h:outputText value="#{DerivedDataForm.getProblemStatus(problem)}"/>
                         </p:column>
-                        <p:column headerText="#{msgs.errorMessage}">
+                        <p:column headerText="#{msgs.errorMessage}" styleClass="derived-data-problem-error">
                             <h:outputText value="#{problem.error}"/>
                         </p:column>
                     </p:dataTable>

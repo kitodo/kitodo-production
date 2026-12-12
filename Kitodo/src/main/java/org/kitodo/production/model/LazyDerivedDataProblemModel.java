@@ -1,0 +1,164 @@
+/*
+ * (c) Kitodo. Key to digital objects e. V. <contact@kitodo.org>
+ *
+ * This file is part of the Kitodo project.
+ *
+ * It is licensed under GNU General Public License version 3 or later.
+ *
+ * For the full copyright and license information, please read the
+ * GPL3-License.txt file that was distributed with this source code.
+ */
+
+package org.kitodo.production.model;
+
+import static java.lang.Math.toIntExact;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.kitodo.data.database.beans.DerivedBean;
+import org.kitodo.data.database.beans.Process;
+import org.kitodo.data.database.enums.DerivationStatus;
+import org.kitodo.data.database.exceptions.DAOException;
+import org.kitodo.data.database.persistence.DerivedDAO;
+import org.kitodo.data.database.persistence.DerivedDataRegistry;
+import org.kitodo.production.forms.DerivedDataFormProblem;
+import org.kitodo.production.services.ServiceManager;
+import org.primefaces.model.FilterMeta;
+import org.primefaces.model.LazyDataModel;
+import org.primefaces.model.SortMeta;
+
+/**
+ * Loads the incomplete rows of a table of derived data page by page, so that
+ * thousands of them can be listed without reading them all at once. The rows
+ * are always in ascending order of the IDs; sorting and filtering are not
+ * supported.
+ *
+ * <p>
+ * The page shown is kept, and the database is read only when another page is
+ * requested. The tab is re-rendered by polling every few seconds, and reading
+ * the rows each time would load the database for nothing. A new model is
+ * created when the counts are read again; it takes over the position of the
+ * old one, so that the user stays on the page.
+ *
+ * <p>
+ * {@link LazyBeanModel} is not used, as it reads through a bean service with
+ * filter strings, which the derived tables do not have.
+ */
+public class LazyDerivedDataProblemModel extends LazyDataModel<DerivedDataFormProblem> {
+    private static final Logger logger = LogManager.getLogger(LazyDerivedDataProblemModel.class);
+
+    /**
+     * The bean class of the derived table. The DAO itself is looked up when
+     * needed, as it cannot be serialized with the view.
+     */
+    private final Class<? extends DerivedBean> beanClass;
+
+    /**
+     * Number of incomplete rows, as counted together with the other counts of
+     * the table.
+     */
+    private final int total;
+
+    private int first;
+    private List<DerivedDataFormProblem> page;
+    private int pageFirst = -1;
+    private int pageSize = -1;
+
+    /**
+     * Creates a model for the incomplete rows of a derived table.
+     *
+     * @param beanClass
+     *            bean class of the derived table
+     * @param total
+     *            number of incomplete rows
+     * @param previous
+     *            model shown before, whose position is taken over, or
+     *            {@code null}
+     */
+    public LazyDerivedDataProblemModel(Class<? extends DerivedBean> beanClass, long total,
+            LazyDerivedDataProblemModel previous) {
+        this.beanClass = beanClass;
+        this.total = toIntExact(total);
+        if (Objects.nonNull(previous) && previous.first < this.total) {
+            this.first = previous.first;
+        }
+    }
+
+    /**
+     * Returns the index of the first row of the page shown, so that the table
+     * stays on its page when it is rendered again.
+     *
+     * @return index of the first row
+     */
+    public int getFirst() {
+        return first;
+    }
+
+    /**
+     * Sets the index of the first row of the page shown. Called by the table.
+     *
+     * @param first
+     *            index of the first row
+     */
+    public void setFirst(int first) {
+        this.first = first;
+    }
+
+    @Override
+    public int count(Map<String, FilterMeta> filterBy) {
+        return total;
+    }
+
+    @Override
+    public List<DerivedDataFormProblem> load(int first, int pageSize, Map<String, SortMeta> sortBy,
+            Map<String, FilterMeta> filterBy) {
+        this.first = first;
+        if (Objects.isNull(page) || first != pageFirst || pageSize != this.pageSize) {
+            page = loadPage(first, pageSize);
+            pageFirst = first;
+            this.pageSize = pageSize;
+        }
+        return page;
+    }
+
+    private List<DerivedDataFormProblem> loadPage(int first, int pageSize) {
+        try {
+            DerivedDAO<?> dao = DerivedDataRegistry.get(beanClass);
+            List<? extends DerivedBean> incomplete = dao.getIncompleteRows(first, pageSize);
+            Map<Integer, String> titles = Map.of();
+            if (dao.getDerivation().getSourceClass().equals(Process.class)) {
+                titles = ServiceManager.getProcessService()
+                        .getTitles(incomplete.stream().map(DerivedBean::getId).toList());
+            }
+            List<DerivedDataFormProblem> problems = new ArrayList<>(incomplete.size());
+            for (DerivedBean bean : incomplete) {
+                problems.add(new DerivedDataFormProblem(bean.getId(), titles.getOrDefault(bean.getId(), ""),
+                        bean.getDerivedStatus() == DerivationStatus.FAILED, bean.getDerivedError()));
+            }
+            return problems;
+        } catch (DAOException | RuntimeException e) {
+            logger.error("Cannot load the incomplete rows of {}", beanClass.getSimpleName(), e);
+            return List.of();
+        }
+    }
+
+    @Override
+    public String getRowKey(DerivedDataFormProblem problem) {
+        return String.valueOf(problem.getId());
+    }
+
+    @Override
+    public DerivedDataFormProblem getRowData(String rowKey) {
+        if (Objects.isNull(page)) {
+            return null;
+        }
+        return page.stream().filter(problem -> Objects.equals(String.valueOf(problem.getId()), rowKey))
+                .findFirst().orElse(null);
+    }
+
+}
