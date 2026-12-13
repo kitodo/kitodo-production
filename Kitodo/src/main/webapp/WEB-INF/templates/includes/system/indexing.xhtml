@@ -20,6 +20,21 @@
     <h:form id="derivedDataForm">
         <p:panel id="indexingTable">
 
+            <!-- warnings about the database setup -->
+            <h:panelGroup layout="block" styleClass="ui-messages ui-widget derived-data-warnings"
+                          rendered="#{not empty DerivedDataForm.bufferPoolWarning or not empty DerivedDataForm.stopwordWarning}">
+                <!-- only if the database has too little memory for fast searches -->
+                <h:panelGroup layout="block" id="bufferPoolWarning" styleClass="ui-messages-warn ui-corner-all"
+                              rendered="#{not empty DerivedDataForm.bufferPoolWarning}">
+                    <h:outputText styleClass="ui-messages-warn-summary" value="#{DerivedDataForm.bufferPoolWarning}"/>
+                </h:panelGroup>
+                <!-- only if the database uses stopwords -->
+                <h:panelGroup layout="block" id="stopwordWarning" styleClass="ui-messages-warn ui-corner-all"
+                              rendered="#{not empty DerivedDataForm.stopwordWarning}">
+                    <h:outputText styleClass="ui-messages-warn-summary" value="#{DerivedDataForm.stopwordWarning}"/>
+                </h:panelGroup>
+            </h:panelGroup>
+
             <table id="derivedDataTable">
                 <tbody>
                 <ui:repeat id="derivedDataRows" value="#{DerivedDataForm.rows}" var="row">
@@ -112,21 +127,6 @@
                 </ui:repeat>
                 </tbody>
             </table>
-
-            <!-- warnings about the database setup -->
-            <h:panelGroup layout="block" styleClass="ui-messages ui-widget derived-data-warnings"
-                          rendered="#{not empty DerivedDataForm.bufferPoolWarning or not empty DerivedDataForm.stopwordWarning}">
-                <!-- only if the database has too little memory for fast searches -->
-                <h:panelGroup layout="block" id="bufferPoolWarning" styleClass="ui-messages-warn ui-corner-all"
-                              rendered="#{not empty DerivedDataForm.bufferPoolWarning}">
-                    <h:outputText styleClass="ui-messages-warn-summary" value="#{DerivedDataForm.bufferPoolWarning}"/>
-                </h:panelGroup>
-                <!-- only if the database uses stopwords -->
-                <h:panelGroup layout="block" id="stopwordWarning" styleClass="ui-messages-warn ui-corner-all"
-                              rendered="#{not empty DerivedDataForm.stopwordWarning}">
-                    <h:outputText styleClass="ui-messages-warn-summary" value="#{DerivedDataForm.stopwordWarning}"/>
-                </h:panelGroup>
-            </h:panelGroup>
 
             <!-- the incomplete rows with their errors, loaded page by page, only if there are any -->
             <ui:repeat id="derivedDataProblems" value="#{DerivedDataForm.rows}" var="row">

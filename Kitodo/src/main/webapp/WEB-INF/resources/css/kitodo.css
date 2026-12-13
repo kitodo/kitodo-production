@@ -4627,12 +4627,23 @@ System page
     margin: 24px 0 0 0;
 }
 
-.derived-data-warnings {
-    margin: 24px 0 0 0;
+.ui-messages.derived-data-warnings {
+    margin: 0 0 24px 0;
 }
 
-.derived-data-warnings > div + div {
+.ui-messages.derived-data-warnings > div {
+    padding: 10px 16px;
+}
+
+.ui-messages.derived-data-warnings > div + div {
     margin-top: 4px;
+}
+
+/* the summary is an inline span in the theme; as a block, wrapped lines keep the same indent and spacing */
+.derived-data-warnings .ui-messages-warn .ui-messages-warn-summary {
+    display: block;
+    margin: 0;
+    line-height: 1.5;
 }
 
 #derivedDataTable {
