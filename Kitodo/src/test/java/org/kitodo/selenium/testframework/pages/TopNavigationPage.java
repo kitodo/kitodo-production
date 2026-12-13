@@ -257,6 +257,11 @@ public class TopNavigationPage extends Page<TopNavigationPage> {
      */
     public boolean isShowingAllLinks() {
         dashboardMenuButton.click();
+
+        // make sure overlay is shown, as its links are not displayed while it fades in
+        await("Wait for dashboard menu overlay").atMost(5, TimeUnit.SECONDS).ignoreExceptions()
+                .until(() -> dashboardMenuHeader.isDisplayed());
+
         if (!linkHelp.isDisplayed()) {
             return false;
         }
