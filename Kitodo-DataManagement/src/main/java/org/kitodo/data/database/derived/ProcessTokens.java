@@ -75,9 +75,9 @@ import org.kitodo.config.KitodoConfig;
  *
  * <p>
  * Limits. MariaDB does not index tokens longer than 84 characters, so longer
- * tokens are truncated to 84 characters (marker included), and a warning is
- * logged. The whole string is limited to {@link #MAX_BYTES} bytes; if it is
- * longer, the last tokens are left out and a warning is logged. The token
+ * tokens are truncated to 84 characters (marker included). The whole string is
+ * limited to {@link #MAX_BYTES} bytes; if it is longer, the last tokens are left
+ * out. Both are recorded as problems, which make the row degraded. The token
  * {@value #ALL_ROWS} comes first, then the title tokens, the metadata last.
  *
  * <p>
@@ -379,14 +379,14 @@ public final class ProcessTokens {
     }
 
     /**
-     * Adds a token, truncated to the maximum token length; truncation is logged
-     * and recorded as a problem of the process, which makes its derived row
+     * Adds a token, truncated to the maximum token length; truncation is
+     * recorded as a problem of the process, which makes its derived row
      * degraded.
      */
     private void addToken(String token) {
         String truncated = truncateToken(token);
         if (truncated.length() < token.length()) {
-            logger.warn("Search token of process {} is longer than {} characters ({}) and was truncated", processId,
+            logger.debug("Search token of process {} is longer than {} characters ({}) and was truncated", processId,
                 MAX_TOKEN_LENGTH, token.length());
             problems.add("search token truncated to " + MAX_TOKEN_LENGTH + " characters: " + truncated);
         }
@@ -429,8 +429,7 @@ public final class ProcessTokens {
                 }
             }
         } catch (IOException | RuntimeException e) {
-            logger.warn("Cannot read metadata of process {} from {}: {}", processId, path, e.getMessage());
-            logger.debug(e);
+            logger.debug("Cannot read metadata of process {} from {}", processId, path, e);
             problems.add("cannot read meta.xml " + path + ": " + e.getClass().getSimpleName() + " " + e.getMessage());
         }
     }
@@ -438,7 +437,8 @@ public final class ProcessTokens {
     /**
      * Returns the tokens as a space-separated string of at most {@link #MAX_BYTES}
      * bytes, starting with the token {@value #ALL_ROWS} that every row has. If the
-     * tokens are too long, the last ones are left out and a warning is logged.
+     * tokens are too long, the last ones are left out and this is recorded as a
+     * problem.
      *
      * @return the tokens
      */
@@ -452,7 +452,7 @@ public final class ProcessTokens {
         for (String token : tokens) {
             int tokenBytes = token.getBytes(StandardCharsets.UTF_8).length + 1;
             if (bytes + tokenBytes > MAX_BYTES) {
-                logger.warn("Search tokens of process {} exceed {} bytes; {} of {} tokens were left out", processId,
+                logger.debug("Search tokens of process {} exceed {} bytes; {} of {} tokens were left out", processId,
                     MAX_BYTES, tokens.size() - written, tokens.size());
                 problems.add("search tokens exceed " + MAX_BYTES + " bytes; " + (tokens.size() - written) + " of "
                         + tokens.size() + " tokens were left out");
@@ -585,8 +585,7 @@ public final class ProcessTokens {
                 labels.put(normalizeKey(decodeXml(keys.group(1))), keyLabels);
             }
         } catch (IOException | RuntimeException e) {
-            logger.warn("Cannot read ruleset {}: {}", path, e.getMessage());
-            logger.debug(e);
+            logger.debug("Cannot read ruleset {}", path, e);
             readable = false;
         }
         RulesetLabels result = new RulesetLabels(mtime, labels, readable);
