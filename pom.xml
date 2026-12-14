@@ -860,7 +860,7 @@ from system library in Java 11+ -->
             <dependency>
                 <groupId>net.bytebuddy</groupId>
                 <artifactId>byte-buddy</artifactId>
-                <version>1.18.2</version>
+                <version>1.18.17</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
