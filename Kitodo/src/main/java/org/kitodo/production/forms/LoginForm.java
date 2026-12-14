@@ -107,10 +107,10 @@ public class LoginForm implements Serializable {
         PrimeFaces.current().executeScript("PF('indexWarningDialog').hide();");
 
         if (ServiceManager.getSecurityAccessService().hasAuthorityToEditIndex()) {
-            if (controller.getAvailableClientsOfCurrentUser().size() > 1
-                    && Objects.isNull(controller.getCurrentSessionClient())) {
-                controller.showClientSelectDialog();
-            } else if (CustomLoginSuccessHandler.isDerivedDataIncomplete()) {
+            if (isWaitingForClientSelection(controller)) {
+                return;
+            }
+            if (CustomLoginSuccessHandler.isDerivedDataIncomplete()) {
                 context.redirect(SYSTEM_PAGE_TAB + determineDerivedDataTab());
             } else {
                 redirect(context);
@@ -118,13 +118,26 @@ public class LoginForm implements Serializable {
         } else {
             if (CustomLoginSuccessHandler.isDerivedDataIncomplete()) {
                 PrimeFaces.current().executeScript("PF('indexWarningDialog').show();");
-            } else if (controller.getAvailableClientsOfCurrentUser().size() > 1
-                    && Objects.isNull(controller.getCurrentSessionClient())) {
-                controller.showClientSelectDialog();
-            } else {
+            } else if (!isWaitingForClientSelection(controller)) {
                 redirect(context);
             }
         }
+    }
+
+    /**
+     * Sets the session client of a user with multiple clients who has none yet: without asking to the default
+     * client of the user, or else by displaying the client selection dialog. Only in the latter case, the user
+     * stays on the page.
+     *
+     * @return whether the client selection dialog is displayed, so that the user must not be redirected
+     */
+    private static boolean isWaitingForClientSelection(SessionClientController controller) {
+        if (controller.getAvailableClientsOfCurrentUser().size() > 1
+                && Objects.isNull(controller.getCurrentSessionClient())) {
+            controller.showClientSelectDialog();
+            return Objects.isNull(controller.getCurrentSessionClient());
+        }
+        return false;
     }
 
     /**
