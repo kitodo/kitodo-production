@@ -78,8 +78,8 @@ public class DerivedDataForm implements Serializable {
     private boolean wasBusy;
 
     /**
-     * Returns the rows of the table, one per job. The counts are read on first
-     * access.
+     * Returns the rows of the derived data table on the system page, one per
+     * background job. The counts are read on first access.
      *
      * @return the rows
      */
@@ -91,7 +91,8 @@ public class DerivedDataForm implements Serializable {
     }
 
     /**
-     * Reads the row counts again.
+     * Reads the numbers of derived rows per status again from the database, and
+     * the warnings about the database configuration.
      */
     public void refreshRows() {
         List<DerivedDataFormRow> newRows = new ArrayList<>();
@@ -128,8 +129,9 @@ public class DerivedDataForm implements Serializable {
     }
 
     /**
-     * Returns the incomplete rows shown so far for a job, so that the table of a
-     * new model stays on its page.
+     * Returns the model of the incomplete rows shown so far for a job, so that
+     * the paginated list of incomplete rows keeps its page when the model is
+     * replaced.
      */
     private LazyDerivedDataProblemModel getPreviousProblems(int jobIndex) {
         if (Objects.isNull(rows)) {
@@ -168,6 +170,10 @@ public class DerivedDataForm implements Serializable {
         return stopwordWarning;
     }
 
+    /**
+     * Returns the warning that the database leaves out stopwords, or an empty
+     * string.
+     */
     private static String formStopwordWarning() {
         try {
             if (!getDerivedDataService().checkStopwords().orElse(false)) {
@@ -180,6 +186,10 @@ public class DerivedDataForm implements Serializable {
         }
     }
 
+    /**
+     * Returns the warning that the buffer pool of the database is too small for
+     * the search data, or an empty string.
+     */
     private static String formBufferPoolWarning() {
         try {
             Optional<BufferPoolCheck> check = getDerivedDataService().checkBufferPool();
@@ -203,7 +213,8 @@ public class DerivedDataForm implements Serializable {
      * (25)".
      *
      * @param row
-     *            the row
+     *            row of the derived data table on the system page, showing one
+     *            background job
      * @return the heading
      */
     public String getProblemsHeading(DerivedDataFormRow row) {
@@ -215,7 +226,8 @@ public class DerivedDataForm implements Serializable {
      * incomplete rows can be linked to their processes.
      *
      * @param row
-     *            the row
+     *            row of the derived data table on the system page, showing one
+     *            background job
      * @return whether the source rows are processes
      */
     public boolean isProcessTable(DerivedDataFormRow row) {
@@ -235,9 +247,9 @@ public class DerivedDataForm implements Serializable {
     }
 
     /**
-     * Called regularly by the page. While a job runs, and once after it has
-     * ended, the counts are read again, at most every
-     * {@value #COUNT_INTERVAL_SECONDS} seconds.
+     * Called every few seconds by the poll component of the derived data tab.
+     * While a job runs, and once after it has ended, the counts of derived rows
+     * are read again, at most every {@value #COUNT_INTERVAL_SECONDS} seconds.
      */
     public void pollJobStatus() {
         boolean busy = false;
@@ -255,7 +267,8 @@ public class DerivedDataForm implements Serializable {
      * Returns the share of source rows whose derived row is up to date.
      *
      * @param row
-     *            the row
+     *            row of the derived data table on the system page, showing one
+     *            background job
      * @return percent, from 0 to 100
      */
     public int getProgress(DerivedDataFormRow row) {
@@ -271,7 +284,8 @@ public class DerivedDataForm implements Serializable {
      * locale of the user, for example "1,200 / 1,250".
      *
      * @param row
-     *            the row
+     *            row of the derived data table on the system page, showing one
+     *            background job
      * @return the numbers, or an empty string if they are not known
      */
     public String getCountText(DerivedDataFormRow row) {
@@ -282,11 +296,13 @@ public class DerivedDataForm implements Serializable {
     }
 
     /**
-     * Returns the counts that need attention, leaving out those that are zero,
+     * Returns the counts of derived rows that need attention, shown in the
+     * column next to the progress of a job, leaving out those that are zero,
      * for example "3 incomplete, 5 missing".
      *
      * @param row
-     *            the row
+     *            row of the derived data table on the system page, showing one
+     *            background job
      * @return translated counts, or an empty string if there are none
      */
     public String getCountDetails(DerivedDataFormRow row) {
@@ -302,20 +318,36 @@ public class DerivedDataForm implements Serializable {
         return String.join(", ", details);
     }
 
+    /**
+     * Adds a translated count, such as "5 missing", to the list of counts that
+     * need attention (see {@link #getCountDetails(DerivedDataFormRow)}), if it
+     * is greater than zero.
+     */
     private static void addCountDetail(List<String> details, String key, long count) {
         if (count > 0) {
             details.add(Helper.getTranslation(key, formatCount(count)));
         }
     }
 
+    /**
+     * Formats a count of rows with the grouping separators of the locale of the
+     * user.
+     */
     private static String formatCount(long count) {
         return NumberFormat.getIntegerInstance(LocaleHelper.getCurrentLocale()).format(count);
     }
 
+    /**
+     * Returns the number of source rows of the derived table shown in a row:
+     * all derived rows plus the missing ones.
+     */
     private static long getTotalCount(DerivedDataFormRow row) {
         return row.getOk() + row.getDegraded() + row.getFailed() + row.getMissing();
     }
 
+    /**
+     * Returns the number of derived rows that are neither outdated nor stale.
+     */
     private static long getUpToDateCount(DerivedDataFormRow row) {
         return Math.max(0, row.getOk() + row.getDegraded() + row.getFailed() - row.getOutdatedOrStale());
     }
@@ -324,7 +356,8 @@ public class DerivedDataForm implements Serializable {
      * Returns whether the job of a row is running or waiting to run.
      *
      * @param row
-     *            the row
+     *            row of the derived data table on the system page, showing one
+     *            background job
      * @return whether the job is busy
      */
     public boolean isJobBusy(DerivedDataFormRow row) {
@@ -342,7 +375,8 @@ public class DerivedDataForm implements Serializable {
      * not be read, or the last run of the job failed.
      *
      * @param row
-     *            the row
+     *            row of the derived data table on the system page, showing one
+     *            background job
      * @return whether there is a problem
      */
     public boolean hasProblems(DerivedDataFormRow row) {
@@ -359,7 +393,8 @@ public class DerivedDataForm implements Serializable {
      * idle.
      *
      * @param row
-     *            the row
+     *            row of the derived data table on the system page, showing one
+     *            background job
      * @return whether everything is fine
      */
     public boolean isUpToDateAndIdle(DerivedDataFormRow row) {
@@ -367,11 +402,12 @@ public class DerivedDataForm implements Serializable {
     }
 
     /**
-     * Returns when the job of a row last succeeded and failed, with the error, for
-     * a tooltip.
+     * Returns when the job of a row last succeeded and failed, with the error,
+     * for the tooltip of the job state.
      *
      * @param row
-     *            the row
+     *            row of the derived data table on the system page, showing one
+     *            background job
      * @return translated text
      */
     public String getRunHistory(DerivedDataFormRow row) {
@@ -402,7 +438,8 @@ public class DerivedDataForm implements Serializable {
      * free.
      *
      * @param row
-     *            the row
+     *            row of the derived data table on the system page, showing one
+     *            background job
      * @param speed
      *            fast, or slow for live systems
      */
@@ -425,7 +462,8 @@ public class DerivedDataForm implements Serializable {
      * data until they are derived again, so searches keep working meanwhile.
      *
      * @param row
-     *            the row
+     *            row of the derived data table on the system page, showing one
+     *            background job
      * @param speed
      *            fast, or slow for live systems
      */
@@ -448,7 +486,8 @@ public class DerivedDataForm implements Serializable {
      * full rebuild that has not started yet is withdrawn.
      *
      * @param row
-     *            the row
+     *            row of the derived data table on the system page, showing one
+     *            background job
      */
     public void cancelJob(DerivedDataFormRow row) {
         if (!isJobControlAllowed()) {
@@ -474,7 +513,8 @@ public class DerivedDataForm implements Serializable {
      * Switches the running job of a row between fast and slow.
      *
      * @param row
-     *            the row
+     *            row of the derived data table on the system page, showing one
+     *            background job
      */
     public void toggleSpeed(DerivedDataFormRow row) {
         if (!isJobControlAllowed()) {
@@ -496,7 +536,8 @@ public class DerivedDataForm implements Serializable {
      * Returns whether the job of a row is running now.
      *
      * @param row
-     *            the row
+     *            row of the derived data table on the system page, showing one
+     *            background job
      * @return whether it is running
      */
     public boolean isJobRunning(DerivedDataFormRow row) {
@@ -520,7 +561,8 @@ public class DerivedDataForm implements Serializable {
      * Returns what the job of a row is doing.
      *
      * @param row
-     *            the row
+     *            row of the derived data table on the system page, showing one
+     *            background job
      * @return translated state, or an empty string if it is waiting for its
      *         schedule
      */
@@ -556,7 +598,8 @@ public class DerivedDataForm implements Serializable {
      * Returns when the last run of the job of a row succeeded.
      *
      * @param row
-     *            the row
+     *            row of the derived data table on the system page, showing one
+     *            background job
      * @return formatted time, or an empty string
      */
     public String getLastSuccess(DerivedDataFormRow row) {
@@ -568,7 +611,8 @@ public class DerivedDataForm implements Serializable {
      * Returns when the last run of the job of a row failed.
      *
      * @param row
-     *            the row
+     *            row of the derived data table on the system page, showing one
+     *            background job
      * @return formatted time, or an empty string
      */
     public String getLastFailure(DerivedDataFormRow row) {
@@ -580,7 +624,8 @@ public class DerivedDataForm implements Serializable {
      * Returns the error of the last failed run of the job of a row.
      *
      * @param row
-     *            the row
+     *            row of the derived data table on the system page, showing one
+     *            background job
      * @return the error, or an empty string
      */
     public String getLastError(DerivedDataFormRow row) {
@@ -606,27 +651,44 @@ public class DerivedDataForm implements Serializable {
         return Helper.getTranslation("derivedData.service." + service.getPhase().name().toLowerCase());
     }
 
-
+    /**
+     * Returns the translated name of a job step, such as "outdated", or the
+     * step itself if there is no translation.
+     */
     private static String getStepText(String step) {
         String key = "derivedData.step." + step;
         String text = Helper.getTranslation(key);
         return key.equals(text) ? step : text;
     }
 
+    /**
+     * Returns the job shown in a row, or {@code null} if there is none.
+     */
     private DerivedDataJob getJobOfRow(DerivedDataFormRow row) {
         List<DerivedDataJob> jobs = getDerivedDataService().getJobs();
         return row.getJobIndex() < jobs.size() ? jobs.get(row.getJobIndex()) : null;
     }
 
+    /**
+     * Returns the outcome of the last runs of the job shown in a row, with
+     * times of the last success and failure, or {@code null}.
+     */
     private DerivedDataJobStatus getJobStatus(DerivedDataFormRow row) {
         List<DerivedDataJobStatus> statuses = getDerivedDataService().getJobStatuses();
         return row.getJobIndex() < statuses.size() ? statuses.get(row.getJobIndex()) : null;
     }
 
+    /**
+     * Formats a time for the derived data tab, or returns an empty string for
+     * {@code null}.
+     */
     private static String formatTime(Instant instant) {
         return Objects.nonNull(instant) ? TIME_FORMAT.format(instant) : "";
     }
 
+    /**
+     * Returns the background service that keeps the derived data up to date.
+     */
     private static DerivedDataService getDerivedDataService() {
         return DerivedDataService.getInstance();
     }

@@ -353,6 +353,9 @@ public class DerivedDataServiceTest {
             DerivedDataRunRequest.PENDING_CHANGES.mergeWith(DerivedDataRunRequest.PENDING_CHANGES));
     }
 
+    /**
+     * Waits until the condition is met, failing the test after ten seconds.
+     */
     private static void waitUntil(BooleanSupplier condition) throws InterruptedException {
         long deadline = System.currentTimeMillis() + 10_000;
         while (!condition.getAsBoolean()) {
@@ -361,6 +364,9 @@ public class DerivedDataServiceTest {
         }
     }
 
+    /**
+     * Creates a test job that runs the given test code, ignoring its context.
+     */
     private static DerivedDataJob createJob(String name, CronExpression schedule, TestJobBody body) {
         return new DerivedDataJob() {
             @Override
@@ -380,6 +386,10 @@ public class DerivedDataServiceTest {
         };
     }
 
+    /**
+     * Creates a job without schedule that stores its context for the test and
+     * then runs the given test code.
+     */
     private static DerivedDataJob createContextCapturingJob(String name, AtomicReference<DerivedDataJobContext> context,
             TestJobBody body) {
         return new DerivedDataJob() {

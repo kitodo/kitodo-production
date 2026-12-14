@@ -29,6 +29,9 @@ import org.kitodo.data.database.exceptions.DAOException;
  */
 public final class InnoDbStatus {
 
+    /**
+     * Private constructor to hide the implicit public one.
+     */
     private InnoDbStatus() {
     }
 
@@ -88,6 +91,10 @@ public final class InnoDbStatus {
                 + "WHERE table_schema = DATABASE() AND table_name = :tableName", tableName);
     }
 
+    /**
+     * Runs a native query for a number on MariaDB or MySQL. The table name is
+     * set as parameter {@code tableName} if it is not {@code null}.
+     */
     private static OptionalLong queryNumber(String sql, String tableName) throws DAOException {
         try (Session session = HibernateUtil.getSession()) {
             if (!(session.getSessionFactory().unwrap(SessionFactoryImplementor.class).getJdbcServices()

@@ -22,6 +22,11 @@ import java.util.List;
  *            number of rows that could not be checked in time
  */
 record FingerprintCheckResult(List<Integer> changed, int skipped) {
+    /**
+     * Returns whether rows were skipped because the check took too long.
+     *
+     * @return whether the check timed out
+     */
     boolean timedOut() {
         return skipped > 0;
     }

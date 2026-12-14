@@ -39,7 +39,7 @@ import org.kitodo.data.database.enums.DerivationStatus;
 public abstract class DerivedBean {
 
     /**
-     * Maximum length of the error column in characters.
+     * Maximum length of the {@code derived_error} column in characters.
      */
     public static final int MAX_ERROR_LENGTH = 1000;
 
@@ -130,7 +130,8 @@ public abstract class DerivedBean {
     }
 
     /**
-     * Joins problems into one error text.
+     * Joins the problems found while deriving a row into one error description
+     * for the {@code derived_error} column.
      *
      * @param problems
      *            problems, may be empty
@@ -140,6 +141,10 @@ public abstract class DerivedBean {
         return problems.isEmpty() ? null : truncateError(String.join("\n", problems));
     }
 
+    /**
+     * Shortens an error description to the length of the {@code derived_error}
+     * column, marking the cut with an ellipsis.
+     */
     private static String truncateError(String error) {
         if (Objects.isNull(error) || error.length() <= MAX_ERROR_LENGTH) {
             return error;
@@ -147,26 +152,57 @@ public abstract class DerivedBean {
         return error.substring(0, MAX_ERROR_LENGTH - 1) + "\u2026";
     }
 
+    /**
+     * Returns the ID of the source row.
+     *
+     * @return the ID
+     */
     public Integer getId() {
         return id;
     }
 
+    /**
+     * Returns the version of the derivation logic that produced this row.
+     *
+     * @return the version
+     */
     public Integer getDerivedVersion() {
         return derivedVersion;
     }
 
+    /**
+     * Returns whether the source data has changed since the row was derived.
+     *
+     * @return whether the row is stale
+     */
     public boolean isDerivedStale() {
         return derivedStale;
     }
 
+    /**
+     * Returns whether the row was derived completely, incompletely, or not at all.
+     *
+     * @return the status
+     */
     public DerivationStatus getDerivedStatus() {
         return derivedStatus;
     }
 
+    /**
+     * Returns the description of the problems found while deriving the row, if
+     * the status is not OK.
+     *
+     * @return the problems, or {@code null}
+     */
     public String getDerivedError() {
         return derivedError;
     }
 
+    /**
+     * Returns when the row was derived.
+     *
+     * @return the time of the derivation
+     */
     public Date getDerivedAt() {
         return derivedAt;
     }

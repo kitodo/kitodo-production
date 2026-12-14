@@ -146,8 +146,8 @@ public final class ProcessTokens {
     private String joinedTokens;
 
     /**
-     * Creates an empty token collection. Use {@link #of(Process)} to create the
-     * tokens of a process.
+     * Creates an empty token collection. Use {@link #of(ProcessTokenSource)} to
+     * create the tokens of a process.
      *
      * @param processId
      *            ID of the process, only used in log messages
@@ -329,7 +329,8 @@ public final class ProcessTokens {
     }
 
     /**
-     * Adds the plain words of a text.
+     * Adds the plain words of a text, such as a task title or a comment, as
+     * search tokens.
      */
     void addWords(String text) {
         for (String word : splitLongWords(text)) {
@@ -338,7 +339,9 @@ public final class ProcessTokens {
     }
 
     /**
-     * Adds the plain words of a text, and the compound of all its words.
+     * Adds the plain words of a text, such as a project title, as search
+     * tokens, and the compound of all its words, for example {@code rarebooks}
+     * for "Rare Books".
      */
     void addCompound(String text) {
         addWords(text);
@@ -375,6 +378,11 @@ public final class ProcessTokens {
         }
     }
 
+    /**
+     * Adds a token, truncated to the maximum token length; truncation is logged
+     * and recorded as a problem of the process, which makes its derived row
+     * degraded.
+     */
     private void addToken(String token) {
         String truncated = truncateToken(token);
         if (truncated.length() < token.length()) {
@@ -385,6 +393,11 @@ public final class ProcessTokens {
         tokens.add(truncated);
     }
 
+    /**
+     * Adds the tokens of the metadata in the meta.xml file of the process, with
+     * the labels of the keys from the ruleset. Problems reading the files are
+     * recorded, not thrown.
+     */
     private void addMetadataFromFile(String rulesetFile) {
         Path path = null;
         try {
@@ -483,10 +496,17 @@ public final class ProcessTokens {
         return Collections.unmodifiableSet(tokens);
     }
 
+    /**
+     * Returns the text in Unicode normal form NFC and lower case; {@code null}
+     * becomes an empty string.
+     */
     private static String normalizeText(String text) {
         return Normalizer.normalize(Objects.toString(text, ""), Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
     }
 
+    /**
+     * Returns the word with its characters in reverse order, for suffix tokens.
+     */
     private static String reverseWord(String word) {
         return new StringBuilder(word).reverse().toString();
     }
@@ -516,6 +536,10 @@ public final class ProcessTokens {
         return result.toString();
     }
 
+    /**
+     * Decodes a numeric character reference such as {@code #228} or
+     * {@code #xE4}; returns the original text if it is not a valid one.
+     */
     private static String decodeNumericReference(String entity, String original) {
         try {
             if (entity.startsWith("#x")) {

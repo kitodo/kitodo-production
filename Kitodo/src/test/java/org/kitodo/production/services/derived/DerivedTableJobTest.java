@@ -27,8 +27,8 @@ import org.kitodo.data.database.derived.Derivation;
 public class DerivedTableJobTest {
 
     /**
-     * Like reading file modification times: ID 2 hangs, like a network drive that
-     * does not respond. The others return "new".
+     * Like reading file modification times: ID 2 hangs, like a network drive
+     * that does not respond. The other IDs return the fingerprint "new".
      */
     private static final Derivation<DerivedProcess> HANGING_ON_ID_2 = new Derivation<>() {
         @Override

@@ -67,6 +67,10 @@ public class DerivedDataST extends BaseTestSelenium {
                 .until(() -> Pages.getSystemPage().isDerivedProcessDataShownAsComplete());
     }
 
+    /**
+     * Returns whether the rows of all given processes were derived after the
+     * given time.
+     */
     private boolean allRowsDerivedSince(List<Integer> processIds, Date started) throws DAOException {
         for (Integer processId : processIds) {
             DerivedProcess row = dao.getById(processId);

@@ -14,7 +14,8 @@ package org.kitodo.production.services.derived;
 import java.time.Instant;
 
 /**
- * Outcome of the runs of a {@link DerivedDataJob}, for status displays.
+ * Outcome of the runs of a {@link DerivedDataJob}, for the derived data tab of
+ * the system page.
  *
  * @param name
  *            name of the job

@@ -230,16 +230,25 @@ public class DerivedDataChangeDetectorIT {
         assertNull(derivedProcessDAO.getById(process.getId()));
     }
 
+    /**
+     * Renames the test project and saves it.
+     */
     private void renameProject(String title) throws DAOException {
         Project stored = projectDAO.getById(project.getId());
         stored.setTitle(title);
         projectDAO.save(stored);
     }
 
+    /**
+     * Returns the stored search tokens of a process.
+     */
     private String tokensOf(Process process) throws DAOException {
         return derivedProcessDAO.getById(process.getId()).getTokens();
     }
 
+    /**
+     * Returns when the row of a process was derived.
+     */
     private Date derivedAt(Process process) throws DAOException {
         return derivedProcessDAO.getById(process.getId()).getDerivedAt();
     }

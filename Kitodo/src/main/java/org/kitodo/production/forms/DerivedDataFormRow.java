@@ -40,7 +40,8 @@ public class DerivedDataFormRow implements Serializable {
     }
 
     /**
-     * Returns the position of the job in the list of jobs of the service.
+     * Returns the position of the job in the list of {@link
+     * org.kitodo.production.services.derived.DerivedDataService#getJobs()}.
      *
      * @return the position
      */
@@ -49,7 +50,8 @@ public class DerivedDataFormRow implements Serializable {
     }
 
     /**
-     * Returns the name to display.
+     * Returns the translated name of the derived table or job, shown in the
+     * first column.
      *
      * @return the name
      */
@@ -154,7 +156,7 @@ public class DerivedDataFormRow implements Serializable {
     }
 
     /**
-     * Sets the counts of the derived rows.
+     * Sets the numbers of derived rows per status, as read from the database.
      */
     void setCounts(long ok, long degraded, long failed, long missing, long outdated, long stale,
             long outdatedOrStale) {
@@ -175,7 +177,8 @@ public class DerivedDataFormRow implements Serializable {
     }
 
     /**
-     * Sets the incomplete rows with their errors.
+     * Sets the model of the incomplete rows with their errors, loaded page by
+     * page.
      */
     void setProblems(LazyDerivedDataProblemModel problems) {
         this.problems = problems;

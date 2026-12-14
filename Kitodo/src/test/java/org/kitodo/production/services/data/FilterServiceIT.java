@@ -269,12 +269,19 @@ public class FilterServiceIT {
         return processId;
     }
 
+    /**
+     * Returns the titles of the processes that the filter finds.
+     */
     private static List<String> findProcesses(String filter) throws DAOException {
         List<Process> processes = ServiceManager.getProcessService().loadData(0, 100, "title", SortOrder.ASCENDING,
             Map.of("filter", filter), true, true);
         return processes.stream().map(Process::getTitle).toList();
     }
 
+    /**
+     * Returns the titles of the tasks that the filter finds, optionally only
+     * those with the given status.
+     */
     private static List<String> findTasks(String filter, TaskStatus taskStatus) throws DAOException {
         List<TaskStatus> taskStatuses = Objects.nonNull(taskStatus) ? List.of(taskStatus) : null;
         List<Task> tasks = ServiceManager.getTaskService().loadData(0, 100, "title", SortOrder.ASCENDING,

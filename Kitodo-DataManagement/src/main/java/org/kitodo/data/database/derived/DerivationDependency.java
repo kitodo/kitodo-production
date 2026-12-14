@@ -16,8 +16,9 @@ import java.util.List;
 /**
  * Data of another entity that a {@link Derivation} reads, for example the title
  * of the project of a process. When such an entity is saved or removed, the
- * change detector compares the attributes before and after, and derives the
- * affected source rows again only if something they depend on has changed.
+ * change detector in {@code BaseDAO} compares the attributes before and after,
+ * and derives the affected source rows again only if something they depend on
+ * has changed.
  *
  * <p>
  * The attributes are HQL paths relative to the entity, for example

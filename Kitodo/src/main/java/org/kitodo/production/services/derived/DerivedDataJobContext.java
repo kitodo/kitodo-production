@@ -41,7 +41,8 @@ public class DerivedDataJobContext {
     private volatile boolean cancelled;
 
     /**
-     * Creates a context.
+     * Creates a context for a scheduled run: a full check that pauses after
+     * each step.
      *
      * @param batchSize
      *            number of rows to process in one step
@@ -214,6 +215,9 @@ public class DerivedDataJobContext {
         }
     }
 
+    /**
+     * Throws a {@link CancellationException} if the run was cancelled.
+     */
     private void throwIfCancelled() {
         if (cancelled) {
             throw new CancellationException("cancelled by an administrator");
@@ -221,9 +225,10 @@ public class DerivedDataJobContext {
     }
 
     /**
-     * Sets the current step, for status displays. The user interface shows the
-     * translation of the message key {@code derivedData.step.<step>}, or the
-     * step itself if there is no such key.
+     * Sets the current step, for the job state on the derived data tab of the
+     * system page. The user interface shows the translation of the message key
+     * {@code derivedData.step.<step>}, or the step itself if there is no such
+     * key.
      *
      * @param step
      *            short name of the step, for example "outdated"
@@ -254,7 +259,7 @@ public class DerivedDataJobContext {
     }
 
     /**
-     * Counts processed rows.
+     * Adds to the number of rows processed in this run and in the current step.
      *
      * @param count
      *            number of rows
@@ -282,7 +287,8 @@ public class DerivedDataJobContext {
     }
 
     /**
-     * Counts checked rows, for example rows whose files were checked.
+     * Adds to the number of rows checked in this run, for example rows whose
+     * meta.xml modification time was compared.
      *
      * @param count
      *            number of rows

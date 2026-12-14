@@ -151,6 +151,9 @@ public class MockDatabase {
         }
     }
 
+    /**
+     * Derives all stale rows, or all missing rows, of a derived table.
+     */
     private static void deriveAll(DerivedDAO<?> dao, boolean stale) throws DAOException {
         int afterId = 0;
         while (true) {

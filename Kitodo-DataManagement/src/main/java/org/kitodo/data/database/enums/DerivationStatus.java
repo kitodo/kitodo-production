@@ -22,15 +22,17 @@ public enum DerivationStatus {
     OK,
 
     /**
-     * The row was derived, but incompletely, for example because a file could not
-     * be read. The problems are in the error column.
+     * The row was derived, but incompletely, for example because a file could
+     * not be read. The problems are described in the {@code derived_error}
+     * column.
      */
     DEGRADED,
 
     /**
      * The last derivation of the row failed. The row keeps the data of its last
-     * successful derivation, if there was one, so it may be outdated. The error is
-     * in the error column, and the row is tried again by the background job.
+     * successful derivation, if there was one, so it may be outdated. The error
+     * is described in the {@code derived_error} column, and the row is tried
+     * again by the background job.
      */
     FAILED
 }

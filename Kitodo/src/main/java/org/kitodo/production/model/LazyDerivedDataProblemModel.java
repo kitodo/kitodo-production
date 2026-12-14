@@ -126,6 +126,10 @@ public class LazyDerivedDataProblemModel extends LazyDataModel<DerivedDataFormPr
         return page;
     }
 
+    /**
+     * Loads a page of incomplete rows with the titles of their processes. Errors
+     * are logged and give an empty page.
+     */
     private List<DerivedDataFormProblem> loadPage(int first, int pageSize) {
         try {
             DerivedDAO<?> dao = DerivedDataRegistry.getDao(beanClass);

@@ -44,16 +44,16 @@ import org.kitodo.data.database.exceptions.DAOException;
  * comes from its {@link Derivation}: which bean, which source table, how to
  * compute the rows, and whether there is a fingerprint of external data.
  *
- * <p>
- * Rows are derived under a lock per derived table, held from reading the source
- * data until the rows are written. Otherwise, a row computed from old data
- * could be written after a row computed from new data: for example, the
- * background job reads a process, a user saves a change and its row is written,
- * and then the background job writes its row with the old data. With the lock,
- * the derivation after a save always reads after any write in progress, so the
- * last row written is computed from the latest data. The lock is fair, so a
- * waiting save goes before the next chunk of the background job. It only works
- * within one Kitodo instance, which is the only supported setup.
+ * <p> Rows are derived under a lock per derived table, held from reading the
+ * source data until the rows are written. Otherwise, a row computed from old
+ * data could be written after a row computed from new data: for example, the
+ * background job ({@code DerivedTableJob} in the main application) reads a
+ * process, a user saves a change and its row is written, and then the
+ * background job writes its row with the old data. With the lock, the
+ * derivation after a save always reads after any write in progress, so the last
+ * row written is computed from the latest data. The lock is fair, so a waiting
+ * save goes before the next chunk of the background job. It only works within
+ * one Kitodo instance, which is the only supported setup.
  *
  * @param <T>
  *            bean class of the derived table
@@ -160,6 +160,10 @@ public class DerivedDAO<T extends DerivedBean> {
         deriveAndStore(sourceIds, Level.DEBUG);
     }
 
+    /**
+     * Derives and stores the rows for the given source IDs in chunks, and logs
+     * the rows that failed at the given log level.
+     */
     private void deriveAndStore(Collection<Integer> sourceIds, Level failureLevel) throws DAOException {
         List<Integer> ids = sourceIds.stream().filter(Objects::nonNull).distinct().toList();
         for (List<Integer> chunk : ListUtils.partition(ids, LOAD_CHUNK_SIZE)) {
@@ -182,10 +186,10 @@ public class DerivedDAO<T extends DerivedBean> {
     }
 
     /**
-     * Computes the rows of a chunk. If the derivation fails for the chunk with an
-     * unexpected error, the rows are computed one by one, so that only the rows
-     * that cause the error are stored as failed. Database errors are not isolated,
-     * as they are not caused by a row.
+     * Computes the derived rows for a chunk of source IDs. If the derivation
+     * fails for the chunk with an unexpected error, the rows are computed one
+     * by one, so that only the rows that cause the error are stored as failed.
+     * Database errors are not isolated, as they are not caused by a row.
      */
     private List<T> computeIsolated(List<Integer> chunk) throws DAOException {
         try {
@@ -254,8 +258,8 @@ public class DerivedDAO<T extends DerivedBean> {
     }
 
     /**
-     * Stores a row as it is, without computing it. This is for tests, and for rows
-     * computed elsewhere.
+     * Stores a derived row as it is, without computing it. This is for tests,
+     * and for rows computed elsewhere.
      *
      * @param row
      *            the row
@@ -272,13 +276,14 @@ public class DerivedDAO<T extends DerivedBean> {
     }
 
     /**
-     * Writes rows in one transaction with {@link StatelessSession#upsertInTransaction(Object)},
-     * which updates an existing row or inserts a new one. Failed rows only mark an
-     * existing row as failed, keeping its data. Within Kitodo, the lock prevents
-     * concurrent writes of the same table. If something else writes the same rows
-     * at the same time anyway, the database may roll back the transaction (on
-     * MariaDB with a deadlock, elsewhere with a duplicate key); then the
-     * transaction is repeated, up to {@value #WRITE_ATTEMPTS} times in all.
+     * Writes rows in one transaction with {@link
+     * StatelessSession#upsert(Object)}, which updates an existing row or
+     * inserts a new one. Failed rows only mark an existing row as failed,
+     * keeping its data. Within Kitodo, the lock prevents concurrent writes of
+     * the same table. If something else writes the same rows at the same time
+     * anyway, the database may roll back the transaction (on MariaDB with a
+     * deadlock, elsewhere with a duplicate key); then the transaction is
+     * repeated, up to {@value #WRITE_ATTEMPTS} times in all.
      */
     private void writeWithRetry(List<T> rows) throws DAOException {
         if (rows.isEmpty()) {
@@ -300,6 +305,10 @@ public class DerivedDAO<T extends DerivedBean> {
         }
     }
 
+    /**
+     * Writes rows in one transaction: inserts or updates them, or marks existing
+     * rows as failed.
+     */
     private void upsertInTransaction(List<T> rows) {
         try (StatelessSession session = HibernateUtil.openStatelessSession()) {
             Transaction transaction = session.beginTransaction();
@@ -338,7 +347,7 @@ public class DerivedDAO<T extends DerivedBean> {
     }
 
     /**
-     * Removes the rows with the given IDs.
+     * Removes the derived rows of the given source rows.
      *
      * @param sourceIds
      *            IDs of the source rows
@@ -366,7 +375,7 @@ public class DerivedDAO<T extends DerivedBean> {
     }
 
     /**
-     * Returns the row with the given ID.
+     * Returns the derived row of a source row.
      *
      * @param sourceId
      *            ID of the source row
@@ -489,7 +498,7 @@ public class DerivedDAO<T extends DerivedBean> {
     }
 
     /**
-     * Counts the rows per status.
+     * Counts the derived rows per {@link DerivationStatus}.
      *
      * @return number of rows for each status that occurs
      * @throws DAOException
@@ -616,6 +625,10 @@ public class DerivedDAO<T extends DerivedBean> {
         return marked;
     }
 
+    /**
+     * Marks the derived rows that meet an HQL condition on the alias {@code d}
+     * as stale.
+     */
     private int updateStale(String condition, Map<String, Object> parameters) throws DAOException {
         lock.lock();
         try (Session session = HibernateUtil.getSession()) {
@@ -665,7 +678,7 @@ public class DerivedDAO<T extends DerivedBean> {
     }
 
     /**
-     * Counts the rows.
+     * Counts the rows of the derived table.
      *
      * @return number of rows
      * @throws DAOException
@@ -679,6 +692,9 @@ public class DerivedDAO<T extends DerivedBean> {
         }
     }
 
+    /**
+     * Runs an HQL query that counts rows, with the given query parameters.
+     */
     private static long countByQuery(String hql, Map<String, Object> parameters) throws DAOException {
         try (Session session = HibernateUtil.getSession()) {
             var query = session.createQuery(hql, Long.class);
@@ -689,6 +705,10 @@ public class DerivedDAO<T extends DerivedBean> {
         }
     }
 
+    /**
+     * Runs an HQL query for IDs with the given query parameters, returning at
+     * most the given number of IDs.
+     */
     private static List<Integer> getIdsByQuery(String hql, Map<String, Object> parameters, int max)
             throws DAOException {
         try (Session session = HibernateUtil.getSession()) {

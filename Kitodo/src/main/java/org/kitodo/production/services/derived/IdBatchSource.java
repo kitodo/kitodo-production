@@ -20,5 +20,16 @@ import org.kitodo.data.database.exceptions.DAOException;
  */
 @FunctionalInterface
 interface IdBatchSource {
+    /**
+     * Returns the next IDs, in ascending order.
+     *
+     * @param afterId
+     *            only IDs greater than this one are returned
+     * @param max
+     *            maximum number of IDs
+     * @return the IDs, empty if there are no more
+     * @throws DAOException
+     *             if the database cannot be accessed
+     */
     List<Integer> getIds(int afterId, int max) throws DAOException;
 }

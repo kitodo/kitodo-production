@@ -76,10 +76,16 @@ public class BooleanModeParserTest {
         }
     }
 
+    /**
+     * Creates a clause of the expected parse tree.
+     */
     private static Clause clause(Operator operator, BooleanModeNode node) {
         return new Clause(operator, node);
     }
 
+    /**
+     * Creates a group of the expected parse tree.
+     */
     private static Group group(Clause... clauses) {
         return new Group(List.of(clauses));
     }

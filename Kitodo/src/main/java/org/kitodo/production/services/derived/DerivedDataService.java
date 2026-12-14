@@ -112,7 +112,7 @@ public class DerivedDataService {
     }
 
     /**
-     * Returns the instance.
+     * Returns the single instance of the service.
      *
      * @return the instance
      */
@@ -121,7 +121,9 @@ public class DerivedDataService {
     }
 
     /**
-     * Initializes the derived data at application startup.
+     * Starts the background service as configured at application startup, and
+     * logs warnings about the database configuration, such as a too small
+     * buffer pool.
      */
     public static void initialize() {
         instance.startFromConfiguration();
@@ -132,7 +134,9 @@ public class DerivedDataService {
     }
 
     /**
-     * Adds a job. Jobs added after the service was started run from its next start.
+     * Adds a job of another kind than {@link DerivedTableJob}, which every
+     * derived table gets automatically. Jobs added after the service was
+     * started run from its next start.
      *
      * @param job
      *            the job
@@ -269,7 +273,7 @@ public class DerivedDataService {
                     + "starts a check, as there are no regular checks "
                     + "(derivedData.changes.startBackgroundImmediately=false)", DerivedDataRegistry.getSynchronousLimit());
         }
-        scheduleJobs(createDerivedTableJobs(checkSchedule), atStartup, true);
+        scheduleJobs(createAllJobs(checkSchedule), atStartup, true);
     }
 
     /**
@@ -324,6 +328,9 @@ public class DerivedDataService {
         return true;
     }
 
+    /**
+     * Removes and returns the run request waiting for a job, or {@code null}.
+     */
     private synchronized DerivedDataRunRequest takeQueuedRunRequest(DerivedDataJob job) {
         return queued.remove(job);
     }
@@ -384,7 +391,7 @@ public class DerivedDataService {
      */
     public synchronized List<DerivedDataJob> getJobs() {
         if (jobs.isEmpty() && Objects.isNull(scheduler)) {
-            jobs = createDerivedTableJobs(null);
+            jobs = createAllJobs(null);
         }
         return jobs;
     }
@@ -453,7 +460,11 @@ public class DerivedDataService {
         }
     }
 
-    private List<DerivedDataJob> createDerivedTableJobs(CronExpression checkSchedule) {
+    /**
+     * Creates a job for every table of derived data, followed by the jobs added
+     * with {@link #addJob(DerivedDataJob)}.
+     */
+    private List<DerivedDataJob> createAllJobs(CronExpression checkSchedule) {
         List<DerivedDataJob> allJobs = new ArrayList<>();
         for (DerivedDAO<?> dao : DerivedDataRegistry.getAllDaos()) {
             allJobs.add(new DerivedTableJob(dao, checkSchedule));
@@ -462,6 +473,10 @@ public class DerivedDataService {
         return allJobs;
     }
 
+    /**
+     * Starts the background thread for the given jobs, with the settings from
+     * the configuration.
+     */
     private void scheduleJobs(List<DerivedDataJob> jobsToRun, boolean runAtStartup, boolean scheduled) {
         scheduleJobs(jobsToRun,
             ConfigCore.getIntParameterOrDefaultValue(ParameterCore.DERIVED_DATA_BACKGROUND_BATCH_SIZE),
@@ -533,10 +548,10 @@ public class DerivedDataService {
     }
 
     /**
-     * Returns a trigger for the schedule of a job. The next time is computed when
-     * the previous run has ended, so a run that takes longer than the interval
-     * skips the missed times instead of catching up on them. The next time is
-     * also kept for status displays.
+     * Returns a trigger for the schedule of a job. The next time is computed
+     * when the previous run has ended, so a run that takes longer than the
+     * interval skips the missed times instead of catching up on them. The next
+     * time is also kept for the derived data tab of the system page.
      */
     private Trigger createTriggerFor(DerivedDataJob job) {
         CronExpression schedule = job.getSchedule();
@@ -728,6 +743,10 @@ public class DerivedDataService {
         }
     }
 
+    /**
+     * Sets the phase after a run: idle if more runs will follow, finished if not.
+     * A stopped service stays stopped.
+     */
     private void updateIdlePhase() {
         if (phase == DerivedDataServicePhase.STOPPED) {
             return;

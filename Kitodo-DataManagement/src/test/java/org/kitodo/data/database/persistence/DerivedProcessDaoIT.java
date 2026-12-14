@@ -482,10 +482,18 @@ public class DerivedProcessDaoIT {
         assertEquals(DerivationStatus.FAILED, derivedProcessDAO.getById(103).getDerivedStatus());
     }
 
+    /**
+     * Returns the HQL condition for a fulltext query on the {@code tokens}
+     * column of the derived process rows, with the alias {@code d}.
+     */
     private static String fulltextMatchCondition(String query) {
         return FulltextFunctionContributor.getFulltextMatchHql("d.tokens", query);
     }
 
+    /**
+     * Returns the IDs of the derived process rows that meet an HQL condition, in
+     * ascending order.
+     */
     private static List<Integer> findProcessIds(String condition) {
         try (Session session = HibernateUtil.getSession()) {
             return session.createQuery("SELECT d.id FROM DerivedProcess d WHERE " + condition + " ORDER BY d.id",

@@ -96,6 +96,9 @@ public class ProcessDerivationTest {
         assertEquals(DerivationStatus.OK, rows.get(2).getDerivedStatus());
     }
 
+    /**
+     * Creates process data with only ID and title, for the given IDs.
+     */
     private static List<ProcessTokenSource> createSources(int... ids) {
         List<ProcessTokenSource> sources = new ArrayList<>();
         for (int id : ids) {

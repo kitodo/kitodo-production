@@ -82,6 +82,9 @@ final class DerivedDataChangeDetector {
     private final Map<DerivationDependency, Map<Integer, Set<Integer>>> linksBefore = new IdentityHashMap<>();
     private boolean beforeUnknown;
 
+    /**
+     * Creates a detector, see {@link #createForEntityClass(Class, List, List)}.
+     */
     private DerivedDataChangeDetector(Class<?> entityClass, List<?> objects, List<Integer> idsBefore,
             List<DerivedDAO<?>> sourceDaos, Map<DerivationDependency, DerivedDAO<?>> dependencies) {
         this.entityClass = entityClass;
@@ -130,6 +133,10 @@ final class DerivedDataChangeDetector {
         return detector;
     }
 
+    /**
+     * Creates a detector for saved or removed entities of a class, or returns
+     * {@link #NONE} if no derivation depends on the class.
+     */
     private static DerivedDataChangeDetector createForEntityClass(Class<?> entityClass, List<?> objects,
             List<Integer> ids) {
         List<DerivedDAO<?>> sourceDaos = DerivedDataRegistry.getAllForSource(entityClass);
@@ -147,6 +154,11 @@ final class DerivedDataChangeDetector {
         return new DerivedDataChangeDetector(entityClass, objects, ids, sourceDaos, dependencies);
     }
 
+    /**
+     * Reads the attributes and source links that derivations depend on before
+     * the change. If they cannot be read, all dependent rows are derived again
+     * after it.
+     */
     private void readDependencyValuesBefore(boolean removal) {
         if (dependencies.isEmpty() || idsBefore.isEmpty()) {
             return;
@@ -250,13 +262,18 @@ final class DerivedDataChangeDetector {
         return affected;
     }
 
+    /**
+     * Adds to the result the source row IDs that are in only one of the two
+     * sets, for example processes added to or removed from a batch.
+     */
     private static void addSymmetricDifference(Set<Integer> result, Set<Integer> first, Set<Integer> second) {
         first.stream().filter(id -> !second.contains(id)).forEach(result::add);
         second.stream().filter(id -> !first.contains(id)).forEach(result::add);
     }
 
     /**
-     * Reads the declared attributes of entities, as stored in the database.
+     * Reads, for each entity ID, the values of the attributes declared in the
+     * dependency, as stored in the database.
      */
     private static Map<Integer, List<Object>> readDependencyValues(DerivationDependency dependency, List<Integer> ids) {
         String attributes = String.join(", ", dependency.attributes().stream().map(path -> "x." + path).toList());
@@ -270,7 +287,8 @@ final class DerivedDataChangeDetector {
     }
 
     /**
-     * Reads the source rows linked to entities.
+     * Reads, for each entity ID, the IDs of the source rows linked to it, such
+     * as the processes of a batch, with the query of the dependency.
      */
     private static Map<Integer, Set<Integer>> readSourceLinks(DerivationDependency dependency, List<Integer> ids) {
         Map<Integer, Set<Integer>> links = new HashMap<>();
@@ -280,6 +298,10 @@ final class DerivedDataChangeDetector {
         return links;
     }
 
+    /**
+     * Runs an HQL query with the parameter {@code ids} for chunks of the IDs, and
+     * returns the rows of all chunks.
+     */
     private static List<Object[]> queryInChunks(String hql, List<Integer> ids) {
         List<Object[]> rows = new ArrayList<>();
         try (StatelessSession session = HibernateUtil.openStatelessSession()) {
@@ -290,6 +312,9 @@ final class DerivedDataChangeDetector {
         return rows;
     }
 
+    /**
+     * Returns the IDs of the saved entities, leaving out beans without ID.
+     */
     private static List<Integer> getEntityIds(List<?> objects) {
         List<Integer> ids = new ArrayList<>(objects.size());
         for (Object object : objects) {

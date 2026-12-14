@@ -71,7 +71,8 @@ public class DerivedDataFormProblem implements Serializable {
     }
 
     /**
-     * Returns the description of the problem.
+     * Returns the description of why the derived data is incomplete, from the
+     * {@code derived_error} column.
      *
      * @return the description
      */

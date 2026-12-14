@@ -104,6 +104,9 @@ public class DerivedProcess extends DerivedBean {
         this.metaXmlMtime = metaXmlMtime;
     }
 
+    /**
+     * Creates a failed row, see {@link #createFailed(Integer, String)}.
+     */
     private DerivedProcess(Integer processId, String error) {
         super(processId, CURRENT_VERSION, DerivationStatus.FAILED, error);
         this.tokens = ProcessTokens.ALL_ROWS;
@@ -127,10 +130,20 @@ public class DerivedProcess extends DerivedBean {
         return new DerivedProcess(processId, error);
     }
 
+    /**
+     * Returns the search tokens, separated by spaces.
+     *
+     * @return the tokens
+     */
     public String getTokens() {
         return tokens;
     }
 
+    /**
+     * Returns the modification time of meta.xml when the row was derived.
+     *
+     * @return milliseconds since the epoch, or {@code null} if there was no file
+     */
     public Long getMetaXmlMtime() {
         return metaXmlMtime;
     }

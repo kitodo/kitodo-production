@@ -130,11 +130,12 @@ public class ProcessDerivation implements Derivation<DerivedProcess> {
     }
 
     /**
-     * Computes the rows of the given processes in parallel, in their order. If no
-     * row is finished for the configured time, the drive is considered not
-     * responding: the rows not yet finished are returned as failed, so that they
-     * keep their data and are derived again in the next run, and the waiting
-     * threads are abandoned, as blocked file access cannot be interrupted.
+     * Computes the rows of the given processes in parallel, in their order. If
+     * no row is finished for the configured time, the drive with the meta.xml
+     * files is considered not responding: the rows not yet finished are
+     * returned as failed, so that they keep their data and are derived again in
+     * the next run, and the waiting threads are abandoned, as blocked file
+     * access cannot be interrupted.
      */
     List<DerivedProcess> computeRows(List<ProcessTokenSource> sources) {
         if (sources.isEmpty()) {
@@ -178,6 +179,9 @@ public class ProcessDerivation implements Derivation<DerivedProcess> {
         return result;
     }
 
+    /**
+     * Computes the row of a process; a runtime exception makes it a failed row.
+     */
     private DerivedProcess computeRowSafely(ProcessTokenSource source) {
         try {
             return rowComputer.apply(source);
@@ -186,6 +190,10 @@ public class ProcessDerivation implements Derivation<DerivedProcess> {
         }
     }
 
+    /**
+     * Returns the row computed by a reader thread, rethrowing errors such as
+     * {@link OutOfMemoryError}.
+     */
     private static DerivedProcess getResult(Future<DerivedProcess> finished) throws InterruptedException {
         try {
             return finished.get();
@@ -198,6 +206,9 @@ public class ProcessDerivation implements Derivation<DerivedProcess> {
         }
     }
 
+    /**
+     * Computes the row of a process from its data, meta.xml and ruleset.
+     */
     private static DerivedProcess computeRow(ProcessTokenSource source) {
         ProcessTokens tokens = ProcessTokens.of(source);
         return new DerivedProcess(source.id(), tokens.getTokens(), tokens.getMetaXmlMtime(), tokens.getProblems());
@@ -269,6 +280,11 @@ public class ProcessDerivation implements Derivation<DerivedProcess> {
         }
     }
 
+    /**
+     * Runs a query for pairs of process ID and text, such as batch titles, and
+     * adds each text to the list in the data of its process that the given
+     * function selects, such as {@link ProcessTokenSource#batchTitles()}.
+     */
     private static void addTexts(Session session, String hql, List<Integer> ids,
             Map<Integer, ProcessTokenSource> sources, Function<ProcessTokenSource, List<String>> list) {
         for (Object[] row : session.createQuery(hql, Object[].class).setParameter("ids", ids).list()) {

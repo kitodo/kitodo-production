@@ -34,6 +34,9 @@ public final class BooleanModeParser {
     private final String query;
     private int position;
 
+    /**
+     * Creates a parser for a query, see {@link #parse(String)}.
+     */
     private BooleanModeParser(String query) {
         this.query = query;
     }
@@ -56,6 +59,10 @@ public final class BooleanModeParser {
         return group;
     }
 
+    /**
+     * Parses a group: clauses separated by single spaces, up to the end of the
+     * query or a closing parenthesis.
+     */
     private BooleanModeNode.Group parseGroup() {
         List<BooleanModeNode.Clause> clauses = new ArrayList<>();
         while (true) {
@@ -69,6 +76,10 @@ public final class BooleanModeParser {
         return new BooleanModeNode.Group(clauses);
     }
 
+    /**
+     * Parses an optional operator {@code +} or {@code -}, followed by a term or
+     * by a group in parentheses.
+     */
     private BooleanModeNode.Clause parseClause() {
         BooleanModeNode.Operator operator = BooleanModeNode.Operator.OPTIONAL;
         if (position < query.length() && query.charAt(position) == '+') {
@@ -90,6 +101,9 @@ public final class BooleanModeParser {
         return new BooleanModeNode.Clause(operator, parseTerm());
     }
 
+    /**
+     * Parses a word, optionally followed by the prefix wildcard {@code *}.
+     */
     private BooleanModeNode.Term parseTerm() {
         int start = position;
         while (position < query.length()) {
@@ -124,6 +138,10 @@ public final class BooleanModeParser {
                 || type == Character.OTHER_NUMBER;
     }
 
+    /**
+     * Creates the exception for a syntax error at the current parse position in
+     * the query.
+     */
     private IllegalArgumentException createSyntaxError(String problem) {
         return new IllegalArgumentException(
                 "Invalid fulltext query \"" + query + "\" at position " + position + ": " + problem);

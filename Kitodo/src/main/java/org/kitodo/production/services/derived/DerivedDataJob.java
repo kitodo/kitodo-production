@@ -27,7 +27,8 @@ import org.springframework.scheduling.support.CronExpression;
 public interface DerivedDataJob {
 
     /**
-     * Returns a name for log messages and status displays.
+     * Returns a name of the job for log messages and for the derived data tab
+     * of the system page.
      *
      * @return the name
      */

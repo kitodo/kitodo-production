@@ -115,7 +115,7 @@ public class DerivedTableJob implements DerivedDataJob {
     }
 
     /**
-     * Returns the DAO of the table.
+     * Returns the DAO of the derived table that this job keeps up to date.
      *
      * @return the DAO
      */
@@ -176,7 +176,8 @@ public class DerivedTableJob implements DerivedDataJob {
     }
 
     /**
-     * Derives all rows returned by the ID source, in steps.
+     * Derives the rows of all IDs that the ID source returns, such as the IDs
+     * of missing rows, in steps of the batch size, pausing after each step.
      */
     private void deriveAll(IdBatchSource idSource, IdBatchDeriver deriver, DerivedDataJobContext context)
             throws InterruptedException {
@@ -211,6 +212,10 @@ public class DerivedTableJob implements DerivedDataJob {
         }
     }
 
+    /**
+     * Returns the next batch of IDs from the ID source, after the given ID.
+     * Database errors become an {@link IllegalStateException}.
+     */
     private static List<Integer> fetchNextIds(IdBatchSource idSource, int afterId, int max) {
         try {
             return idSource.getIds(afterId, max);
@@ -272,6 +277,9 @@ public class DerivedTableJob implements DerivedDataJob {
         }
     }
 
+    /**
+     * Creates a thread pool of daemon threads for fingerprint checks.
+     */
     private static ExecutorService newCheckExecutor(int threads) {
         return Executors.newFixedThreadPool(threads, runnable -> {
             Thread checker = new Thread(runnable, "DerivedData-check");

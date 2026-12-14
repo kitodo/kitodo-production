@@ -29,7 +29,8 @@ import org.kitodo.data.database.exceptions.DAOException;
 /**
  * Knows all tables of derived data. DAOs report changed source rows here, and
  * the registry updates every derived table that depends on them. The background
- * job takes the list of derived tables from here.
+ * job ({@code DerivedTableJob} in the main application) takes the list of
+ * derived tables from here.
  *
  * <p>
  * Changed source rows are derived in one of two ways:
@@ -77,6 +78,9 @@ public final class DerivedDataRegistry {
         registerDerivation(new ProcessDerivation());
     }
 
+    /**
+     * Private constructor to hide the implicit public one.
+     */
     private DerivedDataRegistry() {
     }
 
@@ -197,6 +201,10 @@ public final class DerivedDataRegistry {
         }
     }
 
+    /**
+     * Marks rows of a table as stale and notifies the listener set with {@link
+     * #setBackgroundUpdateListener(Consumer)}. Never fails: errors are logged.
+     */
     private static void deriveInBackground(DerivedDAO<?> dao, Collection<Integer> sourceIds) {
         try {
             long marked = dao.markStale(sourceIds);

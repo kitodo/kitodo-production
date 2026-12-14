@@ -20,5 +20,13 @@ import org.kitodo.data.database.exceptions.DAOException;
  */
 @FunctionalInterface
 interface IdBatchDeriver {
+    /**
+     * Derives and stores the rows of the given source IDs.
+     *
+     * @param ids
+     *            IDs of the source rows
+     * @throws DAOException
+     *             if the database cannot be accessed
+     */
     void derive(List<Integer> ids) throws DAOException;
 }

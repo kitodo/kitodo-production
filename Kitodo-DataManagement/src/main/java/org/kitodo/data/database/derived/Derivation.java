@@ -91,7 +91,8 @@ public interface Derivation<T extends DerivedBean> {
     T createFailedRow(Integer sourceId, String error);
 
     /**
-     * Describes an exception briefly, for the error column.
+     * Describes an exception briefly, for the {@code derived_error} column of a
+     * derived row.
      *
      * @param exception
      *            the exception
@@ -154,7 +155,8 @@ public interface Derivation<T extends DerivedBean> {
     }
 
     /**
-     * Returns a name for log messages and status displays.
+     * Returns a name of the derivation for log messages and for the derived
+     * data tab of the system page.
      *
      * @return the name
      */
