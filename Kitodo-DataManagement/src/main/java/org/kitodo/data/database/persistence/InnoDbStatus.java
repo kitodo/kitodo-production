@@ -11,9 +11,12 @@
 
 package org.kitodo.data.database.persistence;
 
+import java.sql.ResultSet;
+import java.sql.Statement;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.regex.Pattern;
 
 import jakarta.persistence.PersistenceException;
 
@@ -28,6 +31,11 @@ import org.kitodo.data.database.exceptions.DAOException;
  * H2 in the tests, nothing is known.
  */
 public final class InnoDbStatus {
+
+    /**
+     * Table names that can be put into a statement as they are.
+     */
+    private static final Pattern PLAIN_TABLE_NAME = Pattern.compile("\\w+");
 
     /**
      * Private constructor to hide the implicit public one.
@@ -89,6 +97,65 @@ public final class InnoDbStatus {
     public static OptionalLong getTableSize(String tableName) throws DAOException {
         return queryNumber("SELECT data_length + index_length FROM information_schema.tables "
                 + "WHERE table_schema = DATABASE() AND table_name = :tableName", tableName);
+    }
+
+    /**
+     * Returns whether a table of the current database has a FULLTEXT index.
+     *
+     * @param tableName
+     *            name of the table
+     * @return whether it has one; {@code false} if the database is not MariaDB or
+     *         MySQL
+     * @throws DAOException
+     *             if the database cannot be accessed
+     */
+    public static boolean hasFulltextIndex(String tableName) throws DAOException {
+        OptionalLong indexes = queryNumber("SELECT COUNT(*) FROM information_schema.statistics "
+                + "WHERE table_schema = DATABASE() AND table_name = :tableName AND index_type = 'FULLTEXT'",
+            tableName);
+        return indexes.isPresent() && indexes.getAsLong() > 0;
+    }
+
+    /**
+     * Rebuilds a table and its indexes with {@code OPTIMIZE TABLE}. This is what
+     * cleans up a FULLTEXT index: when an indexed text is changed or deleted,
+     * InnoDB only notes that the old entries of the row are no longer valid, and
+     * adds the new ones. The old entries stay in the index until the table is
+     * optimized. After many changes, most of the index is such entries, and both
+     * writing and searching get slower.
+     *
+     * <p>
+     * While the table is rebuilt, it can be read, but writes wait until the end.
+     * Only call this on MariaDB or MySQL.
+     *
+     * @param tableName
+     *            name of the table
+     * @throws DAOException
+     *             if the database cannot be accessed, or reports an error
+     */
+    public static void optimizeTable(String tableName) throws DAOException {
+        if (!PLAIN_TABLE_NAME.matcher(tableName).matches()) {
+            throw new DAOException("not a plain table name: " + tableName);
+        }
+        try (Session session = HibernateUtil.getSession()) {
+            String error = session.doReturningWork(connection -> {
+                // the statement returns its outcome as rows of table, operation, message type and message text
+                try (Statement statement = connection.createStatement();
+                        ResultSet messages = statement.executeQuery("OPTIMIZE TABLE " + tableName)) {
+                    while (messages.next()) {
+                        if ("error".equalsIgnoreCase(messages.getString(3))) {
+                            return messages.getString(4);
+                        }
+                    }
+                    return null;
+                }
+            });
+            if (Objects.nonNull(error)) {
+                throw new DAOException("OPTIMIZE TABLE " + tableName + " failed: " + error);
+            }
+        } catch (PersistenceException e) {
+            throw new DAOException(e);
+        }
     }
 
     /**

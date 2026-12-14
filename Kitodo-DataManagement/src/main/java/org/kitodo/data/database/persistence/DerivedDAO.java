@@ -754,6 +754,33 @@ public class DerivedDAO<T extends DerivedBean> {
     }
 
     /**
+     * Cleans up the FULLTEXT index of the table, if it has one, by rebuilding
+     * the table, see {@link InnoDbStatus#optimizeTable(String)}. To be called
+     * after most rows were written again, as each changed row leaves its old
+     * entries behind in the index. Searches keep working meanwhile; writes to the
+     * table, and so saves of the source rows, wait until the end.
+     *
+     * @return whether the table was rebuilt; {@code false} if it has no
+     *         FULLTEXT index, or if the database is not MariaDB or MySQL
+     * @throws DAOException
+     *             if the database cannot be accessed, or reports an error
+     */
+    public boolean cleanUpFulltextIndex() throws DAOException {
+        String tableName = getTableName();
+        if (!InnoDbStatus.hasFulltextIndex(tableName)) {
+            return false;
+        }
+        // writers wait here, without holding a database connection
+        writeOrder.lock();
+        try {
+            InnoDbStatus.optimizeTable(tableName);
+        } finally {
+            writeOrder.unlock();
+        }
+        return true;
+    }
+
+    /**
      * Marks the derived rows that meet an HQL condition on the alias {@code d}
      * as stale.
      */

@@ -31,7 +31,9 @@ import org.kitodo.data.database.persistence.DerivedDAO;
 import org.springframework.scheduling.support.CronExpression;
 
 /**
- * Keeps one table of derived data up to date. Each run has up to five phases.
+ * Keeps one table of derived data up to date. Each run has up to five phases,
+ * and a full rebuild adds a clean-up of the fulltext index before the first and
+ * after phase 3.
  *
  * <p>
  * 1. Missing rows: create them, so that new source rows are covered as fast as
@@ -68,6 +70,16 @@ import org.springframework.scheduling.support.CronExpression;
  * that phase 3 derives all of them again. The rows keep their data until then.
  * If the run is cancelled, the rows not derived yet stay stale and are derived
  * in the next run.
+ *
+ * <p>
+ * A full rebuild cleans up the fulltext index of the table twice, see
+ * {@link DerivedDAO#cleanUpFulltextIndex()}: the database keeps the old index
+ * entries of every changed row, which makes the index larger, and writing and
+ * searching slower. The first clean-up, before the rows are marked, removes
+ * the entries left by the changes since the last rebuild, so that the rebuild
+ * itself is not slowed down by them. The second, when all rows are derived,
+ * removes the entries left by the rebuild. Saves wait while the index is
+ * cleaned up. If the run is cancelled, the second clean-up is left out.
  */
 public class DerivedTableJob implements DerivedDataJob {
     private static final Logger logger = LogManager.getLogger(DerivedTableJob.class);
@@ -148,7 +160,10 @@ public class DerivedTableJob implements DerivedDataJob {
 
     @Override
     public void run(DerivedDataJobContext context) throws InterruptedException {
-        if (fullRebuildRequested.getAndSet(false)) {
+        final boolean fullRebuild = fullRebuildRequested.getAndSet(false);
+        if (fullRebuild) {
+            context.setCurrentStep("cleanUpFulltextIndex");
+            cleanUpFulltextIndex();
             context.setCurrentStep("markStale");
             try {
                 long marked = derivedDao.markAllStale();
@@ -164,6 +179,10 @@ public class DerivedTableJob implements DerivedDataJob {
         deriveAll(derivedDao::getIdsOfOutdatedRows, derivedDao::derive, context);
         context.setCurrentStep("stale");
         deriveAll(derivedDao::getIdsOfStaleRows, derivedDao::derive, context);
+        if (fullRebuild) {
+            context.setCurrentStep("cleanUpFulltextIndex");
+            cleanUpFulltextIndex();
+        }
         if (context.getScope() != DerivationScope.FULL_CHECK) {
             return;
         }
@@ -172,6 +191,24 @@ public class DerivedTableJob implements DerivedDataJob {
         if (Objects.nonNull(derivedDao.getDerivation().getFingerprintAttribute())) {
             context.setCurrentStep("changedExternal");
             deriveChangedFingerprints(context);
+        }
+    }
+
+    /**
+     * Cleans up the fulltext index of the table before or after a full rebuild.
+     * If this fails, the rebuild only gets slower, so the run goes on.
+     */
+    private void cleanUpFulltextIndex() {
+        final long start = System.nanoTime();
+        try {
+            if (derivedDao.cleanUpFulltextIndex()) {
+                logger.info("Rebuild of {}: fulltext index cleaned up in {} s", getName(),
+                    TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - start));
+            }
+        } catch (DAOException | RuntimeException e) {
+            logger.warn("Rebuild of {}: cannot clean up the fulltext index. Writing and searching get slower "
+                    + "with each rebuild until the table is optimized, for example with OPTIMIZE TABLE {}.",
+                getName(), derivedDao.getTableName(), e);
         }
     }
 

@@ -53,6 +53,8 @@ public class DerivedTableJobIT {
         // the test database is H2, which has no InnoDB buffer pool and no stopwords
         assertTrue(DerivedDataService.getInstance().checkBufferPool().isEmpty());
         assertTrue(DerivedDataService.getInstance().checkStopwords().isEmpty());
+        // nor a fulltext index that needs a clean-up after a full rebuild
+        assertFalse(derivedProcessDAO.cleanUpFulltextIndex());
     }
 
     @Test

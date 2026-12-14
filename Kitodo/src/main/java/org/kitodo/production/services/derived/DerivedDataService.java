@@ -289,8 +289,8 @@ public class DerivedDataService {
                 logger.warn("The database leaves out common words such as \"the\", \"for\" or \"und\" from the "
                         + "fulltext index (innodb_ft_enable_stopword is on), so searches for them find nothing. "
                         + "Set innodb_ft_enable_stopword=OFF in the database configuration, then rebuild the "
-                        + "fulltext index with OPTIMIZE TABLE {}. \"Rebuild all\" in Kitodo does not change "
-                        + "the index.", getDerivedTableNames());
+                        + "fulltext index with OPTIMIZE TABLE {}, or with \"Rebuild all\" in Kitodo.",
+                    getDerivedTableNames());
             }
         } catch (DAOException | RuntimeException e) {
             logger.warn("Cannot read the stopword setting of the database: {}", e.getMessage());
