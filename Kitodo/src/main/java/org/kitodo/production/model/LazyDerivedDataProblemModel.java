@@ -24,6 +24,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.kitodo.data.database.beans.DerivedBean;
 import org.kitodo.data.database.beans.Process;
+import org.kitodo.data.database.derived.DerivedProblemRow;
 import org.kitodo.data.database.exceptions.DAOException;
 import org.kitodo.data.database.persistence.DerivedDAO;
 import org.kitodo.data.database.persistence.DerivedDataRegistry;
@@ -135,18 +136,18 @@ public class LazyDerivedDataProblemModel extends LazyDataModel<DerivedDataFormPr
     private List<DerivedDataFormProblem> loadPage(int first, int pageSize) {
         try {
             DerivedDAO<?> dao = DerivedDataRegistry.getDao(derivedBeanClass);
-            List<? extends DerivedBean> rows = dao.getRowsWithProblems(first, pageSize);
+            List<DerivedProblemRow> rows = dao.getRowsWithProblems(first, pageSize);
             Map<Integer, String> titles = Map.of();
             if (dao.getDerivation().getSourceClass().equals(Process.class)) {
                 titles = ServiceManager.getProcessService()
-                        .getTitlesByProcessId(rows.stream().map(DerivedBean::getId).toList());
+                        .getTitlesByProcessId(rows.stream().map(DerivedProblemRow::id).toList());
             }
             List<DerivedDataFormProblem> problems = new ArrayList<>(rows.size());
-            for (DerivedBean bean : rows) {
-                String description = Stream.of(bean.getDerivedError(), bean.getDerivedWarning())
+            for (DerivedProblemRow row : rows) {
+                String description = Stream.of(row.derivedError(), row.derivedWarning())
                         .filter(Objects::nonNull).collect(Collectors.joining("\n"));
-                problems.add(new DerivedDataFormProblem(bean.getId(), titles.getOrDefault(bean.getId(), ""),
-                        bean.getDerivedStatus(), description));
+                problems.add(new DerivedDataFormProblem(row.id(), titles.getOrDefault(row.id(), ""),
+                        row.derivedStatus(), description));
             }
             return problems;
         } catch (DAOException | RuntimeException e) {

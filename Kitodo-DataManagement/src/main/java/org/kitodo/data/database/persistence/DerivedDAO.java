@@ -37,6 +37,7 @@ import org.hibernate.exception.ConstraintViolationException;
 import org.hibernate.exception.LockAcquisitionException;
 import org.kitodo.data.database.beans.DerivedBean;
 import org.kitodo.data.database.derived.Derivation;
+import org.kitodo.data.database.derived.DerivedProblemRow;
 import org.kitodo.data.database.enums.DerivationStatus;
 import org.kitodo.data.database.exceptions.DAOException;
 
@@ -458,7 +459,7 @@ public class DerivedDAO<T extends DerivedBean> {
      * Returns a page of rows with problems, in ascending order of the IDs, to
      * show them to administrators. Problems are errors, which make a row
      * incomplete (failed or degraded), and warnings, which complete rows may
-     * also have.
+     * also have. Only what is shown is read, not the derived data of the rows.
      *
      * @param first
      *            number of such rows to skip
@@ -468,24 +469,28 @@ public class DerivedDAO<T extends DerivedBean> {
      * @throws DAOException
      *             if the database cannot be accessed
      */
-    public List<T> getRowsWithProblems(int first, int max) throws DAOException {
+    public List<DerivedProblemRow> getRowsWithProblems(int first, int max) throws DAOException {
         try (Session session = HibernateUtil.getSession()) {
             // two queries, not one with OR, so that each uses its index: with OR, the database
-            // may scan the table in the order of the IDs until it has found a page of rows. The
-            // IDs of all rows with problems are merged here, as there should be only a few.
+            // may scan the table in the order of the IDs until it has found a page of rows. Any
+            // row of the page is among the first rows of one of the queries, up to the end of
+            // the page, so no more IDs are read.
+            int endOfPage = first + max;
             SortedSet<Integer> ids = new TreeSet<>(session
-                    .createQuery("SELECT d.id FROM " + derivedEntityName + " d WHERE d.derivedStatus <> :ok",
-                        Integer.class)
-                    .setParameter("ok", DerivationStatus.OK).list());
+                    .createQuery("SELECT d.id FROM " + derivedEntityName
+                            + " d WHERE d.derivedStatus <> :ok ORDER BY d.id", Integer.class)
+                    .setParameter("ok", DerivationStatus.OK).setMaxResults(endOfPage).list());
             ids.addAll(session.createQuery("SELECT d.id FROM " + derivedEntityName
-                    + " d WHERE d.derivedWarning IS NOT NULL", Integer.class).list());
+                    + " d WHERE d.derivedWarning IS NOT NULL ORDER BY d.id", Integer.class)
+                    .setMaxResults(endOfPage).list());
             List<Integer> page = ids.stream().skip(first).limit(max).toList();
             if (page.isEmpty()) {
                 return new ArrayList<>();
             }
             return new ArrayList<>(session
-                    .createQuery("FROM " + derivedEntityName + " d WHERE d.id IN (:ids) ORDER BY d.id",
-                        derivation.getBeanClass())
+                    .createQuery("SELECT new " + DerivedProblemRow.class.getName()
+                            + "(d.id, d.derivedStatus, d.derivedError, d.derivedWarning) FROM " + derivedEntityName
+                            + " d WHERE d.id IN (:ids) ORDER BY d.id", DerivedProblemRow.class)
                     .setParameter("ids", page).list());
         } catch (PersistenceException e) {
             throw new DAOException(e);

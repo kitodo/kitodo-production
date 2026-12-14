@@ -34,6 +34,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.kitodo.data.database.beans.DerivedProcess;
 import org.kitodo.data.database.beans.Process;
+import org.kitodo.data.database.derived.DerivedProblemRow;
 import org.kitodo.data.database.derived.ProcessDerivation;
 import org.kitodo.data.database.derived.ProcessTokens;
 import org.kitodo.data.database.enums.DerivationStatus;
@@ -293,10 +294,9 @@ public class DerivedProcessDaoIT {
     public void shouldFindDegradedRowsAsIncomplete() throws DAOException {
         derivedProcessDAO.save(new DerivedProcess(104, "word", 1234L, List.of("cannot read meta.xml")));
         assertEquals(List.of(104), derivedProcessDAO.getIdsOfIncompleteRows(0, 10));
-        List<DerivedProcess> incomplete = derivedProcessDAO.getRowsWithProblems(0, 10);
-        assertEquals(1, incomplete.size());
-        assertEquals(DerivationStatus.DEGRADED, incomplete.get(0).getDerivedStatus());
-        assertEquals("cannot read meta.xml", incomplete.get(0).getDerivedError());
+        List<DerivedProblemRow> incomplete = derivedProcessDAO.getRowsWithProblems(0, 10);
+        assertEquals(List.of(new DerivedProblemRow(104, DerivationStatus.DEGRADED, "cannot read meta.xml", null)),
+            incomplete);
         assertEquals(1, derivedProcessDAO.countIncomplete());
         assertEquals(0, derivedProcessDAO.countCompleteWithWarnings());
         assertEquals(List.of(), derivedProcessDAO.getRowsWithProblems(1, 10));
@@ -316,11 +316,13 @@ public class DerivedProcessDaoIT {
         assertTrue(derivedProcessDAO.getFingerprints(0, 10).stream().anyMatch(row -> row[0].equals(104)));
         // they are listed for administrators, together with the incomplete rows
         assertEquals(1, derivedProcessDAO.countCompleteWithWarnings());
-        List<DerivedProcess> listed = derivedProcessDAO.getRowsWithProblems(0, 10);
-        assertEquals(List.of(104, 105), listed.stream().map(DerivedProcess::getId).toList());
-        assertEquals("search token truncated", listed.get(0).getDerivedWarning());
+        List<DerivedProblemRow> listed = derivedProcessDAO.getRowsWithProblems(0, 10);
+        assertEquals(List.of(104, 105), listed.stream().map(DerivedProblemRow::id).toList());
+        assertEquals("search token truncated", listed.get(0).derivedWarning());
         // pages run across both kinds of problems in the order of the IDs
-        assertEquals(List.of(105), derivedProcessDAO.getRowsWithProblems(1, 10).stream().map(DerivedProcess::getId)
+        assertEquals(List.of(104), derivedProcessDAO.getRowsWithProblems(0, 1).stream().map(DerivedProblemRow::id)
+                .toList());
+        assertEquals(List.of(105), derivedProcessDAO.getRowsWithProblems(1, 10).stream().map(DerivedProblemRow::id)
                 .toList());
     }
 
