@@ -274,9 +274,9 @@ public class BeanQueryTest {
     }
 
     @Test
-    public void shouldApplyNegationAfterTheColon() {
+    public void shouldApplyNegatedFieldSearch() {
         BeanQuery beanQuery = new BeanQuery(Process.class);
-        beanQuery.restrictWithUserFilterString("search:-Berlin");
+        beanQuery.restrictWithUserFilterString("-search:Berlin");
         beanQuery.applyFulltextRestriction("id");
         assertThat("should exclude the word", beanQuery.formQueryForAll(), containsString(
             "WHERE fulltext_match(derivedProcess.tokens, '+___ -(berlin _berlin* __nilreb*)')"));

@@ -152,7 +152,7 @@ public class FilterServiceIT {
     @Test
     public void shouldExcludeProcessesWithNegation() throws Exception {
         assertEquals(List.of("DBConnectionTest", "First process"), findProcesses("-Additional"));
-        assertEquals(List.of("DBConnectionTest", "First process"), findProcesses("search:-Additional"));
+        assertEquals(List.of("DBConnectionTest", "First process"), findProcesses("-search:Additional"));
         assertEquals(List.of("DBConnectionTest", "Second process"), findProcesses("-id:1"));
     }
 

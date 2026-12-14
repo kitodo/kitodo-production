@@ -363,9 +363,7 @@ public class FilterService extends BaseBeanService<Filter, FilterDAO> {
      * processed as one search token.
      * 
      * <p>
-     * Search syntax: A preceding minus sign indicates {@code not}-search; in a
-     * fielded search, the minus sign may also follow the colon, as in
-     * {@code search:-word}. The
+     * Search syntax: A preceding minus sign indicates {@code not}-search. The
      * search query can be either be words, or a fielded search. A search field
      * is preceded by its name and a colon. There are index search fields for
      * metadata, which are searched for using pseudowords in the index, and
@@ -393,10 +391,6 @@ public class FilterService extends BaseBeanService<Filter, FilterDAO> {
         }
         String fieldName = item.substring(0, colon).toLowerCase();
         String value = item.substring(colon + 1);
-        if (value.startsWith(NOT_SEARCH_PREFIX)) {
-            value = value.substring(1);
-            operand = false;
-        }
         FilterField filterField = FilterField.ofString(fieldName);
         if (Objects.isNull(filterField)) {
             if (Objects.equals(fieldName, "property") || Objects.equals(fieldName, "eigenschaft")) {
