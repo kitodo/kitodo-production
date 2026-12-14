@@ -12,11 +12,17 @@
 package org.kitodo.data.database.derived;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
@@ -26,7 +32,7 @@ import org.kitodo.data.database.enums.DerivationStatus;
 public class ProcessDerivationTest {
 
     @Test
-    public void shouldReadInParallelAndKeepTheOrder() {
+    public void shouldReadInParallelAndKeepTheOrder() throws Exception {
         CountDownLatch allStarted = new CountDownLatch(4);
         ProcessDerivation derivation = new ProcessDerivation(source -> {
             allStarted.countDown();
@@ -51,7 +57,7 @@ public class ProcessDerivationTest {
     }
 
     @Test
-    public void shouldMarkRowsAsFailedIfReadingHangs() {
+    public void shouldMarkRowsAsFailedIfReadingHangs() throws Exception {
         CountDownLatch release = new CountDownLatch(1);
         ProcessDerivation derivation = new ProcessDerivation(source -> {
             if (source.id() == 2) {
@@ -80,7 +86,38 @@ public class ProcessDerivationTest {
     }
 
     @Test
-    public void shouldMarkOnlyTheRowAsFailedThatThrows() {
+    public void shouldReturnNoRowsIfInterrupted() throws Exception {
+        CountDownLatch reading = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ProcessDerivation derivation = new ProcessDerivation(source -> {
+            if (source.id() == 2) {
+                reading.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            return new DerivedProcess(source.id(), "word" + source.id(), null);
+        });
+        derivation.setIngestOptions(2, 60);
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            Future<List<DerivedProcess>> rows = executor.submit(() -> derivation.computeRows(createSources(1, 2, 3)));
+            assertTrue(reading.await(10, TimeUnit.SECONDS));
+            // like stopping the background service while a file is read
+            executor.shutdownNow();
+
+            ExecutionException thrown = assertThrows(ExecutionException.class, () -> rows.get(10, TimeUnit.SECONDS));
+            assertInstanceOf(InterruptedException.class, thrown.getCause());
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    public void shouldMarkOnlyTheRowAsFailedThatThrows() throws Exception {
         ProcessDerivation derivation = new ProcessDerivation(source -> {
             if (source.id() == 2) {
                 throw new IllegalArgumentException("broken");

@@ -72,8 +72,12 @@ public interface Derivation<T extends DerivedBean> {
      * @return the derived rows
      * @throws DAOException
      *             if the source data cannot be read
+     * @throws InterruptedException
+     *             if the thread is interrupted, for example when the
+     *             application is stopped; then no rows are computed, as an
+     *             interruption says nothing about the source rows
      */
-    List<T> derive(List<Integer> sourceIds) throws DAOException;
+    List<T> derive(List<Integer> sourceIds) throws DAOException, InterruptedException;
 
     /**
      * Creates a failed row for a source row whose data could not be derived. It has

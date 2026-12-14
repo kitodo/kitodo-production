@@ -125,7 +125,7 @@ public class ProcessDerivation implements Derivation<DerivedProcess> {
      * process makes only its row failed.
      */
     @Override
-    public List<DerivedProcess> derive(List<Integer> processIds) throws DAOException {
+    public List<DerivedProcess> derive(List<Integer> processIds) throws DAOException, InterruptedException {
         return computeRows(new ArrayList<>(loadSources(processIds)));
     }
 
@@ -135,9 +135,13 @@ public class ProcessDerivation implements Derivation<DerivedProcess> {
      * files is considered not responding: the rows not yet finished are
      * returned as failed, so that they keep their data and are derived again in
      * the next run, and the waiting threads are abandoned, as blocked file
-     * access cannot be interrupted.
+     * access cannot be interrupted. If the calling thread is interrupted, no
+     * rows are returned: the rows not finished yet have not failed.
+     *
+     * @throws InterruptedException
+     *             if the calling thread is interrupted while waiting
      */
-    List<DerivedProcess> computeRows(List<ProcessTokenSource> sources) {
+    List<DerivedProcess> computeRows(List<ProcessTokenSource> sources) throws InterruptedException {
         if (sources.isEmpty()) {
             return List.of();
         }
@@ -164,8 +168,6 @@ public class ProcessDerivation implements Derivation<DerivedProcess> {
                 DerivedProcess row = getResult(finished);
                 rows.put(row.getId(), row);
             }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
         } finally {
             executor.shutdownNow();
         }

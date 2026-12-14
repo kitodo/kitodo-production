@@ -148,7 +148,7 @@ public class DerivedDataChangeDetectorIT {
     }
 
     @Test
-    public void shouldDeriveOnlyProcessesAddedToOrRemovedFromBatch() throws DAOException {
+    public void shouldDeriveOnlyProcessesAddedToOrRemovedFromBatch() throws Exception {
         DerivedDataRegistry.setSynchronousLimit(0);
         Batch batch = new Batch();
         batch.setTitle("Shelf Seven");

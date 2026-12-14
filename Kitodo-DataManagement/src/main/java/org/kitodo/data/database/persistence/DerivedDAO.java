@@ -142,8 +142,11 @@ public class DerivedDAO<T extends DerivedBean> {
      *            IDs of the source rows
      * @throws DAOException
      *             if the database cannot be accessed
+     * @throws InterruptedException
+     *             if the thread is interrupted; the rows of the chunk in
+     *             progress are not written
      */
-    public void derive(Collection<Integer> sourceIds) throws DAOException {
+    public void derive(Collection<Integer> sourceIds) throws DAOException, InterruptedException {
         deriveAndStore(sourceIds, Level.WARN);
     }
 
@@ -156,8 +159,11 @@ public class DerivedDAO<T extends DerivedBean> {
      *            IDs of the source rows
      * @throws DAOException
      *             if the database cannot be accessed
+     * @throws InterruptedException
+     *             if the thread is interrupted; the rows of the chunk in
+     *             progress are not written
      */
-    public void deriveIncompleteAgain(Collection<Integer> sourceIds) throws DAOException {
+    public void deriveIncompleteAgain(Collection<Integer> sourceIds) throws DAOException, InterruptedException {
         deriveAndStore(sourceIds, Level.DEBUG);
     }
 
@@ -165,7 +171,8 @@ public class DerivedDAO<T extends DerivedBean> {
      * Derives and stores the rows for the given source IDs in chunks, and logs
      * the rows that failed at the given log level.
      */
-    private void deriveAndStore(Collection<Integer> sourceIds, Level failureLevel) throws DAOException {
+    private void deriveAndStore(Collection<Integer> sourceIds, Level failureLevel)
+            throws DAOException, InterruptedException {
         List<Integer> ids = sourceIds.stream().filter(Objects::nonNull).distinct().toList();
         for (List<Integer> chunk : ListUtils.partition(ids, LOAD_CHUNK_SIZE)) {
             List<T> rows;
@@ -229,9 +236,10 @@ public class DerivedDAO<T extends DerivedBean> {
      * Computes the derived rows for a chunk of source IDs. If the derivation
      * fails for the chunk with an unexpected error, the rows are computed one
      * by one, so that only the rows that cause the error are stored as failed.
-     * Database errors are not isolated, as they are not caused by a row.
+     * Database errors are not isolated, as they are not caused by a row, and
+     * neither is an interruption.
      */
-    private List<T> computeIsolated(List<Integer> chunk) throws DAOException {
+    private List<T> computeIsolated(List<Integer> chunk) throws DAOException, InterruptedException {
         try {
             return derivation.derive(chunk);
         } catch (RuntimeException chunkFailure) {
@@ -253,7 +261,9 @@ public class DerivedDAO<T extends DerivedBean> {
      * Derives the rows for the given source IDs and stores them, but never fails.
      * This is used after saving: the source has been saved, so the save must not be
      * reported as failed. If deriving fails, the error is logged and the rows are
-     * removed, so that the background job creates them again.
+     * marked as failed, so that the background job derives them again. If the
+     * thread is interrupted, the rows are only marked as stale, as they have not
+     * failed, and the interruption is kept for the caller.
      *
      * @param sourceIds
      *            IDs of the source rows
@@ -261,6 +271,19 @@ public class DerivedDAO<T extends DerivedBean> {
     public void deriveAfterSave(Collection<Integer> sourceIds) {
         try {
             derive(sourceIds);
+        } catch (InterruptedException e) {
+            logger.info("Deriving {} data for IDs {} was interrupted, the background job derives them",
+                derivation.getName(), sourceIds);
+            // marked before the interruption is restored, so that the database is not accessed by an
+            // interrupted thread
+            try {
+                markStale(sourceIds);
+            } catch (DAOException | RuntimeException markException) {
+                logger.error("Could not mark {} data for IDs {} as stale", derivation.getName(), sourceIds,
+                    markException);
+            } finally {
+                Thread.currentThread().interrupt();
+            }
         } catch (DAOException | RuntimeException e) {
             logger.error("Could not derive {} data for IDs {}", derivation.getName(), sourceIds, e);
             String error = Derivation.describeException(e);

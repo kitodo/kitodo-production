@@ -27,6 +27,8 @@ interface IdBatchDeriver {
      *            IDs of the source rows
      * @throws DAOException
      *             if the database cannot be accessed
+     * @throws InterruptedException
+     *             if the background service is stopped
      */
-    void derive(List<Integer> ids) throws DAOException;
+    void derive(List<Integer> ids) throws DAOException, InterruptedException;
 }

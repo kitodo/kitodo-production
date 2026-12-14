@@ -45,7 +45,6 @@ public class BaseTestSelenium {
     public static void setUp() throws Exception {
         MockDatabase.insertProcessesFull();
         MockDatabase.startDatabaseServer();
-
         MockDatabase.deriveAllData();
 
         usersDirectory.mkdir();

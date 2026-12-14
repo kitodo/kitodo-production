@@ -161,7 +161,12 @@ public class MockDatabase {
             if (ids.isEmpty()) {
                 return;
             }
-            dao.derive(ids);
+            try {
+                dao.derive(ids);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
             afterId = ids.get(ids.size() - 1);
         }
     }

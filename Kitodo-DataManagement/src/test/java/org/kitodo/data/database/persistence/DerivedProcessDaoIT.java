@@ -204,7 +204,7 @@ public class DerivedProcessDaoIT {
     }
 
     @Test
-    public void shouldFindProcessesWithoutRow() throws DAOException {
+    public void shouldFindProcessesWithoutRow() throws Exception {
         Process process = new Process();
         process.setTitle("Without_Row");
         ProcessDAO processDAO = new ProcessDAO();
@@ -283,7 +283,7 @@ public class DerivedProcessDaoIT {
     }
 
     @Test
-    public void shouldIsolateFailingRows() throws DAOException {
+    public void shouldIsolateFailingRows() throws Exception {
         ProcessDAO processDAO = new ProcessDAO();
         List<Process> processes = new ArrayList<>();
         for (String title : List.of("First_Process", "Broken_Process", "Third_Process")) {
@@ -296,7 +296,7 @@ public class DerivedProcessDaoIT {
         // a derivation that fails for any chunk containing the broken process
         DerivedDAO<DerivedProcess> dao = new DerivedDAO<>(new ProcessDerivation() {
             @Override
-            public List<DerivedProcess> derive(List<Integer> processIds) throws DAOException {
+            public List<DerivedProcess> derive(List<Integer> processIds) throws DAOException, InterruptedException {
                 if (processIds.contains(brokenId)) {
                     throw new IllegalStateException("broken process");
                 }
@@ -432,6 +432,45 @@ public class DerivedProcessDaoIT {
         }
     }
 
+    @Test
+    public void shouldNotWriteRowsIfInterrupted() throws Exception {
+        DerivedDAO<DerivedProcess> interruptedDAO = new DerivedDAO<>(new ProcessDerivation() {
+            @Override
+            public List<DerivedProcess> derive(List<Integer> processIds) throws InterruptedException {
+                throw new InterruptedException();
+            }
+        });
+
+        assertThrows(InterruptedException.class, () -> interruptedDAO.derive(List.of(101, 105)));
+
+        DerivedProcess existing = derivedProcessDAO.getById(101);
+        assertEquals(DerivationStatus.OK, existing.getDerivedStatus());
+        assertEquals("_pineseve __evesenip berlin titledocmain_berlin", existing.getTokens());
+        assertNull(derivedProcessDAO.getById(105));
+    }
+
+    @Test
+    public void shouldMarkRowAsStaleIfDerivingAfterSaveIsInterrupted() throws Exception {
+        DerivedDAO<DerivedProcess> interruptedDAO = new DerivedDAO<>(new ProcessDerivation() {
+            @Override
+            public List<DerivedProcess> derive(List<Integer> processIds) throws InterruptedException {
+                throw new InterruptedException();
+            }
+        });
+
+        try {
+            interruptedDAO.deriveAfterSave(List.of(101));
+            assertTrue(Thread.interrupted(), "the interruption must be kept for the caller");
+        } finally {
+            Thread.interrupted();
+        }
+
+        DerivedProcess row = derivedProcessDAO.getById(101);
+        assertEquals(DerivationStatus.OK, row.getDerivedStatus());
+        assertTrue(row.isDerivedStale());
+        assertEquals("_pineseve __evesenip berlin titledocmain_berlin", row.getTokens());
+    }
+
     /**
      * Returns a DAO that derives like the background job, but waits after
      * reading the source data until it may proceed.
@@ -439,7 +478,7 @@ public class DerivedProcessDaoIT {
     private static DerivedDAO<DerivedProcess> slowDerivedDAO(CountDownLatch dataRead, CountDownLatch proceed) {
         return new DerivedDAO<>(new ProcessDerivation() {
             @Override
-            public List<DerivedProcess> derive(List<Integer> processIds) throws DAOException {
+            public List<DerivedProcess> derive(List<Integer> processIds) throws DAOException, InterruptedException {
                 List<DerivedProcess> rows = super.derive(processIds);
                 dataRead.countDown();
                 try {
@@ -477,7 +516,7 @@ public class DerivedProcessDaoIT {
         // like a database error while reading the source data
         DerivedDAO<DerivedProcess> failingDAO = new DerivedDAO<>(new ProcessDerivation() {
             @Override
-            public List<DerivedProcess> derive(List<Integer> processIds) throws DAOException {
+            public List<DerivedProcess> derive(List<Integer> processIds) throws DAOException, InterruptedException {
                 throw new DAOException("database not available");
             }
         });
