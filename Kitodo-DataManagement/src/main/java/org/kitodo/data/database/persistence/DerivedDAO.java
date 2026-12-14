@@ -20,7 +20,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.locks.ReentrantLock;
 
 import jakarta.persistence.PersistenceException;
 import jakarta.persistence.Table;
@@ -44,16 +43,17 @@ import org.kitodo.data.database.exceptions.DAOException;
  * comes from its {@link Derivation}: which bean, which source table, how to
  * compute the rows, and whether there is a fingerprint of external data.
  *
- * <p> Rows are derived under a lock per derived table, held from reading the
- * source data until the rows are written. Otherwise, a row computed from old
- * data could be written after a row computed from new data: for example, the
- * background job ({@code DerivedTableJob} in the main application) reads a
- * process, a user saves a change and its row is written, and then the
- * background job writes its row with the old data. With the lock, the
- * derivation after a save always reads after any write in progress, so the last
- * row written is computed from the latest data. The lock is fair, so a waiting
- * save goes before the next chunk of the background job. It only works within
- * one Kitodo instance, which is the only supported setup.
+ * <p> A row computed from old data must not be written after a row computed
+ * from new data: for example, the background job ({@code DerivedTableJob} in
+ * the main application) reads a process, a user saves a change and its row is
+ * written, and then the background job writes its row with the old data.
+ * Therefore, the writes of each derived table are ordered by a
+ * {@link DerivedWriteOrder}: the source data is read and the rows are computed
+ * without a lock, and only writing takes a short lock per table, under which
+ * the rows superseded by a later read, a mark as stale or a removal are
+ * dropped. So a save never waits for the background job to read meta.xml
+ * files, only for it to write. It only works within one Kitodo instance, which
+ * is the only supported setup.
  *
  * @param <T>
  *            bean class of the derived table
@@ -88,14 +88,14 @@ public class DerivedDAO<T extends DerivedBean> {
     private static final int MARK_IDS_CHUNK_SIZE = 1000;
 
     /**
-     * One lock per derived table, shared by all DAOs of the table.
+     * One write order per derived table, shared by all DAOs of the table.
      */
-    private static final Map<Class<?>, ReentrantLock> LOCKS = new ConcurrentHashMap<>();
+    private static final Map<Class<?>, DerivedWriteOrder> WRITE_ORDERS = new ConcurrentHashMap<>();
 
     private final Derivation<T> derivation;
     private final String derivedEntityName;
     private final String sourceEntityName;
-    private final ReentrantLock tableLock;
+    private final DerivedWriteOrder writeOrder;
 
     /**
      * Creates a DAO for the table of a derivation.
@@ -108,7 +108,8 @@ public class DerivedDAO<T extends DerivedBean> {
         // entity names of the mapped classes, used in HQL; not user input
         this.derivedEntityName = derivation.getBeanClass().getSimpleName();
         this.sourceEntityName = derivation.getSourceClass().getSimpleName();
-        this.tableLock = LOCKS.computeIfAbsent(derivation.getBeanClass(), beanClass -> new ReentrantLock(true));
+        this.writeOrder = WRITE_ORDERS.computeIfAbsent(derivation.getBeanClass(),
+            beanClass -> new DerivedWriteOrder());
     }
 
     /**
@@ -168,12 +169,11 @@ public class DerivedDAO<T extends DerivedBean> {
         List<Integer> ids = sourceIds.stream().filter(Objects::nonNull).distinct().toList();
         for (List<Integer> chunk : ListUtils.partition(ids, LOAD_CHUNK_SIZE)) {
             List<T> rows;
-            tableLock.lock();
+            long readSequence = writeOrder.startRead();
             try {
-                rows = computeIsolated(chunk);
-                writeWithRetry(rows);
+                rows = writeUnlessSuperseded(computeIsolated(chunk), readSequence);
             } finally {
-                tableLock.unlock();
+                writeOrder.finishRead(readSequence);
             }
             for (T row : rows) {
                 if (row.getDerivedStatus() == DerivationStatus.FAILED) {
@@ -182,6 +182,46 @@ public class DerivedDAO<T extends DerivedBean> {
                 }
             }
             logger.debug("Derived {} data of {} rows", derivation.getName(), rows.size());
+        }
+    }
+
+    /**
+     * Writes the rows computed from the read with the given sequence number,
+     * except those superseded since, see {@link DerivedWriteOrder}. A
+     * superseded row has already been written from newer data, or is left
+     * stale or removed, so dropping it loses nothing.
+     *
+     * @return the rows written
+     */
+    private List<T> writeUnlessSuperseded(List<T> rows, long readSequence) throws DAOException {
+        writeOrder.lock();
+        try {
+            List<T> current = rows.stream().filter(row -> !writeOrder.isSuperseded(row.getId(), readSequence))
+                    .toList();
+            if (current.size() < rows.size()) {
+                logger.debug("Dropped {} of {} rows of {} data, as they were changed while being derived",
+                    rows.size() - current.size(), rows.size(), derivation.getName());
+            }
+            writeWithRetry(current);
+            for (T row : current) {
+                writeOrder.recordWrite(row.getId(), readSequence);
+            }
+            return current;
+        } finally {
+            writeOrder.unlock();
+        }
+    }
+
+    /**
+     * Writes rows that were not computed from a read, unless superseded by a
+     * write in progress meanwhile.
+     */
+    private void writeNow(List<T> rows) throws DAOException {
+        long readSequence = writeOrder.startRead();
+        try {
+            writeUnlessSuperseded(rows, readSequence);
+        } finally {
+            writeOrder.finishRead(readSequence);
         }
     }
 
@@ -249,12 +289,7 @@ public class DerivedDAO<T extends DerivedBean> {
     public void markFailed(Map<Integer, String> errors) throws DAOException {
         List<T> rows = new ArrayList<>(errors.size());
         errors.forEach((id, error) -> rows.add(derivation.createFailedRow(id, error)));
-        tableLock.lock();
-        try {
-            writeWithRetry(rows);
-        } finally {
-            tableLock.unlock();
-        }
+        writeNow(rows);
     }
 
     /**
@@ -267,19 +302,14 @@ public class DerivedDAO<T extends DerivedBean> {
      *             if the database cannot be accessed
      */
     public void save(T row) throws DAOException {
-        tableLock.lock();
-        try {
-            writeWithRetry(List.of(row));
-        } finally {
-            tableLock.unlock();
-        }
+        writeNow(List.of(row));
     }
 
     /**
      * Writes rows in one transaction with {@link
      * StatelessSession#upsert(Object)}, which updates an existing row or
      * inserts a new one. Failed rows only mark an existing row as failed,
-     * keeping its data. Within Kitodo, the lock prevents concurrent writes of
+     * keeping its data. Within Kitodo, the write lock prevents concurrent writes of
      * the same table. If something else writes the same rows at the same time
      * anyway, the database may roll back the transaction (on MariaDB with a
      * deadlock, elsewhere with a duplicate key); then the transaction is
@@ -359,7 +389,7 @@ public class DerivedDAO<T extends DerivedBean> {
         if (ids.isEmpty()) {
             return;
         }
-        tableLock.lock();
+        writeOrder.lock();
         try (Session session = HibernateUtil.getSession()) {
             Transaction transaction = session.beginTransaction();
             for (List<Integer> chunk : ListUtils.partition(ids, DELETE_CHUNK_SIZE)) {
@@ -367,10 +397,13 @@ public class DerivedDAO<T extends DerivedBean> {
                         .setParameter("ids", chunk).executeUpdate();
             }
             transaction.commit();
+            // rows being derived from before the removal must not create the rows again
+            long removeSequence = writeOrder.nextSequence();
+            ids.forEach(id -> writeOrder.recordWrite(id, removeSequence));
         } catch (PersistenceException e) {
             throw new DAOException(e);
         } finally {
-            tableLock.unlock();
+            writeOrder.unlock();
         }
     }
 
@@ -577,10 +610,11 @@ public class DerivedDAO<T extends DerivedBean> {
      * without a row are ignored; the background job creates their rows anyway.
      *
      * <p>
-     * The rows are marked under the lock of the table, after the change of the
-     * source data has been committed. So a row derived at the same time from the
-     * old data is either written before and then marked, or derived after the mark
-     * from the new data.
+     * The rows are marked under the write lock of the table, after the change of
+     * the source data has been committed. So a row derived at the same time from
+     * the old data is either written before and then marked, or dropped when it
+     * is written after the mark, see {@link DerivedWriteOrder}. This also holds for
+     * source IDs without a row.
      *
      * @param sourceIds
      *            IDs of the source rows
@@ -592,7 +626,14 @@ public class DerivedDAO<T extends DerivedBean> {
         List<Integer> ids = sourceIds.stream().filter(Objects::nonNull).distinct().toList();
         long marked = 0;
         for (List<Integer> chunk : ListUtils.partition(ids, MARK_IDS_CHUNK_SIZE)) {
-            marked += updateStale("d.id IN (:ids)", Map.of("ids", chunk));
+            writeOrder.lock();
+            try {
+                marked += updateStale("d.id IN (:ids)", Map.of("ids", chunk));
+                long markSequence = writeOrder.nextSequence();
+                chunk.forEach(id -> writeOrder.recordWrite(id, markSequence));
+            } finally {
+                writeOrder.unlock();
+            }
         }
         return marked;
     }
@@ -617,6 +658,13 @@ public class DerivedDAO<T extends DerivedBean> {
         if (Objects.isNull(maxId)) {
             return 0;
         }
+        // rows being derived from before must not overwrite the marks
+        writeOrder.lock();
+        try {
+            writeOrder.raiseFloor(writeOrder.nextSequence());
+        } finally {
+            writeOrder.unlock();
+        }
         long marked = 0;
         for (int fromId = 0; fromId < maxId; fromId += MARK_CHUNK_SIZE) {
             marked += updateStale("d.id > :fromId AND d.id <= :toId",
@@ -630,7 +678,7 @@ public class DerivedDAO<T extends DerivedBean> {
      * as stale.
      */
     private int updateStale(String condition, Map<String, Object> parameters) throws DAOException {
-        tableLock.lock();
+        writeOrder.lock();
         try (Session session = HibernateUtil.getSession()) {
             Transaction transaction = session.beginTransaction();
             var update = session.createMutationQuery("UPDATE " + derivedEntityName + " d SET d.derivedStale = :stale "
@@ -643,7 +691,7 @@ public class DerivedDAO<T extends DerivedBean> {
         } catch (PersistenceException e) {
             throw new DAOException(e);
         } finally {
-            tableLock.unlock();
+            writeOrder.unlock();
         }
     }
 

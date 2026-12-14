@@ -346,20 +346,7 @@ public class DerivedProcessDaoIT {
         processDAO.save(process);
         CountDownLatch oldDataRead = new CountDownLatch(1);
         CountDownLatch proceed = new CountDownLatch(1);
-        // like the background job: reads the process, then is slow to write
-        DerivedDAO<DerivedProcess> slowDAO = new DerivedDAO<>(new ProcessDerivation() {
-            @Override
-            public List<DerivedProcess> derive(List<Integer> processIds) throws DAOException {
-                List<DerivedProcess> rows = super.derive(processIds);
-                oldDataRead.countDown();
-                try {
-                    proceed.await(10, TimeUnit.SECONDS);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
-                return rows;
-            }
-        });
+        DerivedDAO<DerivedProcess> slowDAO = slowDerivedDAO(oldDataRead, proceed);
         ExecutorService executor = Executors.newFixedThreadPool(2);
         try {
             Future<?> backgroundJob = executor.submit(() -> {
@@ -367,17 +354,17 @@ public class DerivedProcessDaoIT {
                 return null;
             });
             assertTrue(oldDataRead.await(10, TimeUnit.SECONDS));
-            // a user saves a change while the background job holds old data
+            // a user saves a change while the background job is still reading old data
             Future<?> userSave = executor.submit(() -> {
                 process.setTitle("New_Title");
                 processDAO.save(process);
                 return null;
             });
-            Thread.sleep(500);
-            assertFalse(userSave.isDone(), "The save should wait for the background job to write");
+            // the save does not wait for the background job
+            userSave.get(10, TimeUnit.SECONDS);
+            assertFalse(backgroundJob.isDone());
             proceed.countDown();
             backgroundJob.get(10, TimeUnit.SECONDS);
-            userSave.get(10, TimeUnit.SECONDS);
 
             String tokens = derivedProcessDAO.getById(process.getId()).getTokens();
             assertTrue(tokens.contains("_new"), tokens);
@@ -387,6 +374,82 @@ public class DerivedProcessDaoIT {
             executor.shutdownNow();
             processDAO.remove(process);
         }
+    }
+
+    @Test
+    public void shouldKeepStaleMarkWhenBackgroundJobReadBeforeTheMark() throws Exception {
+        ProcessDAO processDAO = new ProcessDAO();
+        Process process = new Process();
+        process.setTitle("Marked_Process");
+        processDAO.save(process);
+        CountDownLatch oldDataRead = new CountDownLatch(1);
+        CountDownLatch proceed = new CountDownLatch(1);
+        DerivedDAO<DerivedProcess> slowDAO = slowDerivedDAO(oldDataRead, proceed);
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            Future<?> backgroundJob = executor.submit(() -> {
+                slowDAO.derive(List.of(process.getId()));
+                return null;
+            });
+            assertTrue(oldDataRead.await(10, TimeUnit.SECONDS));
+            assertEquals(1, derivedProcessDAO.markStale(List.of(process.getId())));
+            proceed.countDown();
+            backgroundJob.get(10, TimeUnit.SECONDS);
+
+            assertTrue(derivedProcessDAO.getById(process.getId()).isDerivedStale());
+        } finally {
+            proceed.countDown();
+            executor.shutdownNow();
+            processDAO.remove(process);
+        }
+    }
+
+    @Test
+    public void shouldNotCreateRemovedRowAgainWhenBackgroundJobReadBeforeTheRemoval() throws Exception {
+        ProcessDAO processDAO = new ProcessDAO();
+        Process process = new Process();
+        process.setTitle("Removed_Row");
+        processDAO.save(process);
+        CountDownLatch oldDataRead = new CountDownLatch(1);
+        CountDownLatch proceed = new CountDownLatch(1);
+        DerivedDAO<DerivedProcess> slowDAO = slowDerivedDAO(oldDataRead, proceed);
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            Future<?> backgroundJob = executor.submit(() -> {
+                slowDAO.derive(List.of(process.getId()));
+                return null;
+            });
+            assertTrue(oldDataRead.await(10, TimeUnit.SECONDS));
+            derivedProcessDAO.removeRows(List.of(process.getId()));
+            proceed.countDown();
+            backgroundJob.get(10, TimeUnit.SECONDS);
+
+            assertNull(derivedProcessDAO.getById(process.getId()));
+        } finally {
+            proceed.countDown();
+            executor.shutdownNow();
+            processDAO.remove(process);
+        }
+    }
+
+    /**
+     * Returns a DAO that derives like the background job, but waits after
+     * reading the source data until it may proceed.
+     */
+    private static DerivedDAO<DerivedProcess> slowDerivedDAO(CountDownLatch dataRead, CountDownLatch proceed) {
+        return new DerivedDAO<>(new ProcessDerivation() {
+            @Override
+            public List<DerivedProcess> derive(List<Integer> processIds) throws DAOException {
+                List<DerivedProcess> rows = super.derive(processIds);
+                dataRead.countDown();
+                try {
+                    proceed.await(10, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return rows;
+            }
+        });
     }
 
     @Test
