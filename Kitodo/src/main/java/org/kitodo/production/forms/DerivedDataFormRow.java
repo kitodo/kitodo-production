@@ -31,7 +31,7 @@ public class DerivedDataFormRow implements Serializable {
     private long stale;
     private long outdatedOrStale;
     private boolean countFailed;
-    private LazyDerivedDataProblemModel problems;
+    private LazyDerivedDataProblemModel lazyProblemModel;
 
     DerivedDataFormRow(int jobIndex, String label, boolean table) {
         this.jobIndex = jobIndex;
@@ -152,7 +152,7 @@ public class DerivedDataFormRow implements Serializable {
      * @return the incomplete rows, or {@code null}
      */
     public LazyDerivedDataProblemModel getProblems() {
-        return problems;
+        return lazyProblemModel;
     }
 
     /**
@@ -180,7 +180,7 @@ public class DerivedDataFormRow implements Serializable {
      * Sets the model of the incomplete rows with their errors, loaded page by
      * page.
      */
-    void setProblems(LazyDerivedDataProblemModel problems) {
-        this.problems = problems;
+    void setProblems(LazyDerivedDataProblemModel lazyProblemModel) {
+        this.lazyProblemModel = lazyProblemModel;
     }
 }

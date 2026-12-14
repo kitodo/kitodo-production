@@ -68,7 +68,7 @@ public final class DerivedDataRegistry {
      */
     public static final int DEFAULT_SYNCHRONOUS_LIMIT = 20;
 
-    private static final Map<Class<?>, DerivedDAO<?>> registered = new LinkedHashMap<>();
+    private static final Map<Class<?>, DerivedDAO<?>> daosByBeanClass = new LinkedHashMap<>();
 
     private static volatile int synchronousLimit = DEFAULT_SYNCHRONOUS_LIMIT;
 
@@ -95,7 +95,7 @@ public final class DerivedDataRegistry {
      */
     public static synchronized <T extends DerivedBean> DerivedDAO<T> registerDerivation(Derivation<T> derivation) {
         DerivedDAO<T> dao = new DerivedDAO<>(derivation);
-        registered.put(derivation.getBeanClass(), dao);
+        daosByBeanClass.put(derivation.getBeanClass(), dao);
         return dao;
     }
 
@@ -105,7 +105,7 @@ public final class DerivedDataRegistry {
      * @return the DAOs
      */
     public static synchronized List<DerivedDAO<?>> getAllDaos() {
-        return new ArrayList<>(registered.values());
+        return new ArrayList<>(daosByBeanClass.values());
     }
 
     /**
@@ -121,7 +121,7 @@ public final class DerivedDataRegistry {
      */
     @SuppressWarnings("unchecked")
     public static synchronized <T extends DerivedBean> DerivedDAO<T> getDao(Class<T> beanClass) {
-        DerivedDAO<?> dao = registered.get(beanClass);
+        DerivedDAO<?> dao = daosByBeanClass.get(beanClass);
         if (Objects.isNull(dao)) {
             throw new IllegalArgumentException("No derivation registered for " + beanClass.getName());
         }

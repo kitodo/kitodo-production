@@ -92,21 +92,46 @@ public class DerivedDataService {
     private static final DerivedDataService instance = new DerivedDataService();
 
     private final List<DerivedDataJob> additionalJobs = new CopyOnWriteArrayList<>();
-    private final Map<DerivedDataJob, DerivedDataJobStatus> statuses = new ConcurrentHashMap<>();
+    private final Map<DerivedDataJob, DerivedDataJobStatus> jobStatuses = new ConcurrentHashMap<>();
     private final AtomicInteger pendingStartupRuns = new AtomicInteger();
-    private final Map<DerivedDataJob, DerivedDataRunRequest> queued = new ConcurrentHashMap<>();
-    private final Map<DerivedDataJob, Instant> nextRuns = new ConcurrentHashMap<>();
+    private final Map<DerivedDataJob, DerivedDataRunRequest> queuedRunRequests = new ConcurrentHashMap<>();
+    private final Map<DerivedDataJob, Instant> nextScheduledRuns = new ConcurrentHashMap<>();
     private volatile List<DerivedDataJob> jobs = List.of();
     private volatile DerivedDataServicePhase phase = DerivedDataServicePhase.NOT_STARTED;
     private volatile DerivedDataJob currentJob;
-    private volatile DerivedDataJobContext currentContext;
+    private volatile DerivedDataJobContext currentJobContext;
     private volatile boolean anyScheduled;
     private ThreadPoolTaskScheduler scheduler;
-    private int batchSize;
-    private int load;
-    private int checkThreads;
-    private int checkTimeoutSeconds;
-    private volatile boolean startBackgroundUpdatesImmediately = true;
+
+    /**
+     * Number of rows derived in one step, from
+     * {@code derivedData.background.batchSize}.
+     */
+    private int configuredBatchSize;
+
+    /**
+     * Share of the time, in percent, that a slow run works, from
+     * {@code derivedData.background.slowMode.load}.
+     */
+    private int configuredSlowModeLoad;
+
+    /**
+     * Number of threads that check meta.xml modification times in parallel, from
+     * {@code derivedData.metaXml.check.threads}.
+     */
+    private int configuredCheckThreads;
+
+    /**
+     * Seconds to wait for the checks of one chunk of meta.xml files, from
+     * {@code derivedData.metaXml.check.timeoutSeconds}.
+     */
+    private int configuredCheckTimeoutSeconds;
+
+    /**
+     * Whether rows marked as stale by a change start their job right away, from
+     * {@code derivedData.changes.startBackgroundImmediately}.
+     */
+    private volatile boolean configuredStartBackgroundImmediately = true;
 
     DerivedDataService() {
     }
@@ -268,7 +293,7 @@ public class DerivedDataService {
         boolean scheduled = Objects.nonNull(checkSchedule);
         logger.info("Background job for derived data: check at startup {}, regular checks {}",
             atStartup ? "on" : "off", scheduled ? "on" : "off");
-        if (!startBackgroundUpdatesImmediately && !scheduled) {
+        if (!configuredStartBackgroundImmediately && !scheduled) {
             logger.warn("Derived data of changes of more than {} rows is only updated when an administrator "
                     + "starts a check, as there are no regular checks "
                     + "(derivedData.changes.startBackgroundImmediately=false)", DerivedDataRegistry.getSynchronousLimit());
@@ -312,12 +337,12 @@ public class DerivedDataService {
         if (!jobs.contains(job)) {
             return false;
         }
-        DerivedDataRunRequest waiting = queued.get(job);
+        DerivedDataRunRequest waiting = queuedRunRequests.get(job);
         if (Objects.nonNull(waiting)) {
-            queued.put(job, waiting.mergeWith(request));
+            queuedRunRequests.put(job, waiting.mergeWith(request));
             return false;
         }
-        queued.put(job, request);
+        queuedRunRequests.put(job, request);
         scheduler.execute(() -> {
             DerivedDataRunRequest queuedRequest = takeQueuedRunRequest(job);
             if (Objects.nonNull(queuedRequest)) {
@@ -332,7 +357,7 @@ public class DerivedDataService {
      * Removes and returns the run request waiting for a job, or {@code null}.
      */
     private synchronized DerivedDataRunRequest takeQueuedRunRequest(DerivedDataJob job) {
-        return queued.remove(job);
+        return queuedRunRequests.remove(job);
     }
 
     /**
@@ -345,8 +370,8 @@ public class DerivedDataService {
      * @return whether a running or waiting run was cancelled
      */
     public synchronized boolean cancelJob(DerivedDataJob job) {
-        boolean cancelled = Objects.nonNull(queued.remove(job));
-        DerivedDataJobContext context = currentContext;
+        boolean cancelled = Objects.nonNull(queuedRunRequests.remove(job));
+        DerivedDataJobContext context = currentJobContext;
         if (isRunning(job) && Objects.nonNull(context)) {
             context.cancelRun();
             cancelled = true;
@@ -365,7 +390,7 @@ public class DerivedDataService {
      * @return whether the job was running
      */
     public boolean setJobSpeed(DerivedDataJob job, DerivationSpeed speed) {
-        DerivedDataJobContext context = currentContext;
+        DerivedDataJobContext context = currentJobContext;
         if (!isRunning(job) || Objects.isNull(context)) {
             return false;
         }
@@ -379,7 +404,7 @@ public class DerivedDataService {
      * @return the speed, or {@code null} if no job ran yet
      */
     public DerivationSpeed getCurrentRunSpeed() {
-        DerivedDataJobContext context = currentContext;
+        DerivedDataJobContext context = currentJobContext;
         return Objects.nonNull(context) ? context.getSpeed() : null;
     }
 
@@ -415,7 +440,7 @@ public class DerivedDataService {
      * @return whether it is waiting
      */
     public boolean isQueued(DerivedDataJob job) {
-        return queued.containsKey(job);
+        return queuedRunRequests.containsKey(job);
     }
 
     /**
@@ -439,7 +464,7 @@ public class DerivedDataService {
     private void applyUpdateOptions() {
         DerivedDataRegistry.setSynchronousLimit(
             ConfigCore.getIntParameterOrDefaultValue(ParameterCore.DERIVED_DATA_CHANGES_SYNCHRONOUS_LIMIT));
-        startBackgroundUpdatesImmediately = ConfigCore.getBooleanParameterOrDefaultValue(
+        configuredStartBackgroundImmediately = ConfigCore.getBooleanParameterOrDefaultValue(
             ParameterCore.DERIVED_DATA_CHANGES_START_BACKGROUND_IMMEDIATELY);
         DerivedDataRegistry.setBackgroundUpdateListener(this::rowsMarkedStale);
     }
@@ -450,7 +475,7 @@ public class DerivedDataService {
      * derives them.
      */
     void rowsMarkedStale(DerivedDAO<?> dao) {
-        if (!startBackgroundUpdatesImmediately) {
+        if (!configuredStartBackgroundImmediately) {
             return;
         }
         for (DerivedDataJob job : getJobs()) {
@@ -503,10 +528,10 @@ public class DerivedDataService {
      */
     synchronized void scheduleJobs(List<DerivedDataJob> jobsToRun, int batchSize, int load, int checkThreads,
             int checkTimeoutSeconds, boolean runAtStartup, boolean scheduled) {
-        this.batchSize = batchSize;
-        this.load = load;
-        this.checkThreads = checkThreads;
-        this.checkTimeoutSeconds = checkTimeoutSeconds;
+        this.configuredBatchSize = batchSize;
+        this.configuredSlowModeLoad = load;
+        this.configuredCheckThreads = checkThreads;
+        this.configuredCheckTimeoutSeconds = checkTimeoutSeconds;
         this.jobs = List.copyOf(jobsToRun);
         ThreadPoolTaskScheduler taskScheduler = new ThreadPoolTaskScheduler();
         taskScheduler.setPoolSize(1);
@@ -519,7 +544,7 @@ public class DerivedDataService {
         taskScheduler.setErrorHandler(error -> logger.error("Unexpected error in background job", error));
         taskScheduler.initialize();
         scheduler = taskScheduler;
-        nextRuns.clear();
+        nextScheduledRuns.clear();
         anyScheduled = scheduled && jobs.stream().anyMatch(job -> Objects.nonNull(job.getSchedule()));
         if (!runAtStartup) {
             phase = anyScheduled ? DerivedDataServicePhase.IDLE : DerivedDataServicePhase.FINISHED;
@@ -558,10 +583,10 @@ public class DerivedDataService {
         return triggerContext -> {
             ZonedDateTime next = schedule.next(ZonedDateTime.now());
             if (Objects.isNull(next)) {
-                nextRuns.remove(job);
+                nextScheduledRuns.remove(job);
                 return null;
             }
-            nextRuns.put(job, next.toInstant());
+            nextScheduledRuns.put(job, next.toInstant());
             if (logger.isDebugEnabled()) {
                 long seconds = (Math.max(0, Duration.between(ZonedDateTime.now(), next).toMillis()) + 999) / 1000;
                 logger.debug("Next run of {} in {}s, at {}", job.getName(), seconds,
@@ -616,7 +641,7 @@ public class DerivedDataService {
         }
         scheduler.shutdown();
         scheduler = null;
-        nextRuns.clear();
+        nextScheduledRuns.clear();
         phase = DerivedDataServicePhase.STOPPED;
         logger.info("Background job for derived data stopped");
     }
@@ -639,7 +664,7 @@ public class DerivedDataService {
      */
     public Instant getNextScheduledRun() {
         Instant now = Instant.now();
-        return nextRuns.values().stream().filter(next -> next.isAfter(now)).min(Instant::compareTo).orElse(null);
+        return nextScheduledRuns.values().stream().filter(next -> next.isAfter(now)).min(Instant::compareTo).orElse(null);
     }
 
     /**
@@ -658,7 +683,7 @@ public class DerivedDataService {
      * @return the step, or an empty string
      */
     public String getCurrentStep() {
-        DerivedDataJobContext context = currentContext;
+        DerivedDataJobContext context = currentJobContext;
         return Objects.nonNull(context) ? context.getCurrentStep() : "";
     }
 
@@ -669,7 +694,7 @@ public class DerivedDataService {
      * @return start of the step, or {@code null} if no job ran yet
      */
     public Instant getStepSince() {
-        DerivedDataJobContext context = currentContext;
+        DerivedDataJobContext context = currentJobContext;
         return Objects.nonNull(context) ? context.getStepSince() : null;
     }
 
@@ -680,7 +705,7 @@ public class DerivedDataService {
      * @return number of rows
      */
     public long getStepProcessedCount() {
-        DerivedDataJobContext context = currentContext;
+        DerivedDataJobContext context = currentJobContext;
         return Objects.nonNull(context) ? context.getStepProcessedCount() : 0;
     }
 
@@ -690,7 +715,7 @@ public class DerivedDataService {
      * @return number of rows
      */
     public long getCheckedCount() {
-        DerivedDataJobContext context = currentContext;
+        DerivedDataJobContext context = currentJobContext;
         return Objects.nonNull(context) ? context.getCheckedCount() : 0;
     }
 
@@ -702,7 +727,7 @@ public class DerivedDataService {
     public List<DerivedDataJobStatus> getJobStatuses() {
         List<DerivedDataJobStatus> result = new ArrayList<>();
         for (DerivedDataJob job : jobs) {
-            result.add(statuses.getOrDefault(job, new DerivedDataJobStatus(job.getName(), null, null, null)));
+            result.add(jobStatuses.getOrDefault(job, new DerivedDataJobStatus(job.getName(), null, null, null)));
         }
         return result;
     }
@@ -713,17 +738,17 @@ public class DerivedDataService {
      */
     private void runJob(DerivedDataJob job, DerivedDataRunRequest request) {
         phase = DerivedDataServicePhase.RUNNING;
-        DerivedDataJobContext context = new DerivedDataJobContext(batchSize, load, checkThreads, checkTimeoutSeconds,
-                request);
+        DerivedDataJobContext context = new DerivedDataJobContext(configuredBatchSize, configuredSlowModeLoad,
+                configuredCheckThreads, configuredCheckTimeoutSeconds, request);
         // set the context first, so that isRunning(job) never sees the context of the previous job
-        currentContext = context;
+        currentJobContext = context;
         currentJob = job;
         long start = System.nanoTime();
-        DerivedDataJobStatus previous = statuses.getOrDefault(job,
+        DerivedDataJobStatus previous = jobStatuses.getOrDefault(job,
             new DerivedDataJobStatus(job.getName(), null, null, null));
         try {
             job.run(context);
-            statuses.put(job,
+            jobStatuses.put(job,
                 new DerivedDataJobStatus(job.getName(), Instant.now(), previous.lastFailure(), previous.lastError()));
             logger.info("{} checked in {}s: {} rows checked, {} rows updated", StringUtils.capitalize(job.getName()),
                 TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - start), context.getCheckedCount(),
@@ -737,7 +762,7 @@ public class DerivedDataService {
         } catch (Throwable e) {
             // every error, also an Error, must end only this run, not the background
             // service
-            statuses.put(job, new DerivedDataJobStatus(job.getName(), previous.lastSuccess(), Instant.now(),
+            jobStatuses.put(job, new DerivedDataJobStatus(job.getName(), previous.lastSuccess(), Instant.now(),
                     e.getClass().getSimpleName() + ": " + e.getMessage()));
             logger.error("Background run of {} failed; it runs again on its schedule", job.getName(), e);
         }

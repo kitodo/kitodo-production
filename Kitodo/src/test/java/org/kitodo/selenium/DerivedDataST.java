@@ -36,7 +36,7 @@ import org.kitodo.selenium.testframework.Pages;
 
 public class DerivedDataST extends BaseTestSelenium {
 
-    private final DerivedDAO<DerivedProcess> dao = DerivedDataRegistry.getDao(DerivedProcess.class);
+    private final DerivedDAO<DerivedProcess> derivedProcessDAO = DerivedDataRegistry.getDao(DerivedProcess.class);
 
     @BeforeEach
     public void login() throws Exception {
@@ -60,8 +60,8 @@ public class DerivedDataST extends BaseTestSelenium {
         await("Wait for all rows to be derived again").pollInterval(1, TimeUnit.SECONDS)
                 .atMost(60, TimeUnit.SECONDS).ignoreExceptions()
                 .until(() -> allRowsDerivedSince(processIds, started));
-        assertEquals(0, dao.countOutdatedOrStale());
-        assertEquals(0, dao.countWithoutRow());
+        assertEquals(0, derivedProcessDAO.countOutdatedOrStale());
+        assertEquals(0, derivedProcessDAO.countWithoutRow());
         await("Wait for the derived data tab to show the rebuild as complete").pollInterval(1, TimeUnit.SECONDS)
                 .atMost(30, TimeUnit.SECONDS).ignoreExceptions()
                 .until(() -> Pages.getSystemPage().isDerivedProcessDataShownAsComplete());
@@ -73,7 +73,7 @@ public class DerivedDataST extends BaseTestSelenium {
      */
     private boolean allRowsDerivedSince(List<Integer> processIds, Date started) throws DAOException {
         for (Integer processId : processIds) {
-            DerivedProcess row = dao.getById(processId);
+            DerivedProcess row = derivedProcessDAO.getById(processId);
             if (Objects.isNull(row) || row.getDerivedAt().before(started)) {
                 return false;
             }

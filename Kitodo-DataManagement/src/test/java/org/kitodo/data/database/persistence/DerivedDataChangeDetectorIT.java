@@ -46,13 +46,13 @@ public class DerivedDataChangeDetectorIT {
     private final BatchDAO batchDAO = new BatchDAO();
     private final CommentDAO commentDAO = new CommentDAO();
     private final TaskDAO taskDAO = new TaskDAO();
-    private final List<DerivedDAO<?>> notified = new CopyOnWriteArrayList<>();
+    private final List<DerivedDAO<?>> notifiedDaos = new CopyOnWriteArrayList<>();
     private Project project;
     private final List<Process> processes = new ArrayList<>();
 
     @BeforeEach
     public void createProjectWithProcesses() throws DAOException {
-        DerivedDataRegistry.setBackgroundUpdateListener(notified::add);
+        DerivedDataRegistry.setBackgroundUpdateListener(notifiedDaos::add);
         project = new Project();
         project.setTitle("Old Name");
         projectDAO.save(project);
@@ -101,7 +101,7 @@ public class DerivedDataChangeDetectorIT {
             assertTrue(row.getTokens().contains("newname"), row.getTokens());
             assertFalse(row.isDerivedStale());
         }
-        assertTrue(notified.isEmpty(), "Synchronous updates must not start the background job");
+        assertTrue(notifiedDaos.isEmpty(), "Synchronous updates must not start the background job");
     }
 
     @Test
@@ -116,7 +116,7 @@ public class DerivedDataChangeDetectorIT {
             assertTrue(row.getTokens().contains("oldname"), row.getTokens());
             assertTrue(row.isDerivedStale());
         }
-        assertEquals(List.of(derivedProcessDAO), notified);
+        assertEquals(List.of(derivedProcessDAO), notifiedDaos);
     }
 
     @Test
@@ -130,7 +130,7 @@ public class DerivedDataChangeDetectorIT {
 
         assertEquals(0, derivedProcessDAO.countStale());
         assertEquals(derivedBefore, derivedAt(processes.get(0)));
-        assertTrue(notified.isEmpty());
+        assertTrue(notifiedDaos.isEmpty());
     }
 
     @Test
@@ -144,7 +144,7 @@ public class DerivedDataChangeDetectorIT {
         DerivedProcess row = derivedProcessDAO.getById(process.getId());
         assertTrue(row.getTokens().contains("_renamed"), row.getTokens());
         assertFalse(row.isDerivedStale());
-        assertTrue(notified.isEmpty());
+        assertTrue(notifiedDaos.isEmpty());
     }
 
     @Test

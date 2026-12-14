@@ -71,10 +71,10 @@ public class DerivedDataForm implements Serializable {
     private static final long COUNT_INTERVAL_SECONDS = 10;
     private static final String CHANGED_EXTERNAL_STEP = "changedExternal";
 
-    private List<DerivedDataFormRow> rows;
+    private List<DerivedDataFormRow> jobTableRows;
     private String bufferPoolWarning = "";
     private String stopwordWarning = "";
-    private long lastRefresh;
+    private long lastRefreshNanos;
     private boolean wasBusy;
 
     /**
@@ -84,10 +84,10 @@ public class DerivedDataForm implements Serializable {
      * @return the rows
      */
     public List<DerivedDataFormRow> getRows() {
-        if (Objects.isNull(rows)) {
+        if (Objects.isNull(jobTableRows)) {
             refreshRows();
         }
-        return rows;
+        return jobTableRows;
     }
 
     /**
@@ -122,10 +122,10 @@ public class DerivedDataForm implements Serializable {
                 newRows.add(new DerivedDataFormRow(i, job.getName(), false));
             }
         }
-        rows = newRows;
+        jobTableRows = newRows;
         bufferPoolWarning = formBufferPoolWarning();
         stopwordWarning = formStopwordWarning();
-        lastRefresh = System.nanoTime();
+        lastRefreshNanos = System.nanoTime();
     }
 
     /**
@@ -134,10 +134,10 @@ public class DerivedDataForm implements Serializable {
      * replaced.
      */
     private LazyDerivedDataProblemModel getPreviousProblems(int jobIndex) {
-        if (Objects.isNull(rows)) {
+        if (Objects.isNull(jobTableRows)) {
             return null;
         }
-        return rows.stream().filter(row -> row.getJobIndex() == jobIndex).findFirst()
+        return jobTableRows.stream().filter(row -> row.getJobIndex() == jobIndex).findFirst()
                 .map(DerivedDataFormRow::getProblems).orElse(null);
     }
 
@@ -149,7 +149,7 @@ public class DerivedDataForm implements Serializable {
      *         about
      */
     public String getBufferPoolWarning() {
-        if (Objects.isNull(rows)) {
+        if (Objects.isNull(jobTableRows)) {
             refreshRows();
         }
         return bufferPoolWarning;
@@ -164,7 +164,7 @@ public class DerivedDataForm implements Serializable {
      *         about
      */
     public String getStopwordWarning() {
-        if (Objects.isNull(rows)) {
+        if (Objects.isNull(jobTableRows)) {
             refreshRows();
         }
         return stopwordWarning;
@@ -256,7 +256,7 @@ public class DerivedDataForm implements Serializable {
         for (DerivedDataFormRow row : getRows()) {
             busy |= isJobBusy(row);
         }
-        boolean due = System.nanoTime() - lastRefresh > TimeUnit.SECONDS.toNanos(COUNT_INTERVAL_SECONDS);
+        boolean due = System.nanoTime() - lastRefreshNanos > TimeUnit.SECONDS.toNanos(COUNT_INTERVAL_SECONDS);
         if ((busy && due) || (wasBusy && !busy)) {
             refreshRows();
         }

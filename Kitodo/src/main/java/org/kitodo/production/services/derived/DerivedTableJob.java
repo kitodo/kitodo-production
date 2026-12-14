@@ -87,7 +87,7 @@ public class DerivedTableJob implements DerivedDataJob {
      */
     private static final int MAX_ATTEMPTS = 3;
 
-    private final DerivedDAO<?> dao;
+    private final DerivedDAO<?> derivedDao;
     private final CronExpression schedule;
     private final AtomicBoolean fullRebuildRequested = new AtomicBoolean();
 
@@ -100,13 +100,13 @@ public class DerivedTableJob implements DerivedDataJob {
      *            when to check again after startup, or {@code null}
      */
     public DerivedTableJob(DerivedDAO<?> dao, CronExpression schedule) {
-        this.dao = dao;
+        this.derivedDao = dao;
         this.schedule = schedule;
     }
 
     @Override
     public String getName() {
-        return dao.getDerivation().getName() + " data";
+        return derivedDao.getDerivation().getName() + " data";
     }
 
     @Override
@@ -120,7 +120,7 @@ public class DerivedTableJob implements DerivedDataJob {
      * @return the DAO
      */
     public DerivedDAO<?> getDerivedDao() {
-        return dao;
+        return derivedDao;
     }
 
     /**
@@ -151,7 +151,7 @@ public class DerivedTableJob implements DerivedDataJob {
         if (fullRebuildRequested.getAndSet(false)) {
             context.setCurrentStep("markStale");
             try {
-                long marked = dao.markAllStale();
+                long marked = derivedDao.markAllStale();
                 logger.info("Rebuild of {}: {} rows marked as stale", getName(), marked);
             } catch (DAOException | RuntimeException e) {
                 fullRebuildRequested.set(true);
@@ -159,17 +159,17 @@ public class DerivedTableJob implements DerivedDataJob {
             }
         }
         context.setCurrentStep("missing");
-        deriveAll(dao::getIdsWithoutRow, dao::derive, context);
+        deriveAll(derivedDao::getIdsWithoutRow, derivedDao::derive, context);
         context.setCurrentStep("outdated");
-        deriveAll(dao::getIdsOfOutdatedRows, dao::derive, context);
+        deriveAll(derivedDao::getIdsOfOutdatedRows, derivedDao::derive, context);
         context.setCurrentStep("stale");
-        deriveAll(dao::getIdsOfStaleRows, dao::derive, context);
+        deriveAll(derivedDao::getIdsOfStaleRows, derivedDao::derive, context);
         if (context.getScope() != DerivationScope.FULL_CHECK) {
             return;
         }
         context.setCurrentStep("incomplete");
-        deriveAll(dao::getIdsOfIncompleteRows, dao::deriveIncompleteAgain, context);
-        if (Objects.nonNull(dao.getDerivation().getFingerprintAttribute())) {
+        deriveAll(derivedDao::getIdsOfIncompleteRows, derivedDao::deriveIncompleteAgain, context);
+        if (Objects.nonNull(derivedDao.getDerivation().getFingerprintAttribute())) {
             context.setCurrentStep("changedExternal");
             deriveChangedFingerprints(context);
         }
@@ -240,7 +240,7 @@ public class DerivedTableJob implements DerivedDataJob {
                 final long start = System.nanoTime();
                 List<Object[]> rows;
                 try {
-                    rows = dao.getFingerprints(afterId, CHECK_CHUNK_SIZE);
+                    rows = derivedDao.getFingerprints(afterId, CHECK_CHUNK_SIZE);
                 } catch (DAOException | RuntimeException e) {
                     logger.error("Rebuild of {}: cannot read stored fingerprints", getName(), e);
                     return;
@@ -248,7 +248,7 @@ public class DerivedTableJob implements DerivedDataJob {
                 if (rows.isEmpty()) {
                     return;
                 }
-                FingerprintCheckResult result = findChanged(dao.getDerivation(), rows, executor,
+                FingerprintCheckResult result = findChanged(derivedDao.getDerivation(), rows, executor,
                     context.getCheckThreads(), context.getCheckTimeoutSeconds());
                 if (result.timedOut()) {
                     logger.warn(
@@ -263,7 +263,7 @@ public class DerivedTableJob implements DerivedDataJob {
                 for (List<Integer> chunk : ListUtils.partition(result.changed(), context.getBatchSize())) {
                     final long chunkStart = System.nanoTime();
                     try {
-                        dao.derive(chunk);
+                        derivedDao.derive(chunk);
                         context.addProcessed(chunk.size());
                     } catch (DAOException | RuntimeException e) {
                         logger.error("Rebuild of {}: cannot derive IDs {}", getName(), chunk, e);

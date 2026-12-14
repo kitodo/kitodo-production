@@ -56,7 +56,7 @@ public class LazyDerivedDataProblemModel extends LazyDataModel<DerivedDataFormPr
      * The bean class of the derived table. The DAO itself is looked up when
      * needed, as it cannot be serialized with the view.
      */
-    private final Class<? extends DerivedBean> beanClass;
+    private final Class<? extends DerivedBean> derivedBeanClass;
 
     /**
      * Number of incomplete rows, as counted together with the other counts of
@@ -65,7 +65,7 @@ public class LazyDerivedDataProblemModel extends LazyDataModel<DerivedDataFormPr
     private final int total;
 
     private int first;
-    private List<DerivedDataFormProblem> page;
+    private List<DerivedDataFormProblem> loadedPage;
     private int pageFirst = -1;
     private int pageSize = -1;
 
@@ -82,7 +82,7 @@ public class LazyDerivedDataProblemModel extends LazyDataModel<DerivedDataFormPr
      */
     public LazyDerivedDataProblemModel(Class<? extends DerivedBean> beanClass, long total,
             LazyDerivedDataProblemModel previous) {
-        this.beanClass = beanClass;
+        this.derivedBeanClass = beanClass;
         this.total = toIntExact(total);
         if (Objects.nonNull(previous) && previous.first < this.total) {
             this.first = previous.first;
@@ -118,12 +118,12 @@ public class LazyDerivedDataProblemModel extends LazyDataModel<DerivedDataFormPr
     public List<DerivedDataFormProblem> load(int first, int pageSize, Map<String, SortMeta> sortBy,
             Map<String, FilterMeta> filterBy) {
         this.first = first;
-        if (Objects.isNull(page) || first != pageFirst || pageSize != this.pageSize) {
-            page = loadPage(first, pageSize);
+        if (Objects.isNull(loadedPage) || first != pageFirst || pageSize != this.pageSize) {
+            loadedPage = loadPage(first, pageSize);
             pageFirst = first;
             this.pageSize = pageSize;
         }
-        return page;
+        return loadedPage;
     }
 
     /**
@@ -132,7 +132,7 @@ public class LazyDerivedDataProblemModel extends LazyDataModel<DerivedDataFormPr
      */
     private List<DerivedDataFormProblem> loadPage(int first, int pageSize) {
         try {
-            DerivedDAO<?> dao = DerivedDataRegistry.getDao(beanClass);
+            DerivedDAO<?> dao = DerivedDataRegistry.getDao(derivedBeanClass);
             List<? extends DerivedBean> incomplete = dao.getIncompleteRows(first, pageSize);
             Map<Integer, String> titles = Map.of();
             if (dao.getDerivation().getSourceClass().equals(Process.class)) {
@@ -146,7 +146,7 @@ public class LazyDerivedDataProblemModel extends LazyDataModel<DerivedDataFormPr
             }
             return problems;
         } catch (DAOException | RuntimeException e) {
-            logger.error("Cannot load the incomplete rows of {}", beanClass.getSimpleName(), e);
+            logger.error("Cannot load the incomplete rows of {}", derivedBeanClass.getSimpleName(), e);
             return List.of();
         }
     }
@@ -158,10 +158,10 @@ public class LazyDerivedDataProblemModel extends LazyDataModel<DerivedDataFormPr
 
     @Override
     public DerivedDataFormProblem getRowData(String rowKey) {
-        if (Objects.isNull(page)) {
+        if (Objects.isNull(loadedPage)) {
             return null;
         }
-        return page.stream().filter(problem -> Objects.equals(String.valueOf(problem.getId()), rowKey))
+        return loadedPage.stream().filter(problem -> Objects.equals(String.valueOf(problem.getId()), rowKey))
                 .findFirst().orElse(null);
     }
 

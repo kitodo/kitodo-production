@@ -74,12 +74,12 @@ final class DerivedDataChangeDetector {
             List.of(), List.of(), new IdentityHashMap<>());
 
     private final Class<?> entityClass;
-    private final List<?> objects;
+    private final List<?> savedObjects;
     private final List<Integer> idsBefore;
     private final List<DerivedDAO<?>> sourceDaos;
-    private final Map<DerivationDependency, DerivedDAO<?>> dependencies;
-    private final Map<DerivationDependency, Map<Integer, List<Object>>> valuesBefore = new IdentityHashMap<>();
-    private final Map<DerivationDependency, Map<Integer, Set<Integer>>> linksBefore = new IdentityHashMap<>();
+    private final Map<DerivationDependency, DerivedDAO<?>> dependentDaos;
+    private final Map<DerivationDependency, Map<Integer, List<Object>>> dependencyValuesBefore = new IdentityHashMap<>();
+    private final Map<DerivationDependency, Map<Integer, Set<Integer>>> sourceLinksBefore = new IdentityHashMap<>();
     private boolean beforeUnknown;
 
     /**
@@ -88,10 +88,10 @@ final class DerivedDataChangeDetector {
     private DerivedDataChangeDetector(Class<?> entityClass, List<?> objects, List<Integer> idsBefore,
             List<DerivedDAO<?>> sourceDaos, Map<DerivationDependency, DerivedDAO<?>> dependencies) {
         this.entityClass = entityClass;
-        this.objects = objects;
+        this.savedObjects = objects;
         this.idsBefore = idsBefore;
         this.sourceDaos = sourceDaos;
-        this.dependencies = dependencies;
+        this.dependentDaos = dependencies;
     }
 
     /**
@@ -160,16 +160,16 @@ final class DerivedDataChangeDetector {
      * after it.
      */
     private void readDependencyValuesBefore(boolean removal) {
-        if (dependencies.isEmpty() || idsBefore.isEmpty()) {
+        if (dependentDaos.isEmpty() || idsBefore.isEmpty()) {
             return;
         }
         try {
-            for (DerivationDependency dependency : dependencies.keySet()) {
+            for (DerivationDependency dependency : dependentDaos.keySet()) {
                 if (!removal) {
-                    valuesBefore.put(dependency, readDependencyValues(dependency, idsBefore));
+                    dependencyValuesBefore.put(dependency, readDependencyValues(dependency, idsBefore));
                 }
                 if (removal || dependency.linksSavedWithEntity()) {
-                    linksBefore.put(dependency, readSourceLinks(dependency, idsBefore));
+                    sourceLinksBefore.put(dependency, readSourceLinks(dependency, idsBefore));
                 }
             }
         } catch (PersistenceException | IllegalArgumentException | IllegalStateException e) {
@@ -188,11 +188,11 @@ final class DerivedDataChangeDetector {
             return;
         }
         try {
-            List<Integer> ids = getEntityIds(objects);
+            List<Integer> ids = getEntityIds(savedObjects);
             for (DerivedDAO<?> dao : sourceDaos) {
                 DerivedDataRegistry.deriveSynchronouslyOrInBackground(dao, ids);
             }
-            for (Map.Entry<DerivationDependency, DerivedDAO<?>> entry : dependencies.entrySet()) {
+            for (Map.Entry<DerivationDependency, DerivedDAO<?>> entry : dependentDaos.entrySet()) {
                 Set<Integer> affected = findAffected(entry.getKey(), ids);
                 if (!affected.isEmpty()) {
                     logger.debug("Saving {} {} affects {} rows of {}", entityClass.getSimpleName(), ids,
@@ -223,9 +223,9 @@ final class DerivedDataChangeDetector {
                     entityClass.getSimpleName(), idsBefore, e);
             }
         }
-        for (Map.Entry<DerivationDependency, DerivedDAO<?>> entry : dependencies.entrySet()) {
+        for (Map.Entry<DerivationDependency, DerivedDAO<?>> entry : dependentDaos.entrySet()) {
             Set<Integer> affected = new LinkedHashSet<>();
-            linksBefore.getOrDefault(entry.getKey(), Map.of()).values().forEach(affected::addAll);
+            sourceLinksBefore.getOrDefault(entry.getKey(), Map.of()).values().forEach(affected::addAll);
             DerivedDataRegistry.deriveSynchronouslyOrInBackground(entry.getValue(), affected);
         }
     }
@@ -236,7 +236,7 @@ final class DerivedDataChangeDetector {
      * for the others, only the source rows added or removed by the save.
      */
     private Set<Integer> findAffected(DerivationDependency dependency, List<Integer> ids) {
-        Map<Integer, List<Object>> before = valuesBefore.getOrDefault(dependency, Map.of());
+        Map<Integer, List<Object>> before = dependencyValuesBefore.getOrDefault(dependency, Map.of());
         Map<Integer, List<Object>> after = readDependencyValues(dependency, ids);
         List<Integer> changed = ids.stream().filter(
             id -> beforeUnknown || !before.containsKey(id) || !Objects.equals(before.get(id), after.get(id))).toList();
@@ -248,7 +248,7 @@ final class DerivedDataChangeDetector {
             return affected;
         }
         Map<Integer, Set<Integer>> linksAfter = readSourceLinks(dependency, ids);
-        Map<Integer, Set<Integer>> previousLinks = linksBefore.getOrDefault(dependency, Map.of());
+        Map<Integer, Set<Integer>> previousLinks = sourceLinksBefore.getOrDefault(dependency, Map.of());
         for (Integer id : ids) {
             Set<Integer> previous = previousLinks.getOrDefault(id, Set.of());
             Set<Integer> current = linksAfter.getOrDefault(id, Set.of());

@@ -30,7 +30,7 @@ import org.kitodo.production.services.ServiceManager;
 
 public class DerivedTableJobIT {
 
-    private final DerivedDAO<DerivedProcess> dao = DerivedDataRegistry.getDao(DerivedProcess.class);
+    private final DerivedDAO<DerivedProcess> derivedProcessDAO = DerivedDataRegistry.getDao(DerivedProcess.class);
 
     @BeforeAll
     public static void prepareDatabase() throws Exception {
@@ -53,20 +53,20 @@ public class DerivedTableJobIT {
     public void shouldCreateMissingRowsAndRebuildAllRowsOnRequest() throws Exception {
         List<Integer> processIds = ServiceManager.getProcessService().getAll().stream().map(Process::getId).toList();
         assertFalse(processIds.isEmpty());
-        dao.removeRows(processIds);
-        assertEquals(processIds.size(), dao.countWithoutRow());
+        derivedProcessDAO.removeRows(processIds);
+        assertEquals(processIds.size(), derivedProcessDAO.countWithoutRow());
 
-        DerivedTableJob job = new DerivedTableJob(dao, null);
+        DerivedTableJob job = new DerivedTableJob(derivedProcessDAO, null);
         job.run(new DerivedDataJobContext(500, 100, 1, 60));
-        assertEquals(0, dao.countWithoutRow());
-        assertEquals(processIds.size(), dao.countRows());
+        assertEquals(0, derivedProcessDAO.countWithoutRow());
+        assertEquals(processIds.size(), derivedProcessDAO.countRows());
 
         job.requestFullRebuild();
         assertTrue(job.isFullRebuildRequested());
         DerivedDataJobContext context = new DerivedDataJobContext(500, 100, 1, 60);
         job.run(context);
         assertFalse(job.isFullRebuildRequested());
-        assertEquals(0, dao.countOutdatedOrStale());
+        assertEquals(0, derivedProcessDAO.countOutdatedOrStale());
         assertTrue(context.getProcessedCount() >= processIds.size(),
             "All rows must be derived again, but only " + context.getProcessedCount() + " were");
     }
@@ -74,43 +74,43 @@ public class DerivedTableJobIT {
     @Test
     public void shouldDeriveDegradedAndFailedRowsAgain() throws Exception {
         List<Integer> processIds = ServiceManager.getProcessService().getAll().stream().map(Process::getId).toList();
-        new DerivedTableJob(dao, null).run(new DerivedDataJobContext(500, 100, 1, 60));
+        new DerivedTableJob(derivedProcessDAO, null).run(new DerivedDataJobContext(500, 100, 1, 60));
         int degradedId = processIds.get(0);
         int failedId = processIds.get(1);
         // as if a file could not be read for a moment
-        dao.save(new DerivedProcess(degradedId, "stale", null, List.of("cannot read meta.xml for a moment")));
-        dao.save(DerivedProcess.createFailed(failedId, "IllegalStateException: temporary"));
-        assertEquals(List.of(degradedId, failedId), dao.getIdsOfIncompleteRows(0, Integer.MAX_VALUE).stream()
+        derivedProcessDAO.save(new DerivedProcess(degradedId, "stale", null, List.of("cannot read meta.xml for a moment")));
+        derivedProcessDAO.save(DerivedProcess.createFailed(failedId, "IllegalStateException: temporary"));
+        assertEquals(List.of(degradedId, failedId), derivedProcessDAO.getIdsOfIncompleteRows(0, Integer.MAX_VALUE).stream()
                 .filter(id -> id == degradedId || id == failedId).toList());
 
-        new DerivedTableJob(dao, null).run(new DerivedDataJobContext(500, 100, 1, 60));
+        new DerivedTableJob(derivedProcessDAO, null).run(new DerivedDataJobContext(500, 100, 1, 60));
 
-        DerivedProcess degraded = dao.getById(degradedId);
+        DerivedProcess degraded = derivedProcessDAO.getById(degradedId);
         assertNotEquals("stale", degraded.getTokens());
         assertNotEquals("cannot read meta.xml for a moment", degraded.getDerivedError());
-        assertNotEquals("IllegalStateException: temporary", dao.getById(failedId).getDerivedError());
+        assertNotEquals("IllegalStateException: temporary", derivedProcessDAO.getById(failedId).getDerivedError());
     }
 
     @Test
     public void shouldDeriveOnlyPendingRowsWhenStartedByChanges() throws Exception {
         List<Integer> processIds = ServiceManager.getProcessService().getAll().stream().map(Process::getId).toList();
-        new DerivedTableJob(dao, null).run(new DerivedDataJobContext(500, 100, 1, 60));
+        new DerivedTableJob(derivedProcessDAO, null).run(new DerivedDataJobContext(500, 100, 1, 60));
         int degradedId = processIds.get(0);
         int staleId = processIds.get(1);
-        dao.save(new DerivedProcess(degradedId, "degraded", null, List.of("cannot read meta.xml for a moment")));
-        dao.save(new DerivedProcess(staleId, "old project title", null));
-        dao.markStale(List.of(staleId));
+        derivedProcessDAO.save(new DerivedProcess(degradedId, "degraded", null, List.of("cannot read meta.xml for a moment")));
+        derivedProcessDAO.save(new DerivedProcess(staleId, "old project title", null));
+        derivedProcessDAO.markStale(List.of(staleId));
 
-        new DerivedTableJob(dao, null).run(new DerivedDataJobContext(500, 100, 1, 60,
+        new DerivedTableJob(derivedProcessDAO, null).run(new DerivedDataJobContext(500, 100, 1, 60,
                 DerivedDataRunRequest.PENDING_CHANGES));
 
-        DerivedProcess stale = dao.getById(staleId);
+        DerivedProcess stale = derivedProcessDAO.getById(staleId);
         assertNotEquals("old project title", stale.getTokens());
         assertFalse(stale.isDerivedStale());
         // incomplete rows are only tried again by a full check
-        assertEquals("degraded", dao.getById(degradedId).getTokens());
+        assertEquals("degraded", derivedProcessDAO.getById(degradedId).getTokens());
 
-        new DerivedTableJob(dao, null).run(new DerivedDataJobContext(500, 100, 1, 60));
-        assertNotEquals("degraded", dao.getById(degradedId).getTokens());
+        new DerivedTableJob(derivedProcessDAO, null).run(new DerivedDataJobContext(500, 100, 1, 60));
+        assertNotEquals("degraded", derivedProcessDAO.getById(degradedId).getTokens());
     }
 }
