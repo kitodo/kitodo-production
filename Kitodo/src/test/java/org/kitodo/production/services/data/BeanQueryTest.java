@@ -364,6 +364,51 @@ public class BeanQueryTest {
     }
 
     @Test
+    public void shouldFindNothingForTooShortMetadataKeyWithoutValue() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("ab:");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should find nothing", beanQuery.formQueryForAll(), is(equalTo(
+            "FROM Process AS process WHERE 1 != 1 ORDER BY process.id ASC")));
+    }
+
+    @Test
+    public void shouldFindNothingForMetadataKeyWithoutLettersOrDigits() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString(":foo");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should not search title parts", beanQuery.formQueryForAll(), is(equalTo(
+            "FROM Process AS process WHERE 1 != 1 ORDER BY process.id ASC")));
+    }
+
+    @Test
+    public void shouldSearchTooShortMetadataKeyWithValue() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("ab:Berlin");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should search the pseudoword", beanQuery.formQueryForAll(), containsString(
+            "WHERE fulltext_match(derivedProcess.tokens, '+ab_berlin')"));
+    }
+
+    @Test
+    public void shouldUseOtherAlternativeIfOneMatchesNothing() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("ab: ab:Berlin");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should search the other alternative", beanQuery.formQueryForAll(), containsString(
+            "WHERE fulltext_match(derivedProcess.tokens, '+ab_berlin')"));
+    }
+
+    @Test
+    public void shouldExcludeNothingForNegatedFilterThatMatchesNothing() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("-ab:");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should not restrict", beanQuery.formQueryForAll(), is(equalTo(
+            "FROM Process AS process ORDER BY process.id ASC")));
+    }
+
+    @Test
     public void shouldRequireFulltextRestrictionToBeApplied() {
         BeanQuery beanQuery = new BeanQuery(Process.class);
         beanQuery.restrictWithUserFilterString("Berlin");

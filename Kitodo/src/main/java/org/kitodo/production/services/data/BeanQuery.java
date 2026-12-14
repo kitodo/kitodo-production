@@ -257,15 +257,22 @@ public class BeanQuery {
      * different fields, and negated filters.
      *
      * <p>
-     * If there are no fulltext filters, nothing is added.
+     * If there are no fulltext filters, nothing is added. If a filter that must
+     * match cannot be expressed, for example a metadata filter with a too short
+     * key and no value, nothing is found.
      *
      * @param field
      *            the field of the queried bean that holds the process ID, for
      *            example "id" for processes or "process.id" for tasks
      */
     public void applyFulltextRestriction(String field) {
-        String query = buildFulltextQuery(fulltextQueries);
+        List<FulltextQueryPart> parts = new ArrayList<>(fulltextQueries);
         fulltextQueries.clear();
+        if (requiresFilterThatMatchesNothing(parts)) {
+            restrictions.add(DatabaseQueryPart.SQL_FALSE);
+            return;
+        }
+        String query = buildFulltextQuery(parts);
         if (Objects.isNull(query)) {
             return;
         }
@@ -277,6 +284,27 @@ public class BeanQuery {
             + '.' + field
         );
         restrictions.add(FulltextFunctionContributor.getFulltextMatchHql(FULLTEXT_ALIAS + ".tokens", query));
+    }
+
+    /**
+     * Returns whether a filter that must match cannot match any process, so
+     * that nothing can be found. An alternative that matches nothing does not
+     * matter if another alternative of the same field can match, and a negated
+     * filter that matches nothing excludes nothing.
+     *
+     * @param parts
+     *            the fulltext filters entered by the user
+     * @return whether nothing can be found
+     */
+    private static boolean requiresFilterThatMatchesNothing(List<FulltextQueryPart> parts) {
+        Map<String, Boolean> groupCanMatch = new HashMap<>();
+        for (FulltextQueryPart part : parts) {
+            String group = part.getAlternativesGroup();
+            if (Objects.nonNull(group)) {
+                groupCanMatch.merge(group, !part.matchesNothing(), Boolean::logicalOr);
+            }
+        }
+        return groupCanMatch.containsValue(Boolean.FALSE);
     }
 
     /**

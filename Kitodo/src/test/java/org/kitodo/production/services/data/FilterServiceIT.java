@@ -233,6 +233,14 @@ public class FilterServiceIT {
     }
 
     @Test
+    public void shouldNotFindProcessesByMetadataKeyThatCannotBeSearched() throws Exception {
+        // too short to be found without a value
+        assertEquals(Collections.emptyList(), findProcesses("ab:"));
+        // no key at all; must not search title parts
+        assertEquals(Collections.emptyList(), findProcesses(":First"));
+    }
+
+    @Test
     public void shouldFindProcessesByTitleWithHyphenAndUnderscore() throws Exception {
         int processId = MockDatabase.insertTestProcess("Title-with-hyphen_and_underscore", 1, 1, 1);
         try {

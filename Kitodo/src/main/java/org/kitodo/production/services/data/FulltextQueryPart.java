@@ -118,6 +118,21 @@ class FulltextQueryPart implements UserSpecifiedFilter {
     }
 
     /**
+     * Returns whether this is a metadata search that cannot be expressed as a
+     * fulltext query, so that it cannot match any process: the key has no
+     * letters or digits, or the key is too short to be found on its own and no
+     * value is given.
+     *
+     * @return whether the part cannot match
+     */
+    boolean matchesNothing() {
+        if (Objects.isNull(key)) {
+            return false;
+        }
+        return key.isEmpty() || words.isEmpty() && key.codePointCount(0, key.length()) < ProcessTokens.MIN_WORD_LENGTH;
+    }
+
+    /**
      * Builds the fulltext query in boolean mode for this part, without its
      * negation, which {@link BeanQuery} adds when it combines the parts. The
      * result is a single term or a group in parentheses, so that an operator
@@ -130,12 +145,16 @@ class FulltextQueryPart implements UserSpecifiedFilter {
      * gives {@code (+titledocmain_berlin +titledocmain_2)}.
      *
      * @return the query, or {@code null} if there is nothing to search for, for
-     *         example because all words are too short
+     *         example because all words are too short, or if the part
+     *         {@linkplain #matchesNothing() matches nothing}
      */
     String buildQuery() {
+        if (matchesNothing()) {
+            return null;
+        }
         List<String> wordQueries = new ArrayList<>();
         if (Objects.nonNull(key)) {
-            if (words.isEmpty() && key.codePointCount(0, key.length()) >= ProcessTokens.MIN_WORD_LENGTH) {
+            if (words.isEmpty()) {
                 wordQueries.add(ProcessTokens.truncateToken(key));
             }
             for (String word : words) {
