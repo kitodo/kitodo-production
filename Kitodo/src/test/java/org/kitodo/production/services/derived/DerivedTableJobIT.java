@@ -14,8 +14,12 @@ package org.kitodo.production.services.derived;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterAll;
@@ -24,6 +28,8 @@ import org.junit.jupiter.api.Test;
 import org.kitodo.MockDatabase;
 import org.kitodo.data.database.beans.DerivedProcess;
 import org.kitodo.data.database.beans.Process;
+import org.kitodo.data.database.derived.ProcessTokens;
+import org.kitodo.data.database.enums.DerivationStatus;
 import org.kitodo.data.database.persistence.DerivedDAO;
 import org.kitodo.data.database.persistence.DerivedDataRegistry;
 import org.kitodo.production.services.ServiceManager;
@@ -89,6 +95,37 @@ public class DerivedTableJobIT {
         assertNotEquals("stale", degraded.getTokens());
         assertNotEquals("cannot read meta.xml for a moment", degraded.getDerivedError());
         assertNotEquals("IllegalStateException: temporary", derivedProcessDAO.getById(failedId).getDerivedError());
+    }
+
+    @Test
+    public void shouldDeriveRowWithMissingMetaXmlOnlyWhenTheFileAppears() throws Exception {
+        List<Integer> processIds = ServiceManager.getProcessService().getAll().stream().map(Process::getId).toList();
+        int withoutFileId = processIds.stream().filter(id -> !Files.exists(ProcessTokens.getMetaXmlPath(id)))
+                .findFirst().orElseThrow();
+        Path metaXml = ProcessTokens.getMetaXmlPath(withoutFileId);
+        boolean directoryCreated = !Files.exists(metaXml.getParent());
+        new DerivedTableJob(derivedProcessDAO, null).run(new DerivedDataJobContext(500, 100, 1, 60));
+        try {
+            DerivedProcess row = derivedProcessDAO.getById(withoutFileId);
+            assertEquals(DerivationStatus.OK, row.getDerivedStatus(), row.getDerivedError());
+            assertTrue(row.getDerivedWarning().contains("no meta.xml file"), row.getDerivedWarning());
+            // complete with a warning: not derived again by every full check
+            assertFalse(derivedProcessDAO.getIdsOfIncompleteRows(0, Integer.MAX_VALUE).contains(withoutFileId));
+
+            Files.createDirectories(metaXml.getParent());
+            Files.writeString(metaXml, "<mets:mets xmlns:mets=\"http://www.loc.gov/METS/\"/>");
+            new DerivedTableJob(derivedProcessDAO, null).run(new DerivedDataJobContext(500, 100, 1, 60));
+
+            // the fingerprint check has found the new file
+            row = derivedProcessDAO.getById(withoutFileId);
+            assertNotNull(row.getMetaXmlMtime());
+            assertNull(row.getDerivedWarning());
+        } finally {
+            Files.deleteIfExists(metaXml);
+            if (directoryCreated) {
+                Files.deleteIfExists(metaXml.getParent());
+            }
+        }
     }
 
     @Test

@@ -26,6 +26,7 @@ public class DerivedDataFormRow implements Serializable {
     private long ok;
     private long degraded;
     private long failed;
+    private long warned;
     private long missing;
     private long outdated;
     private long stale;
@@ -98,6 +99,27 @@ public class DerivedDataFormRow implements Serializable {
     }
 
     /**
+     * Returns the number of rows that were derived completely, but have
+     * warnings, for example because search tokens were truncated. They are
+     * included in {@link #getOk()}.
+     *
+     * @return the number of rows
+     */
+    public long getWarned() {
+        return warned;
+    }
+
+    /**
+     * Returns the number of rows shown in the list of problems: incomplete
+     * rows, which have errors, and complete rows with warnings.
+     *
+     * @return the number of rows
+     */
+    public long getProblemCount() {
+        return degraded + failed + warned;
+    }
+
+    /**
      * Returns the number of source rows that have no derived row yet.
      *
      * @return the number of rows
@@ -158,11 +180,12 @@ public class DerivedDataFormRow implements Serializable {
     /**
      * Sets the numbers of derived rows per status, as read from the database.
      */
-    void setCounts(long ok, long degraded, long failed, long missing, long outdated, long stale,
+    void setCounts(long ok, long degraded, long failed, long warned, long missing, long outdated, long stale,
             long outdatedOrStale) {
         this.ok = ok;
         this.degraded = degraded;
         this.failed = failed;
+        this.warned = warned;
         this.missing = missing;
         this.outdated = outdated;
         this.stale = stale;

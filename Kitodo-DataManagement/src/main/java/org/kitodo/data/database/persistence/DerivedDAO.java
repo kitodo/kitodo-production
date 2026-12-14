@@ -19,6 +19,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.SortedSet;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 
 import jakarta.persistence.PersistenceException;
@@ -448,23 +450,38 @@ public class DerivedDAO<T extends DerivedBean> {
     }
 
     /**
-     * Returns a page of incomplete rows, failed or degraded, in ascending order of
-     * the IDs, for example to show their errors.
+     * Returns a page of rows with problems, in ascending order of the IDs, to
+     * show them to administrators. Problems are errors, which make a row
+     * incomplete (failed or degraded), and warnings, which complete rows may
+     * also have.
      *
      * @param first
-     *            number of incomplete rows to skip
+     *            number of such rows to skip
      * @param max
      *            maximum number of rows
      * @return the rows
      * @throws DAOException
      *             if the database cannot be accessed
      */
-    public List<T> getIncompleteRows(int first, int max) throws DAOException {
+    public List<T> getRowsWithProblems(int first, int max) throws DAOException {
         try (Session session = HibernateUtil.getSession()) {
+            // two queries, not one with OR, so that each uses its index: with OR, the database
+            // may scan the table in the order of the IDs until it has found a page of rows. The
+            // IDs of all rows with problems are merged here, as there should be only a few.
+            SortedSet<Integer> ids = new TreeSet<>(session
+                    .createQuery("SELECT d.id FROM " + derivedEntityName + " d WHERE d.derivedStatus <> :ok",
+                        Integer.class)
+                    .setParameter("ok", DerivationStatus.OK).list());
+            ids.addAll(session.createQuery("SELECT d.id FROM " + derivedEntityName
+                    + " d WHERE d.derivedWarning IS NOT NULL", Integer.class).list());
+            List<Integer> page = ids.stream().skip(first).limit(max).toList();
+            if (page.isEmpty()) {
+                return new ArrayList<>();
+            }
             return new ArrayList<>(session
-                    .createQuery("FROM " + derivedEntityName + " d WHERE d.derivedStatus <> :ok ORDER BY d.id",
+                    .createQuery("FROM " + derivedEntityName + " d WHERE d.id IN (:ids) ORDER BY d.id",
                         derivation.getBeanClass())
-                    .setParameter("ok", DerivationStatus.OK).setFirstResult(first).setMaxResults(max).list());
+                    .setParameter("ids", page).list());
         } catch (PersistenceException e) {
             throw new DAOException(e);
         }
@@ -479,6 +496,21 @@ public class DerivedDAO<T extends DerivedBean> {
      */
     public long countIncomplete() throws DAOException {
         return countByQuery("SELECT COUNT(*) FROM " + derivedEntityName + " d WHERE d.derivedStatus <> :ok",
+            Map.of("ok", DerivationStatus.OK));
+    }
+
+    /**
+     * Counts the complete rows that have warnings. Together with
+     * {@link #countIncomplete()}, this is the number of rows returned by
+     * {@link #getRowsWithProblems(int, int)}.
+     *
+     * @return number of rows
+     * @throws DAOException
+     *             if the database cannot be accessed
+     */
+    public long countCompleteWithWarnings() throws DAOException {
+        return countByQuery("SELECT COUNT(*) FROM " + derivedEntityName
+                + " d WHERE d.derivedStatus = :ok AND d.derivedWarning IS NOT NULL",
             Map.of("ok", DerivationStatus.OK));
     }
 

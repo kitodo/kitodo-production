@@ -140,25 +140,52 @@ public class ProcessTokensTest {
         ProcessTokens tokens = new ProcessTokens(1);
         tokens.addTitle("PineSeve_313539383");
         tokens.addWords("Berlin Dresden");
-        assertTrue(tokens.getProblems().isEmpty());
+        assertTrue(tokens.getErrors().isEmpty());
+        assertTrue(tokens.getWarnings().isEmpty());
     }
 
     @Test
-    public void shouldRecordTruncatedTokensAsProblem() {
+    public void shouldRecordTruncatedTokensAsWarning() {
         ProcessTokens tokens = new ProcessTokens(1);
         tokens.addWords("a".repeat(100));
-        assertEquals(1, tokens.getProblems().size());
-        assertTrue(tokens.getProblems().get(0).startsWith("search token truncated to 84 characters: aaa"));
+        assertTrue(tokens.getErrors().isEmpty());
+        assertEquals(List.of("search tokens truncated to 84 characters for the word " + "a".repeat(84) + "\u2026: text"),
+            tokens.getWarnings());
     }
 
     @Test
-    public void shouldRecordExceededSizeAsProblemOnce() {
+    public void shouldRecordTruncationOnceForEachWordWithItsKeys() {
+        ProcessTokens tokens = new ProcessTokens(1);
+        String longWord = "b".repeat(90);
+        // the plain word and the pseudowords of the key and both labels, twice
+        tokens.addMetadata("TitleDocMain", "short " + longWord, List.of("maintitle", "haupttitel"));
+        tokens.addMetadata("TitleDocMain", longWord, List.of("maintitle", "haupttitel"));
+        assertEquals(List.of("search tokens truncated to 84 characters for the word " + "b".repeat(84)
+                + "\u2026: metadata TitleDocMain as word and with the keys titledocmain, maintitle, haupttitel"),
+            tokens.getWarnings());
+    }
+
+    @Test
+    public void shouldNameOnlyTheKeysWhosePseudowordsAreTooLong() {
+        ProcessTokens tokens = new ProcessTokens(1);
+        // fits as a word and as "maintitle_" pseudoword (84 characters), but not with the longer keys
+        String word = "c".repeat(74);
+        tokens.addMetadata("TitleDocMain", word, List.of("maintitle", "haupttitel"));
+        tokens.addMetadata("PlaceOfPublication", word, List.of());
+        assertEquals(List.of("search tokens truncated to 84 characters for the word " + word
+                + ": metadata TitleDocMain with the keys titledocmain, haupttitel; metadata PlaceOfPublication with the key placeofpublication"),
+            tokens.getWarnings());
+    }
+
+    @Test
+    public void shouldRecordExceededSizeAsWarningOnce() {
         ProcessTokens tokens = new ProcessTokens(1);
         addLongWordsBeyondMaxBytes(tokens);
         tokens.getTokens();
         tokens.getTokens();
-        assertEquals(1, tokens.getProblems().size());
-        assertTrue(tokens.getProblems().get(0).startsWith("search tokens exceed " + ProcessTokens.MAX_BYTES + " bytes"));
+        assertTrue(tokens.getErrors().isEmpty());
+        assertEquals(1, tokens.getWarnings().size());
+        assertTrue(tokens.getWarnings().get(0).startsWith("search tokens exceed " + ProcessTokens.MAX_BYTES + " bytes"));
     }
 
     /**

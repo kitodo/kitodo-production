@@ -37,7 +37,8 @@ import org.kitodo.data.database.enums.DerivationStatus;
 @Entity
 @Table(name = "derived_process", indexes = {
     @Index(name = "idx_derived_process_status_version", columnList = "derived_status, derived_version"),
-    @Index(name = "idx_derived_process_stale", columnList = "derived_stale") })
+    @Index(name = "idx_derived_process_stale", columnList = "derived_stale"),
+    @Index(name = "idx_derived_process_warning", columnList = "derived_warning") })
 @AttributeOverride(name = "id", column = @Column(name = "process_id", nullable = false))
 public class DerivedProcess extends DerivedBean {
 
@@ -86,8 +87,8 @@ public class DerivedProcess extends DerivedBean {
     }
 
     /**
-     * Creates a row with the current version of the derivation logic. If there are
-     * problems, the row is marked as degraded.
+     * Creates a row with the current version of the derivation logic, without
+     * warnings. If there are errors, the row is marked as degraded.
      *
      * @param processId
      *            ID of the process
@@ -95,11 +96,32 @@ public class DerivedProcess extends DerivedBean {
      *            space-separated search tokens
      * @param metaXmlMtime
      *            modification time of meta.xml, or {@code null}
-     * @param problems
-     *            problems found while deriving, may be empty
+     * @param errors
+     *            errors found while deriving, may be empty
      */
-    public DerivedProcess(Integer processId, String tokens, Long metaXmlMtime, Collection<String> problems) {
-        super(processId, CURRENT_VERSION, problems);
+    public DerivedProcess(Integer processId, String tokens, Long metaXmlMtime, Collection<String> errors) {
+        this(processId, tokens, metaXmlMtime, errors, Collections.emptyList());
+    }
+
+    /**
+     * Creates a row with the current version of the derivation logic. If there are
+     * errors, the row is marked as degraded; warnings are only recorded.
+     *
+     * @param processId
+     *            ID of the process
+     * @param tokens
+     *            space-separated search tokens
+     * @param metaXmlMtime
+     *            modification time of meta.xml, or {@code null}
+     * @param errors
+     *            errors found while deriving, which may go away, may be empty
+     * @param warnings
+     *            known limits of the tokens, such as truncated tokens, may be
+     *            empty
+     */
+    public DerivedProcess(Integer processId, String tokens, Long metaXmlMtime, Collection<String> errors,
+            Collection<String> warnings) {
+        super(processId, CURRENT_VERSION, errors, warnings);
         this.tokens = tokens;
         this.metaXmlMtime = metaXmlMtime;
     }

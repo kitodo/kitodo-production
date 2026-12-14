@@ -272,14 +272,46 @@ public class DerivedProcessDaoIT {
     public void shouldFindDegradedRowsAsIncomplete() throws DAOException {
         derivedProcessDAO.save(new DerivedProcess(104, "word", 1234L, List.of("cannot read meta.xml")));
         assertEquals(List.of(104), derivedProcessDAO.getIdsOfIncompleteRows(0, 10));
-        List<DerivedProcess> incomplete = derivedProcessDAO.getIncompleteRows(0, 10);
+        List<DerivedProcess> incomplete = derivedProcessDAO.getRowsWithProblems(0, 10);
         assertEquals(1, incomplete.size());
         assertEquals(DerivationStatus.DEGRADED, incomplete.get(0).getDerivedStatus());
         assertEquals("cannot read meta.xml", incomplete.get(0).getDerivedError());
         assertEquals(1, derivedProcessDAO.countIncomplete());
-        assertEquals(List.of(), derivedProcessDAO.getIncompleteRows(1, 10));
+        assertEquals(0, derivedProcessDAO.countCompleteWithWarnings());
+        assertEquals(List.of(), derivedProcessDAO.getRowsWithProblems(1, 10));
         // degraded rows are derived again anyway, so their fingerprints are not checked
         assertTrue(derivedProcessDAO.getFingerprints(0, 10).stream().noneMatch(row -> row[0].equals(104)));
+    }
+
+    @Test
+    public void shouldListRowsWithWarningsWithoutDerivingThemAgain() throws DAOException {
+        derivedProcessDAO.save(new DerivedProcess(104, "word", 1234L, List.of(), List.of("search token truncated")));
+        derivedProcessDAO.save(new DerivedProcess(105, "word", 1234L, List.of("cannot read meta.xml")));
+
+        // complete rows with warnings are not derived again on every full check ...
+        assertEquals(List.of(105), derivedProcessDAO.getIdsOfIncompleteRows(0, 10));
+        assertEquals(1, derivedProcessDAO.countIncomplete());
+        // ... but when their meta.xml changes, like all complete rows
+        assertTrue(derivedProcessDAO.getFingerprints(0, 10).stream().anyMatch(row -> row[0].equals(104)));
+        // they are listed for administrators, together with the incomplete rows
+        assertEquals(1, derivedProcessDAO.countCompleteWithWarnings());
+        List<DerivedProcess> listed = derivedProcessDAO.getRowsWithProblems(0, 10);
+        assertEquals(List.of(104, 105), listed.stream().map(DerivedProcess::getId).toList());
+        assertEquals("search token truncated", listed.get(0).getDerivedWarning());
+        // pages run across both kinds of problems in the order of the IDs
+        assertEquals(List.of(105), derivedProcessDAO.getRowsWithProblems(1, 10).stream().map(DerivedProcess::getId)
+                .toList());
+    }
+
+    @Test
+    public void shouldKeepWarningWhenMarkingRowAsFailed() throws DAOException {
+        derivedProcessDAO.save(new DerivedProcess(104, "word", 1234L, List.of(), List.of("search token truncated")));
+        derivedProcessDAO.markFailed(Map.of(104, "LockTimeoutException: try again"));
+
+        DerivedProcess row = derivedProcessDAO.getById(104);
+        assertEquals(DerivationStatus.FAILED, row.getDerivedStatus());
+        assertEquals("search token truncated", row.getDerivedWarning());
+        assertEquals(1, derivedProcessDAO.getRowsWithProblems(0, 10).size());
     }
 
     @Test
@@ -323,7 +355,8 @@ public class DerivedProcessDaoIT {
     }
 
     @Test
-    public void shouldMarkProcessWithoutMetadataFileAsDegraded() throws DAOException {
+    public void shouldMarkRowAsDegradedIfMetadataCannotBeRead() throws DAOException {
+        // in this module, the metadata directory is not configured
         Process process = new Process();
         process.setTitle("Without_Metadata");
         ProcessDAO processDAO = new ProcessDAO();
@@ -331,7 +364,7 @@ public class DerivedProcessDaoIT {
         try {
             DerivedProcess row = derivedProcessDAO.getById(process.getId());
             assertEquals(DerivationStatus.DEGRADED, row.getDerivedStatus());
-            assertTrue(row.getDerivedError().contains("meta.xml"), row.getDerivedError());
+            assertTrue(row.getDerivedError().contains("cannot read meta.xml"), row.getDerivedError());
             assertTrue(row.getTokens().contains("_metadata"));
         } finally {
             processDAO.remove(process);

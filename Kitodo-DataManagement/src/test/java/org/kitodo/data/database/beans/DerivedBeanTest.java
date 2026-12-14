@@ -32,10 +32,20 @@ public class DerivedBeanTest {
     }
 
     @Test
-    public void shouldBeDegradedWithProblems() {
-        DerivedProcess row = new DerivedProcess(1, "tokens", null, List.of("no meta.xml file", "token truncated"));
+    public void shouldBeDegradedWithErrors() {
+        DerivedProcess row = new DerivedProcess(1, "tokens", null, List.of("cannot read meta.xml", "cannot read ruleset"));
         assertEquals(DerivationStatus.DEGRADED, row.getDerivedStatus());
-        assertEquals("no meta.xml file\ntoken truncated", row.getDerivedError());
+        assertEquals("cannot read meta.xml\ncannot read ruleset", row.getDerivedError());
+        assertNull(row.getDerivedWarning());
+    }
+
+    @Test
+    public void shouldBeOkWithWarnings() {
+        DerivedProcess row = new DerivedProcess(1, "tokens", null, Collections.emptyList(),
+                List.of("no meta.xml file", "token truncated"));
+        assertEquals(DerivationStatus.OK, row.getDerivedStatus());
+        assertNull(row.getDerivedError());
+        assertEquals("no meta.xml file\ntoken truncated", row.getDerivedWarning());
     }
 
     @Test
@@ -48,10 +58,10 @@ public class DerivedBeanTest {
     }
 
     @Test
-    public void shouldTruncateLongErrors() {
-        String error = DerivedBean.formatError(List.of("x".repeat(600), "y".repeat(600)));
-        assertEquals(DerivedBean.MAX_ERROR_LENGTH, error.length());
+    public void shouldTruncateLongMessages() {
+        String error = DerivedBean.formatMessages(List.of("x".repeat(600), "y".repeat(600)));
+        assertEquals(DerivedBean.MAX_MESSAGE_LENGTH, error.length());
         assertTrue(error.endsWith("…"));
-        assertNull(DerivedBean.formatError(Collections.emptyList()));
+        assertNull(DerivedBean.formatMessages(Collections.emptyList()));
     }
 }

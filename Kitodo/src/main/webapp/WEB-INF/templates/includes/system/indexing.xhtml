@@ -158,8 +158,8 @@
                         <p:column headerText="#{msgs.status}" styleClass="derived-data-problem-status">
                             <h:outputText value="#{DerivedDataForm.getProblemStatus(problem)}"/>
                         </p:column>
-                        <p:column headerText="#{msgs.errorMessage}" styleClass="derived-data-problem-error">
-                            <h:outputText value="#{problem.error}"/>
+                        <p:column headerText="#{msgs['derivedData.message']}" styleClass="derived-data-problem-message">
+                            <h:outputText value="#{problem.description}"/>
                         </p:column>
                     </p:dataTable>
                 </h:panelGroup>

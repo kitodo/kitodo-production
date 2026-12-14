@@ -4690,7 +4690,7 @@ System page
 }
 
 /* each problem of a row on its own line */
-.derived-data-problems .derived-data-problem-error {
+.derived-data-problems .derived-data-problem-message {
     white-space: pre-line;
 }
 

@@ -39,9 +39,10 @@ import org.kitodo.data.database.enums.DerivationStatus;
 public abstract class DerivedBean {
 
     /**
-     * Maximum length of the {@code derived_error} column in characters.
+     * Maximum length of the {@code derived_error} and {@code derived_warning}
+     * columns in characters.
      */
-    public static final int MAX_ERROR_LENGTH = 1000;
+    public static final int MAX_MESSAGE_LENGTH = 1000;
 
     /**
      * ID of the source row.
@@ -74,11 +75,22 @@ public abstract class DerivedBean {
     private DerivationStatus derivedStatus;
 
     /**
-     * Short description of the problems, for administrators, if the status is not
-     * OK; otherwise {@code null}.
+     * Short description of the errors, for administrators, if the status is not
+     * OK; otherwise {@code null}. Errors and warnings together are the problems
+     * of a row, which are listed on the system page.
      */
-    @Column(name = "derived_error", length = MAX_ERROR_LENGTH)
+    @Column(name = "derived_error", length = MAX_MESSAGE_LENGTH)
     private String derivedError;
+
+    /**
+     * Short description of known limits of the derived data, for administrators,
+     * such as truncated search tokens or a missing file; otherwise {@code null}.
+     * Unlike errors, warnings do not make the row incomplete: deriving the row
+     * again would give the same result, so it is not retried. It is derived again
+     * when its source data changes, like any complete row.
+     */
+    @Column(name = "derived_warning", length = MAX_MESSAGE_LENGTH)
+    private String derivedWarning;
 
     /**
      * When the row was derived.
@@ -93,19 +105,25 @@ public abstract class DerivedBean {
     }
 
     /**
-     * Creates a row derived now. If there are problems, the status is
-     * {@link DerivationStatus#DEGRADED}, otherwise {@link DerivationStatus#OK}.
+     * Creates a row derived now. If there are errors, the status is
+     * {@link DerivationStatus#DEGRADED}, otherwise {@link DerivationStatus#OK};
+     * warnings do not change the status.
      *
      * @param id
      *            ID of the source row
      * @param derivedVersion
      *            version of the derivation logic
-     * @param problems
-     *            problems found while deriving, may be empty
+     * @param errors
+     *            errors found while deriving, which may go away when the row is
+     *            derived again, may be empty
+     * @param warnings
+     *            known limits of the derived data, which deriving again would
+     *            not change, may be empty
      */
-    protected DerivedBean(Integer id, int derivedVersion, Collection<String> problems) {
-        this(id, derivedVersion, problems.isEmpty() ? DerivationStatus.OK : DerivationStatus.DEGRADED,
-                formatError(problems));
+    protected DerivedBean(Integer id, int derivedVersion, Collection<String> errors, Collection<String> warnings) {
+        this(id, derivedVersion, errors.isEmpty() ? DerivationStatus.OK : DerivationStatus.DEGRADED,
+                formatMessages(errors));
+        this.derivedWarning = formatMessages(warnings);
     }
 
     /**
@@ -118,38 +136,40 @@ public abstract class DerivedBean {
      * @param derivedStatus
      *            outcome of the derivation
      * @param derivedError
-     *            description of the problems, or {@code null}; it is truncated to
-     *            {@link #MAX_ERROR_LENGTH} characters
+     *            description of the errors, or {@code null}; it is truncated to
+     *            {@link #MAX_MESSAGE_LENGTH} characters
      */
     protected DerivedBean(Integer id, int derivedVersion, DerivationStatus derivedStatus, String derivedError) {
         this.id = id;
         this.derivedVersion = derivedVersion;
         this.derivedStatus = derivedStatus;
-        this.derivedError = truncateError(derivedError);
+        this.derivedError = truncateMessage(derivedError);
         this.derivedAt = new Date();
     }
 
     /**
-     * Joins the problems found while deriving a row into one error description
-     * for the {@code derived_error} column.
+     * Joins the errors or the warnings found while deriving a row into one
+     * description for the {@code derived_error} or {@code derived_warning}
+     * column.
      *
-     * @param problems
-     *            problems, may be empty
-     * @return the problems, one per line, or {@code null} if there are none
+     * @param messages
+     *            errors or warnings, may be empty
+     * @return the messages, one per line, or {@code null} if there are none
      */
-    public static String formatError(Collection<String> problems) {
-        return problems.isEmpty() ? null : truncateError(String.join("\n", problems));
+    public static String formatMessages(Collection<String> messages) {
+        return messages.isEmpty() ? null : truncateMessage(String.join("\n", messages));
     }
 
     /**
-     * Shortens an error description to the length of the {@code derived_error}
-     * column, marking the cut with an ellipsis.
+     * Shortens a description of errors or warnings to the length of the
+     * {@code derived_error} and {@code derived_warning} columns, marking the cut
+     * with an ellipsis.
      */
-    private static String truncateError(String error) {
-        if (Objects.isNull(error) || error.length() <= MAX_ERROR_LENGTH) {
-            return error;
+    private static String truncateMessage(String message) {
+        if (Objects.isNull(message) || message.length() <= MAX_MESSAGE_LENGTH) {
+            return message;
         }
-        return error.substring(0, MAX_ERROR_LENGTH - 1) + "\u2026";
+        return message.substring(0, MAX_MESSAGE_LENGTH - 1) + "\u2026";
     }
 
     /**
@@ -189,13 +209,23 @@ public abstract class DerivedBean {
     }
 
     /**
-     * Returns the description of the problems found while deriving the row, if
+     * Returns the description of the errors found while deriving the row, if
      * the status is not OK.
      *
-     * @return the problems, or {@code null}
+     * @return the errors, or {@code null}
      */
     public String getDerivedError() {
         return derivedError;
+    }
+
+    /**
+     * Returns the description of the known limits of the derived data, such as
+     * truncated search tokens. A row with warnings can still be complete.
+     *
+     * @return the warnings, or {@code null}
+     */
+    public String getDerivedWarning() {
+        return derivedWarning;
     }
 
     /**

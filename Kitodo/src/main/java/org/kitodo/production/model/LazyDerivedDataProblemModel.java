@@ -17,12 +17,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.kitodo.data.database.beans.DerivedBean;
 import org.kitodo.data.database.beans.Process;
-import org.kitodo.data.database.enums.DerivationStatus;
 import org.kitodo.data.database.exceptions.DAOException;
 import org.kitodo.data.database.persistence.DerivedDAO;
 import org.kitodo.data.database.persistence.DerivedDataRegistry;
@@ -33,7 +34,8 @@ import org.primefaces.model.LazyDataModel;
 import org.primefaces.model.SortMeta;
 
 /**
- * Loads the incomplete rows of a table of derived data page by page, so that
+ * Loads the rows with problems (errors or warnings) of a table of derived data
+ * page by page, so that
  * thousands of them can be listed without reading them all at once. The rows
  * are always in ascending order of the IDs; sorting and filtering are not
  * supported.
@@ -59,8 +61,8 @@ public class LazyDerivedDataProblemModel extends LazyDataModel<DerivedDataFormPr
     private final Class<? extends DerivedBean> derivedBeanClass;
 
     /**
-     * Number of incomplete rows, as counted together with the other counts of
-     * the table.
+     * Number of rows with problems, as counted together with the
+     * other counts of the table.
      */
     private final int total;
 
@@ -70,12 +72,12 @@ public class LazyDerivedDataProblemModel extends LazyDataModel<DerivedDataFormPr
     private int pageSize = -1;
 
     /**
-     * Creates a model for the incomplete rows of a derived table.
+     * Creates a model for the rows with problems of a derived table.
      *
      * @param beanClass
      *            bean class of the derived table
      * @param total
-     *            number of incomplete rows
+     *            number of rows with problems
      * @param previous
      *            model shown before, whose position is taken over, or
      *            {@code null}
@@ -127,26 +129,28 @@ public class LazyDerivedDataProblemModel extends LazyDataModel<DerivedDataFormPr
     }
 
     /**
-     * Loads a page of incomplete rows with the titles of their processes. Errors
-     * are logged and give an empty page.
+     * Loads a page of rows with problems, with the titles of their
+     * processes. Errors are logged and give an empty page.
      */
     private List<DerivedDataFormProblem> loadPage(int first, int pageSize) {
         try {
             DerivedDAO<?> dao = DerivedDataRegistry.getDao(derivedBeanClass);
-            List<? extends DerivedBean> incomplete = dao.getIncompleteRows(first, pageSize);
+            List<? extends DerivedBean> rows = dao.getRowsWithProblems(first, pageSize);
             Map<Integer, String> titles = Map.of();
             if (dao.getDerivation().getSourceClass().equals(Process.class)) {
                 titles = ServiceManager.getProcessService()
-                        .getTitlesByProcessId(incomplete.stream().map(DerivedBean::getId).toList());
+                        .getTitlesByProcessId(rows.stream().map(DerivedBean::getId).toList());
             }
-            List<DerivedDataFormProblem> problems = new ArrayList<>(incomplete.size());
-            for (DerivedBean bean : incomplete) {
+            List<DerivedDataFormProblem> problems = new ArrayList<>(rows.size());
+            for (DerivedBean bean : rows) {
+                String description = Stream.of(bean.getDerivedError(), bean.getDerivedWarning())
+                        .filter(Objects::nonNull).collect(Collectors.joining("\n"));
                 problems.add(new DerivedDataFormProblem(bean.getId(), titles.getOrDefault(bean.getId(), ""),
-                        bean.getDerivedStatus() == DerivationStatus.FAILED, bean.getDerivedError()));
+                        bean.getDerivedStatus(), description));
             }
             return problems;
         } catch (DAOException | RuntimeException e) {
-            logger.error("Cannot load the incomplete rows of {}", derivedBeanClass.getSimpleName(), e);
+            logger.error("Cannot load the rows with problems of {}", derivedBeanClass.getSimpleName(), e);
             return List.of();
         }
     }

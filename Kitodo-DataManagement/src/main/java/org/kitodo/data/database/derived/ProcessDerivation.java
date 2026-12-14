@@ -120,7 +120,7 @@ public class ProcessDerivation implements Derivation<DerivedProcess> {
      * Computes the rows. The data of the processes is read with four projection
      * queries in a short read-only session, then the tokens are built without
      * database access, by several threads in parallel, as reading the meta.xml
-     * files from a network drive mostly means waiting. Problems such as an
+     * files from a network drive mostly means waiting. Errors such as an
      * unreadable meta.xml file make the row degraded; an unexpected error for one
      * process makes only its row failed.
      */
@@ -213,7 +213,8 @@ public class ProcessDerivation implements Derivation<DerivedProcess> {
      */
     private static DerivedProcess computeRow(ProcessTokenSource source) {
         ProcessTokens tokens = ProcessTokens.of(source);
-        return new DerivedProcess(source.id(), tokens.getTokens(), tokens.getMetaXmlMtime(), tokens.getProblems());
+        return new DerivedProcess(source.id(), tokens.getTokens(), tokens.getMetaXmlMtime(), tokens.getErrors(),
+            tokens.getWarnings());
     }
 
     @Override

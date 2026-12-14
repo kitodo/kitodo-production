@@ -13,34 +13,37 @@ package org.kitodo.production.forms;
 
 import java.io.Serializable;
 
+import org.kitodo.data.database.enums.DerivationStatus;
+
 /**
- * A source row whose derived data is incomplete, with the reason, as shown on
- * the system page. This is a class with getters, not a record, as Jakarta EL 5
- * cannot read records.
+ * A source row whose derived data has problems: errors, which make it
+ * incomplete, or warnings, as shown on the system page. This is a class with
+ * getters, not a record, as Jakarta EL 5 cannot read records.
  */
 public class DerivedDataFormProblem implements Serializable {
     private final Integer id;
     private final String title;
-    private final boolean failed;
-    private final String error;
+    private final DerivationStatus status;
+    private final String description;
 
     /**
-     * Creates an incomplete row to show.
+     * Creates a row to show.
      *
      * @param id
      *            ID of the source row, such as the process ID
      * @param title
      *            title of the source row, may be empty
-     * @param failed
-     *            whether deriving failed, otherwise the data is degraded
-     * @param error
-     *            description of the problem
+     * @param status
+     *            status of the derived row; {@link DerivationStatus#OK} if it
+     *            only has warnings
+     * @param description
+     *            description of the errors and warnings
      */
-    public DerivedDataFormProblem(Integer id, String title, boolean failed, String error) {
+    public DerivedDataFormProblem(Integer id, String title, DerivationStatus status, String description) {
         this.id = id;
         this.title = title;
-        this.failed = failed;
-        this.error = error;
+        this.status = status;
+        this.description = description;
     }
 
     /**
@@ -62,21 +65,23 @@ public class DerivedDataFormProblem implements Serializable {
     }
 
     /**
-     * Returns whether deriving failed. Otherwise, the data is degraded.
+     * Returns the status of the derived row: failed, degraded, or OK if it only
+     * has warnings.
      *
-     * @return whether deriving failed
+     * @return the status
      */
-    public boolean isFailed() {
-        return failed;
+    public DerivationStatus getStatus() {
+        return status;
     }
 
     /**
-     * Returns the description of why the derived data is incomplete, from the
-     * {@code derived_error} column.
+     * Returns the description of the problems: the errors, from the
+     * {@code derived_error} column, followed by the warnings, from the
+     * {@code derived_warning} column.
      *
      * @return the description
      */
-    public String getError() {
-        return error;
+    public String getDescription() {
+        return description;
     }
 }

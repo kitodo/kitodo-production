@@ -23,7 +23,7 @@ public enum DerivationStatus {
 
     /**
      * The row was derived, but incompletely, for example because a file could
-     * not be read. The problems are described in the {@code derived_error}
+     * not be read. The errors are described in the {@code derived_error}
      * column.
      */
     DEGRADED,

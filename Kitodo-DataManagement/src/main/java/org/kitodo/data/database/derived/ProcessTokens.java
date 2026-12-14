@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -77,7 +78,8 @@ import org.kitodo.config.KitodoConfig;
  * Limits. MariaDB does not index tokens longer than 84 characters, so longer
  * tokens are truncated to 84 characters (marker included). The whole string is
  * limited to {@link #MAX_BYTES} bytes; if it is longer, the last tokens are left
- * out. Both are recorded as problems, which make the row degraded. The token
+ * out. Both are recorded as warnings: the row is complete within the limits of
+ * the index, and deriving it again would not change it. The token
  * {@value #ALL_ROWS} comes first, then the title tokens, the metadata last.
  *
  * <p>
@@ -137,11 +139,26 @@ public final class ProcessTokens {
     private static final Pattern OPTION_PATTERN = Pattern.compile("<option [^>]*>.*?</option>", Pattern.DOTALL);
     private static final Pattern XML_ENTITY_PATTERN = Pattern.compile("&(#x[0-9a-fA-F]+|#[0-9]+|[a-z]+);");
 
+    private static final String PLACE_TITLE = "title";
+    private static final String PLACE_TEXT = "text";
+    private static final String PLACE_METADATA = "metadata ";
+    private static final String THE_WORD_ITSELF = "";
+
     private static final Map<Path, RulesetLabels> rulesetCache = new ConcurrentHashMap<>();
 
     private final Integer processId;
     private final Set<String> tokens = new LinkedHashSet<>();
-    private final List<String> problems = new ArrayList<>();
+    private final List<String> errors = new ArrayList<>();
+    private final List<String> warnings = new ArrayList<>();
+
+    /**
+     * Where the truncated tokens of each word come from, so that truncation is
+     * reported once per word: for each word, the places, such as
+     * {@value #PLACE_TITLE} or {@code metadata TitleDocMain}, and for each place
+     * the keys and labels whose pseudowords were truncated. An empty string
+     * stands for the word itself.
+     */
+    private final Map<String, Map<String, Set<String>>> truncationsByWord = new LinkedHashMap<>();
     private Long metaXmlMtime;
     private String joinedTokens;
 
@@ -323,8 +340,8 @@ public final class ProcessTokens {
      */
     void addTitle(String title) {
         for (String group : splitWords(title)) {
-            addToken(titlePrefix(group));
-            addToken(titleSuffix(group));
+            addToken(titlePrefix(group), group, PLACE_TITLE, THE_WORD_ITSELF);
+            addToken(titleSuffix(group), group, PLACE_TITLE, THE_WORD_ITSELF);
         }
     }
 
@@ -334,7 +351,7 @@ public final class ProcessTokens {
      */
     void addWords(String text) {
         for (String word : splitLongWords(text)) {
-            addToken(word);
+            addToken(word, word, PLACE_TEXT, THE_WORD_ITSELF);
         }
     }
 
@@ -347,7 +364,7 @@ public final class ProcessTokens {
         addWords(text);
         String compound = String.join("", splitWords(text));
         if (compound.codePointCount(0, compound.length()) >= MIN_WORD_LENGTH) {
-            addToken(compound);
+            addToken(compound, compound, PLACE_TEXT, THE_WORD_ITSELF);
         }
     }
 
@@ -362,40 +379,53 @@ public final class ProcessTokens {
         keys.add(normalizeKey(key));
         keys.addAll(labels);
         keys.removeIf(String::isEmpty);
+        String place = PLACE_METADATA + key;
         List<String> valueWords = splitWords(value);
         for (String word : valueWords) {
             if (word.codePointCount(0, word.length()) >= MIN_WORD_LENGTH) {
-                addToken(word);
+                addToken(word, word, place, THE_WORD_ITSELF);
             }
         }
         for (String normalizedKey : keys) {
             if (normalizedKey.codePointCount(0, normalizedKey.length()) >= MIN_WORD_LENGTH) {
-                addToken(normalizedKey);
+                addToken(normalizedKey, normalizedKey, place, THE_WORD_ITSELF);
             }
             for (String word : valueWords) {
-                addToken(metadataPseudoword(normalizedKey, word));
+                addToken(metadataPseudoword(normalizedKey, word), word, place, normalizedKey);
             }
         }
     }
 
     /**
      * Adds a token, truncated to the maximum token length; truncation is
-     * recorded as a problem of the process, which makes its derived row
-     * degraded.
+     * recorded as a warning of the process, once for each word, see
+     * {@link #getWarnings()}.
+     *
+     * @param token
+     *            the token
+     * @param word
+     *            the word of the text that the token was made from, such as the
+     *            value word of a pseudoword
+     * @param place
+     *            where the word comes from, such as {@value #PLACE_TITLE} or
+     *            {@code metadata TitleDocMain}
+     * @param key
+     *            the key or label of a pseudoword, or {@link #THE_WORD_ITSELF}
      */
-    private void addToken(String token) {
+    private void addToken(String token, String word, String place, String key) {
         String truncated = truncateToken(token);
         if (truncated.length() < token.length()) {
             logger.debug("Search token of process {} is longer than {} characters ({}) and was truncated", processId,
                 MAX_TOKEN_LENGTH, token.length());
-            problems.add("search token truncated to " + MAX_TOKEN_LENGTH + " characters: " + truncated);
+            truncationsByWord.computeIfAbsent(word, unused -> new LinkedHashMap<>())
+                    .computeIfAbsent(place, unused -> new LinkedHashSet<>()).add(key);
         }
         tokens.add(truncated);
     }
 
     /**
      * Adds the tokens of the metadata in the meta.xml file of the process, with
-     * the labels of the keys from the ruleset. Problems reading the files are
+     * the labels of the keys from the ruleset. Errors reading the files are
      * recorded, not thrown.
      */
     private void addMetadataFromFile(String rulesetFile) {
@@ -406,8 +436,10 @@ public final class ProcessTokens {
             // detected later
             metaXmlMtime = getModificationTime(path);
             if (Objects.isNull(metaXmlMtime)) {
+                // a warning, not an error: the fingerprint check derives the row
+                // again when the file appears
                 logger.debug("No metadata file for process {}: {}", processId, path);
-                problems.add("no meta.xml file: " + path);
+                warnings.add("no meta.xml file: " + path);
                 return;
             }
             String metaXml = Files.readString(path, StandardCharsets.UTF_8);
@@ -416,7 +448,7 @@ public final class ProcessTokens {
             }
             RulesetLabels ruleset = getRulesetLabels(rulesetFile);
             if (!ruleset.readable()) {
-                problems.add("cannot read ruleset " + rulesetFile + ", so metadata labels are missing");
+                errors.add("cannot read ruleset " + rulesetFile + ", so metadata labels are missing");
             }
             Map<String, Collection<String>> labels = ruleset.labels();
             Matcher sections = METADATA_SECTIONS_PATTERN.matcher(metaXml);
@@ -430,7 +462,7 @@ public final class ProcessTokens {
             }
         } catch (IOException | RuntimeException e) {
             logger.debug("Cannot read metadata of process {} from {}", processId, path, e);
-            problems.add("cannot read meta.xml " + path + ": " + e.getClass().getSimpleName() + " " + e.getMessage());
+            errors.add("cannot read meta.xml " + path + ": " + e.getClass().getSimpleName() + " " + e.getMessage());
         }
     }
 
@@ -438,7 +470,7 @@ public final class ProcessTokens {
      * Returns the tokens as a space-separated string of at most {@link #MAX_BYTES}
      * bytes, starting with the token {@value #ALL_ROWS} that every row has. If the
      * tokens are too long, the last ones are left out and this is recorded as a
-     * problem.
+     * warning.
      *
      * @return the tokens
      */
@@ -454,7 +486,7 @@ public final class ProcessTokens {
             if (bytes + tokenBytes > MAX_BYTES) {
                 logger.debug("Search tokens of process {} exceed {} bytes; {} of {} tokens were left out", processId,
                     MAX_BYTES, tokens.size() - written, tokens.size());
-                problems.add("search tokens exceed " + MAX_BYTES + " bytes; " + (tokens.size() - written) + " of "
+                warnings.add("search tokens exceed " + MAX_BYTES + " bytes; " + (tokens.size() - written) + " of "
                         + tokens.size() + " tokens were left out");
                 break;
             }
@@ -467,15 +499,59 @@ public final class ProcessTokens {
     }
 
     /**
-     * Returns the problems found while creating the tokens, for example a missing
-     * or unreadable meta.xml file, or truncated tokens. If there are any, the
-     * tokens are incomplete.
+     * Returns the errors found while creating the tokens, which may go away
+     * when the tokens are created again, for example an unreadable meta.xml
+     * file or ruleset. If there are any, the tokens are incomplete.
      *
-     * @return the problems, may be empty
+     * @return the errors, may be empty
      */
-    public List<String> getProblems() {
+    public List<String> getErrors() {
         getTokens();
-        return Collections.unmodifiableList(problems);
+        return Collections.unmodifiableList(errors);
+    }
+
+    /**
+     * Returns the known limits of the tokens, which creating them again would
+     * not change: truncated tokens, tokens left out because of the size limit,
+     * or a missing meta.xml file. The tokens are complete within these limits.
+     *
+     * @return the warnings, may be empty
+     */
+    public List<String> getWarnings() {
+        getTokens();
+        List<String> allWarnings = new ArrayList<>(truncationsByWord.size() + warnings.size());
+        truncationsByWord.forEach((word, places) -> allWarnings.add(formatTruncationWarning(word, places)));
+        allWarnings.addAll(warnings);
+        return Collections.unmodifiableList(allWarnings);
+    }
+
+    /**
+     * Describes the truncated tokens of a word in one line, with the word itself
+     * shortened to the maximum token length, for example "search tokens
+     * truncated to 84 characters for the word donau…: metadata TitleDocMain with
+     * the keys titledocmain, maintitle".
+     */
+    private static String formatTruncationWarning(String word, Map<String, Set<String>> places) {
+        String shownWord = truncateToken(word);
+        if (shownWord.length() < word.length()) {
+            shownWord += "\u2026";
+        }
+        List<String> descriptions = new ArrayList<>(places.size());
+        places.forEach((place, keys) -> {
+            List<String> parts = new ArrayList<>(2);
+            if (keys.contains(THE_WORD_ITSELF)) {
+                parts.add("as word");
+            }
+            List<String> pseudowordKeys = keys.stream().filter(key -> !key.equals(THE_WORD_ITSELF)).toList();
+            if (!pseudowordKeys.isEmpty()) {
+                parts.add((pseudowordKeys.size() == 1 ? "with the key " : "with the keys ")
+                        + String.join(", ", pseudowordKeys));
+            }
+            descriptions.add(place + (parts.isEmpty() || place.equals(PLACE_TITLE) || place.equals(PLACE_TEXT) ? ""
+                    : " " + String.join(" and ", parts)));
+        });
+        return "search tokens truncated to " + MAX_TOKEN_LENGTH + " characters for the word " + shownWord + ": "
+                + String.join("; ", descriptions);
     }
 
     /**

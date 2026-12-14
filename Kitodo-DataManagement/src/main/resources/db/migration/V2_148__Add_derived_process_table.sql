@@ -21,6 +21,7 @@ CREATE TABLE derived_process (
   derived_stale TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 if source data changed and row is now stale',
   derived_status VARCHAR(255) NOT NULL DEFAULT 'OK' COMMENT 'OK, DEGRADED or FAILED',
   derived_error VARCHAR(1000) DEFAULT NULL COMMENT 'problems for administrators, if not OK',
+  derived_warning VARCHAR(1000) DEFAULT NULL COMMENT 'known limits for administrators, also if OK',
   derived_at DATETIME DEFAULT NULL,
   PRIMARY KEY (process_id),
   CONSTRAINT FK_derived_process_process_id FOREIGN KEY (process_id) REFERENCES process (id) ON DELETE CASCADE
@@ -29,3 +30,4 @@ CREATE TABLE derived_process (
 CREATE FULLTEXT INDEX ft_derived_process_tokens ON derived_process (tokens);
 CREATE INDEX idx_derived_process_status_version ON derived_process (derived_status, derived_version);
 CREATE INDEX idx_derived_process_stale ON derived_process (derived_stale);
+CREATE INDEX idx_derived_process_warning ON derived_process (derived_warning(1));

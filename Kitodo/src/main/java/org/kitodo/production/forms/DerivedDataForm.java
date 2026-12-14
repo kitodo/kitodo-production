@@ -107,11 +107,11 @@ public class DerivedDataForm implements Serializable {
                     Map<DerivationStatus, Long> counts = dao.countByStatus();
                     row.setCounts(counts.getOrDefault(DerivationStatus.OK, 0L),
                         counts.getOrDefault(DerivationStatus.DEGRADED, 0L),
-                        counts.getOrDefault(DerivationStatus.FAILED, 0L), dao.countWithoutRow(), dao.countOutdated(),
-                        dao.countStale(), dao.countOutdatedOrStale());
-                    if (row.getDegraded() + row.getFailed() > 0) {
+                        counts.getOrDefault(DerivationStatus.FAILED, 0L), dao.countCompleteWithWarnings(),
+                        dao.countWithoutRow(), dao.countOutdated(), dao.countStale(), dao.countOutdatedOrStale());
+                    if (row.getProblemCount() > 0) {
                         row.setProblems(new LazyDerivedDataProblemModel(dao.getDerivation().getBeanClass(),
-                                row.getDegraded() + row.getFailed(), getPreviousProblems(i)));
+                                row.getProblemCount(), getPreviousProblems(i)));
                     }
                 } catch (DAOException | RuntimeException e) {
                     logger.error("Cannot count the rows of {}", job.getName(), e);
@@ -209,8 +209,8 @@ public class DerivedDataForm implements Serializable {
     }
 
     /**
-     * Returns the heading of the list of incomplete rows, for example "Problems
-     * (25)".
+     * Returns the heading of the list of rows with problems (errors or
+     * warnings), for example "Problems (25)".
      *
      * @param row
      *            row of the derived data table on the system page, showing one
@@ -218,7 +218,7 @@ public class DerivedDataForm implements Serializable {
      * @return the heading
      */
     public String getProblemsHeading(DerivedDataFormRow row) {
-        return Helper.getTranslation("derivedData.problems", formatCount(row.getDegraded() + row.getFailed()));
+        return Helper.getTranslation("derivedData.problems", formatCount(row.getProblemCount()));
     }
 
     /**
@@ -236,14 +236,18 @@ public class DerivedDataForm implements Serializable {
     }
 
     /**
-     * Returns the translated status of an incomplete row.
+     * Returns the translated status of a row with problems.
      *
      * @param problem
-     *            the incomplete row
-     * @return "failed" or "incomplete", translated
+     *            the row
+     * @return "failed", "incomplete" or "warning", translated
      */
     public String getProblemStatus(DerivedDataFormProblem problem) {
-        return Helper.getTranslation(problem.isFailed() ? "derivedData.status.failed" : "derivedData.status.degraded");
+        return Helper.getTranslation(switch (problem.getStatus()) {
+            case FAILED -> "derivedData.status.failed";
+            case DEGRADED -> "derivedData.status.degraded";
+            case OK -> "derivedData.status.warning";
+        });
     }
 
     /**
@@ -312,6 +316,7 @@ public class DerivedDataForm implements Serializable {
         List<String> details = new ArrayList<>();
         addCountDetail(details, "derivedData.count.degraded", row.getDegraded());
         addCountDetail(details, "derivedData.count.failed", row.getFailed());
+        addCountDetail(details, "derivedData.count.warning", row.getWarned());
         addCountDetail(details, "derivedData.count.missing", row.getMissing());
         addCountDetail(details, "derivedData.count.outdated", row.getOutdated());
         addCountDetail(details, "derivedData.count.stale", row.getStale());
