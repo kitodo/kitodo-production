@@ -1,0 +1,331 @@
+/*
+ * (c) Kitodo. Key to digital objects e. V. <contact@kitodo.org>
+ *
+ * This file is part of the Kitodo project.
+ *
+ * It is licensed under GNU General Public License version 3 or later.
+ *
+ * For the full copyright and license information, please read the
+ * GPL3-License.txt file that was distributed with this source code.
+ */
+
+package org.kitodo.production.services.derived;
+
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import org.apache.commons.collections4.ListUtils;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.kitodo.data.database.derived.DerivationEngine;
+import org.kitodo.data.database.derived.ExternalChangeCheck;
+import org.kitodo.data.database.exceptions.DAOException;
+import org.springframework.scheduling.support.CronExpression;
+
+/**
+ * Keeps the derived data of one derivation up to date. Each run has up to seven
+ * phases, and a full rebuild lets the derivation tidy up the storage of its
+ * outputs before the first and after phase 3.
+ *
+ * <p>
+ * 1. Missing data: derive the sources that have not been derived yet, so that
+ * new sources are covered as fast as possible.
+ *
+ * <p>
+ * 2. Outdated data: derive again what was derived by an older version of the
+ * derivation logic.
+ *
+ * <p>
+ * 3. Stale data: derive the sources again that have changed, as marked by a
+ * change of many sources (see
+ * {@link org.kitodo.data.database.persistence.DerivedDataRegistry#deriveInBackground})
+ * or by a full rebuild.
+ *
+ * <p>
+ * 4. Orphaned data, only in a {@linkplain DerivationScope#FULL_CHECK full
+ * check}: remove the derived data of sources that no longer exist, for example
+ * because they were deleted in the database without Kitodo.
+ *
+ * <p>
+ * 5. Lost data, only in a full check: if the derivation has stored outputs
+ * for fewer sources than were derived, for example because a backup was
+ * restored that leaves out the derived data, find the sources whose output is
+ * gone, mark them as stale and derive them again.
+ *
+ * <p>
+ * 6. Incomplete data, only in a full check: derive failed and degraded sources again, as their problem may have
+ * been temporary, such as an unreadable file on a network drive. If they fail
+ * again, this is only logged at debug level, as it was already reported.
+ *
+ * <p>
+ * 7. Changed external data, only in a full check: derive the sources again
+ * that the derivation finds to have changed without Kitodo noticing, for
+ * example because a file was changed on the drive.
+ *
+ * <p>
+ * If a full rebuild was requested, the run first marks all sources as stale,
+ * so that phase 3 derives all of them again. The derived data is kept until
+ * then. If the run is cancelled, the sources not derived yet stay stale and
+ * are derived in the next run.
+ *
+ * <p>
+ * A full rebuild cleans up the fulltext indexes of the output tables twice,
+ * see {@link DerivationEngine#optimizeOutputs()}. A fulltext index
+ * keeps the old entries of every changed row, which makes the index larger,
+ * and writing and searching slower. The first clean-up, before the sources are
+ * marked, removes the entries left by the changes since the last rebuild, so
+ * that the rebuild itself is not slowed down by them. The second, when all
+ * sources are derived, removes the entries left by the rebuild. Saves wait
+ * meanwhile. If the run is cancelled, the second clean-up is left out.
+ */
+public class DerivationJob implements DerivedDataJob {
+    private static final Logger logger = LogManager.getLogger(DerivationJob.class);
+
+    /**
+     * Number of sources whose external data is checked in one step.
+     */
+    private static final int CHECK_CHUNK_SIZE = 1000;
+
+    /**
+     * Wait after an error before the step is tried again.
+     */
+    private static final long ERROR_DELAY_MILLIS = TimeUnit.MINUTES.toMillis(1);
+
+    /**
+     * Number of attempts for one step before it is skipped.
+     */
+    private static final int MAX_ATTEMPTS = 3;
+
+    private final DerivationEngine<?> engine;
+    private final CronExpression schedule;
+    private final AtomicBoolean fullRebuildRequested = new AtomicBoolean();
+
+    /**
+     * Creates a job for the derived data of a derivation.
+     *
+     * @param engine
+     *            engine of the derivation
+     * @param schedule
+     *            when to check again after startup, or {@code null}
+     */
+    public DerivationJob(DerivationEngine<?> engine, CronExpression schedule) {
+        this.engine = engine;
+        this.schedule = schedule;
+    }
+
+    @Override
+    public String getName() {
+        return engine.getName() + " data";
+    }
+
+    @Override
+    public CronExpression getSchedule() {
+        return schedule;
+    }
+
+    /**
+     * Returns the engine of the derivation whose data this job keeps up to
+     * date.
+     *
+     * @return the engine
+     */
+    public DerivationEngine<?> getDerivationEngine() {
+        return engine;
+    }
+
+    /**
+     * Requests that the next run derives all rows again.
+     */
+    public void requestFullRebuild() {
+        fullRebuildRequested.set(true);
+    }
+
+    /**
+     * Withdraws a requested full rebuild that has not started yet.
+     */
+    public void cancelFullRebuildRequest() {
+        fullRebuildRequested.set(false);
+    }
+
+    /**
+     * Returns whether a full rebuild was requested, but has not started yet.
+     *
+     * @return whether a full rebuild is pending
+     */
+    public boolean isFullRebuildRequested() {
+        return fullRebuildRequested.get();
+    }
+
+    @Override
+    public void run(DerivedDataJobContext context) throws InterruptedException {
+        final boolean fullRebuild = fullRebuildRequested.getAndSet(false);
+        if (fullRebuild) {
+            context.setCurrentStep("optimizeOutputs");
+            optimizeOutputs();
+            context.setCurrentStep("markStale");
+            try {
+                long marked = engine.markAllStale();
+                logger.info("Rebuild of {}: {} sources marked as stale", getName(), marked);
+            } catch (DAOException | RuntimeException e) {
+                fullRebuildRequested.set(true);
+                throw new IllegalStateException("cannot mark the sources of " + getName() + " as stale", e);
+            }
+        }
+        context.setCurrentStep("missing");
+        deriveAll(engine::getMissingKeys, engine::derive, context);
+        context.setCurrentStep("outdated");
+        deriveAll(engine::getOutdatedKeys, engine::derive, context);
+        context.setCurrentStep("stale");
+        deriveAll(engine::getStaleKeys, engine::derive, context);
+        if (fullRebuild) {
+            context.setCurrentStep("optimizeOutputs");
+            optimizeOutputs();
+        }
+        if (context.getScope() != DerivationScope.FULL_CHECK) {
+            return;
+        }
+        context.setCurrentStep("orphaned");
+        deriveAll(engine::getOrphanedKeys, engine::removeDerivedData, context);
+        context.setCurrentStep("lostOutputs");
+        deriveLostOutputs(context);
+        context.setCurrentStep("incomplete");
+        deriveAll(engine::getIncompleteKeys, engine::deriveIncompleteAgain, context);
+        context.setCurrentStep("changedExternal");
+        deriveSourcesWithChangedExternalData(context);
+    }
+
+    /**
+     * Derives the sources again whose output is no longer stored, if the
+     * derivation has stored outputs for fewer sources than were derived. The
+     * sources are first marked as stale, so that the progress of deriving
+     * them is shown like that of any other change.
+     */
+    private void deriveLostOutputs(DerivedDataJobContext context) throws InterruptedException {
+        try {
+            if (!engine.hasLostOutputs()) {
+                return;
+            }
+        } catch (DAOException | RuntimeException e) {
+            logger.error("Check of {}: cannot compare the derived data with what was derived", getName(), e);
+            return;
+        }
+        logger.warn("Check of {}: derived data is missing that was derived before, for example because a backup "
+                + "without the derived data was restored. It is derived again.", getName());
+        deriveAll(engine::getKeysWithLostOutput, engine::markStale, context);
+        deriveAll(engine::getStaleKeys, engine::derive, context);
+    }
+
+    /**
+     * Lets the derivation tidy up the storage of its outputs before or after a
+     * full rebuild. If this fails, the rebuild only gets slower, so the run
+     * goes on.
+     */
+    private void optimizeOutputs() {
+        final long start = System.nanoTime();
+        try {
+            if (engine.optimizeOutputs()) {
+                logger.info("Rebuild of {}: storage cleaned up in {} s", getName(),
+                    TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - start));
+            }
+        } catch (DAOException | RuntimeException e) {
+            logger.warn("Rebuild of {}: cannot clean up the storage of the derived data. With a fulltext index, "
+                    + "writing and searching get slower with each rebuild until its table is optimized "
+                    + "(OPTIMIZE TABLE).",
+                getName(), e);
+        }
+    }
+
+    /**
+     * Derives the sources of all IDs that the ID source returns, such as the
+     * IDs of sources not derived yet, in steps of the batch size, pausing
+     * after each step.
+     */
+    private void deriveAll(IdBatchSource idSource, IdBatchDeriver deriver, DerivedDataJobContext context)
+            throws InterruptedException {
+        int afterId = 0;
+        int attempts = 0;
+        while (true) {
+            final long start = System.nanoTime();
+            List<Integer> ids;
+            try {
+                ids = idSource.getIds(afterId, context.getBatchSize());
+                if (ids.isEmpty()) {
+                    return;
+                }
+                deriver.derive(ids);
+                context.addProcessed(ids.size());
+            } catch (DAOException | RuntimeException e) {
+                if (++attempts < MAX_ATTEMPTS) {
+                    logger.warn("Rebuild of {}: step after ID {} failed, trying again", getName(), afterId, e);
+                    context.sleepUnlessCancelled(ERROR_DELAY_MILLIS);
+                    continue;
+                }
+                logger.error("Rebuild of {}: skipping {} rows after ID {}", getName(), context.getBatchSize(), afterId,
+                    e);
+                ids = fetchNextIds(idSource, afterId, context.getBatchSize());
+                if (ids.isEmpty()) {
+                    return;
+                }
+            }
+            attempts = 0;
+            afterId = ids.get(ids.size() - 1);
+            context.pauseForLoadLimit(start);
+        }
+    }
+
+    /**
+     * Returns the next batch of IDs from the ID source, after the given ID.
+     * Database errors become an {@link IllegalStateException}.
+     */
+    private static List<Integer> fetchNextIds(IdBatchSource idSource, int afterId, int max) {
+        try {
+            return idSource.getIds(afterId, max);
+        } catch (DAOException e) {
+            throw new IllegalStateException("derived data not available", e);
+        }
+    }
+
+    /**
+     * Derives the sources again whose external data has changed, as found by
+     * the derivation, chunk by chunk. Sources that the derivation could not
+     * check in time, for example because a network drive does not respond,
+     * are checked again in the next run.
+     */
+    private void deriveSourcesWithChangedExternalData(DerivedDataJobContext context) throws InterruptedException {
+        int afterId = 0;
+        while (true) {
+            final long start = System.nanoTime();
+            ExternalChangeCheck check;
+            try {
+                check = engine.getDerivation().findSourcesWithChangedExternalData(afterId, CHECK_CHUNK_SIZE,
+                    context.getCheckThreads(), context.getCheckTimeoutSeconds());
+            } catch (DAOException | RuntimeException e) {
+                logger.error("Rebuild of {}: cannot check external data", getName(), e);
+                return;
+            }
+            if (Objects.isNull(check)) {
+                return;
+            }
+            if (check.skipped() > 0) {
+                logger.warn("Rebuild of {}: checking the external data after ID {} took longer than {} s;"
+                        + " {} sources were skipped and are checked again in the next run",
+                    getName(), afterId, context.getCheckTimeoutSeconds(), check.skipped());
+            }
+            context.addChecked(check.checked());
+            context.pauseForLoadLimit(start);
+            for (List<Integer> chunk : ListUtils.partition(check.changedKeys(), context.getBatchSize())) {
+                final long chunkStart = System.nanoTime();
+                try {
+                    engine.derive(chunk);
+                    context.addProcessed(chunk.size());
+                } catch (DAOException | RuntimeException e) {
+                    logger.error("Rebuild of {}: cannot derive IDs {}", getName(), chunk, e);
+                }
+                context.pauseForLoadLimit(chunkStart);
+            }
+            afterId = check.lastKey();
+        }
+    }
+}

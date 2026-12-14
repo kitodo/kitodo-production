@@ -20,7 +20,7 @@ import org.springframework.scheduling.support.CronExpression;
  *
  * <p>
  * Tables of derived data that belong to source rows get a
- * {@link DerivedTableJob} automatically. Other kinds of derived data, for
+ * {@link DerivationJob} automatically. Other kinds of derived data, for
  * example statistics computed every night, implement this interface directly
  * and are added with {@link DerivedDataService#addJob(DerivedDataJob)}.
  */

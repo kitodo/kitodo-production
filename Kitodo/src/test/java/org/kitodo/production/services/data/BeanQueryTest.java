@@ -254,7 +254,7 @@ public class BeanQueryTest {
         beanQuery.applyFulltextRestriction("id");
         String query = beanQuery.formQueryForAll();
         assertThat("should join the derived table", query, containsString(
-            "INNER JOIN DerivedProcess derivedProcess ON derivedProcess.id = process.id"));
+            "INNER JOIN DerivedProcessIndex derivedProcess ON derivedProcess.id = process.id"));
         assertThat("should search word, title prefix and title suffix", query, containsString(
             "WHERE fulltext_match(derivedProcess.tokens, '+(berlin _berlin* __nilreb*)')"));
         assertThat("should not need parameters", beanQuery.getQueryParameters().isEmpty(), is(true));
@@ -267,7 +267,7 @@ public class BeanQueryTest {
         beanQuery.applyFulltextRestriction("process.id");
         String query = beanQuery.formQueryForAll();
         assertThat("should join the derived table", query, containsString(
-            "INNER JOIN DerivedProcess derivedProcess ON derivedProcess.id = task.process.id"));
+            "INNER JOIN DerivedProcessIndex derivedProcess ON derivedProcess.id = task.process.id"));
         assertThat("should exclude title prefix and title suffix from all rows", query, containsString(
             "WHERE fulltext_match(derivedProcess.tokens, '+___ -(_berlin* __nilreb*)')"));
         assertThat("should not use NOT, which cannot use the index", query, not(containsString("NOT ")));

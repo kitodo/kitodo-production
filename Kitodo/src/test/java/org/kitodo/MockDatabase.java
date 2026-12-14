@@ -78,6 +78,7 @@ import org.kitodo.data.database.beans.Template;
 import org.kitodo.data.database.beans.UrlParameter;
 import org.kitodo.data.database.beans.User;
 import org.kitodo.data.database.beans.Workflow;
+import org.kitodo.data.database.derived.DerivationEngine;
 import org.kitodo.data.database.enums.LinkingMode;
 import org.kitodo.data.database.enums.PasswordEncryption;
 import org.kitodo.data.database.enums.PropertyType;
@@ -85,7 +86,6 @@ import org.kitodo.data.database.enums.TaskEditType;
 import org.kitodo.data.database.enums.TaskStatus;
 import org.kitodo.data.database.enums.WorkflowStatus;
 import org.kitodo.data.database.exceptions.DAOException;
-import org.kitodo.data.database.persistence.DerivedDAO;
 import org.kitodo.data.database.persistence.DerivedDataRegistry;
 import org.kitodo.data.database.persistence.HibernateUtil;
 import org.kitodo.exceptions.WorkflowException;
@@ -141,28 +141,29 @@ public class MockDatabase {
      * derived again, as files like meta.xml may have been copied afterwards.
      *
      * @throws DAOException
-     *             if the database cannot be accessed
+     *             if the derived data cannot be read or written
      */
     public static void deriveAllData() throws DAOException {
-        for (DerivedDAO<?> dao : DerivedDataRegistry.getAllDaos()) {
-            dao.markAllStale();
-            deriveAll(dao, true);
-            deriveAll(dao, false);
+        for (DerivationEngine<?> engine : DerivedDataRegistry.getDerivations().getAllEngines()) {
+            engine.markAllStale();
+            deriveAll(engine, true);
+            deriveAll(engine, false);
         }
     }
 
     /**
-     * Derives all stale rows, or all missing rows, of a derived table.
+     * Derives all stale sources, or all sources not derived yet, of a
+     * derivation.
      */
-    private static void deriveAll(DerivedDAO<?> dao, boolean stale) throws DAOException {
+    private static void deriveAll(DerivationEngine<?> engine, boolean stale) throws DAOException {
         int afterId = 0;
         while (true) {
-            List<Integer> ids = stale ? dao.getIdsOfStaleRows(afterId, 500) : dao.getIdsWithoutRow(afterId, 500);
+            List<Integer> ids = stale ? engine.getStaleKeys(afterId, 500) : engine.getMissingKeys(afterId, 500);
             if (ids.isEmpty()) {
                 return;
             }
             try {
-                dao.derive(ids);
+                engine.derive(ids);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException(e);

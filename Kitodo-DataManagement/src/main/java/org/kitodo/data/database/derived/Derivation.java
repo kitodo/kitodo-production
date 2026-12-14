@@ -11,160 +11,185 @@
 
 package org.kitodo.data.database.derived;
 
+import java.util.Collection;
 import java.util.List;
-import java.util.Objects;
 
-import org.kitodo.data.database.beans.DerivedBean;
+import org.hibernate.StatelessSession;
+import org.kitodo.data.database.enums.DerivationType;
 import org.kitodo.data.database.exceptions.DAOException;
 
 /**
- * Computes the rows of a table of derived data. Each row belongs to one row of
- * a source table and has the same ID. Storing the rows, finding missing and
- * outdated rows, and rebuilding them in the background is done generically by
- * {@link org.kitodo.data.database.persistence.DerivedDAO} and the background
- * job, so a new kind of derived data only needs a {@link DerivedBean} subclass,
- * a migration for its table, an implementation of this interface, and a call to
- * {@link org.kitodo.data.database.persistence.DerivedDataRegistry#registerDerivation(Derivation)}.
+ * Derives data for one purpose, such as the fulltext search of processes, from
+ * the rows of a database table, such as the processes. A derivation knows how
+ * to compute its output for these sources and where to store it: in one or
+ * several tables, with one or many rows per source.
  *
  * <p>
- * Derived data can also depend on data outside of the database, such as files.
- * Such changes are found by a fingerprint of external data, for example a file
- * modification time: the fingerprint is stored in the row when it is derived,
- * and the background job regenerates rows whose stored fingerprint differs from
- * the current one.
+ * Everything else is done by the framework, see {@link DerivationEngine}: it
+ * keeps for every source which version of the logic derived its output,
+ * whether the output is complete, and whether the source has changed since,
+ * and it derives the sources again when needed. Saves and removals of the
+ * sources with the DAOs of Kitodo are noticed, and the derived data is updated
+ * right away: for the sources themselves, and for the data of other entities
+ * declared with {@link #getDependencies()}.
  *
- * @param <T>
- *            bean class of the derived table
+ * <p>
+ * When the logic changes so that the stored outputs are no longer correct,
+ * {@link #getCurrentVersion()} must return a higher number. The background job
+ * then derives all outputs of lower versions again.
+ *
+ * @param <O>
+ *            type of the output for one source
  */
-public interface Derivation<T extends DerivedBean> {
+public interface Derivation<O> {
 
     /**
-     * Returns the bean class of the derived table.
+     * Returns which derivation this is. The state of its sources is stored
+     * under the ID of this type.
      *
-     * @return the bean class
+     * @return the type of the derivation
      */
-    Class<T> getBeanClass();
+    DerivationType getType();
 
     /**
-     * Returns the bean class of the source table. Each derived row has the ID of a
-     * row of this table.
+     * Returns the current version of the derivation logic.
      *
-     * @return the source bean class
-     */
-    Class<?> getSourceClass();
-
-    /**
-     * Returns the current version of the derivation logic. Rows with a lower
-     * version are regenerated.
-     *
-     * @return the current version
+     * @return the version, 1 or higher
      */
     int getCurrentVersion();
 
     /**
-     * Computes the rows for the given source IDs, without storing them. IDs that do
-     * not exist (any longer) are skipped. This is called with up to a few hundred
-     * IDs at once, so the source data should be loaded with a few queries for all
-     * of them.
+     * Returns the class of the entity whose rows are the sources. The key of
+     * a source is the ID of its row.
      *
-     * @param sourceIds
-     *            IDs of the source rows
-     * @return the derived rows
+     * @return the entity class, for example {@code Process.class}
+     */
+    Class<?> getSourceClass();
+
+    /**
+     * Returns the names of the database tables in which the outputs are
+     * stored, for example to compare their size with the memory of the
+     * database.
+     *
+     * @return the table names
+     */
+    List<String> getOutputTableNames();
+
+    /**
+     * Derives the outputs for the given sources, without storing them. The
+     * sources are read as they are stored now, so this must be called after
+     * changes to them have been committed. No lock is held meanwhile, so this
+     * may take long, for example to read files from a network drive.
+     *
+     * <p>
+     * An error that concerns only one source should be returned as a failed or
+     * degraded result of that source. If a runtime exception is thrown
+     * instead, the framework derives the sources one by one to find the one
+     * that causes it. Keys without a source are left out.
+     *
+     * @param keys
+     *            keys of the sources, up to a few hundred
+     * @return one result per existing source
      * @throws DAOException
-     *             if the source data cannot be read
+     *             if the sources cannot be read at all, such as when the
+     *             database is not available
      * @throws InterruptedException
-     *             if the thread is interrupted, for example when the
-     *             application is stopped; then no rows are computed, as an
-     *             interruption says nothing about the source rows
+     *             if the thread is interrupted
      */
-    List<T> derive(List<Integer> sourceIds) throws DAOException, InterruptedException;
+    List<DerivationResult<O>> derive(List<Integer> keys) throws DAOException, InterruptedException;
 
     /**
-     * Creates a failed row for a source row whose data could not be derived. It has
-     * the status {@link org.kitodo.data.database.enums.DerivationStatus#FAILED} and
-     * no derived data. When it is written, an existing row is only marked as failed
-     * and keeps its data; the empty row is only stored if there is no row yet.
-     * Failed rows are tried again by the background job.
+     * Stores the outputs of the given results, replacing what is stored for
+     * their sources. The output stored for the source of a failed result must
+     * be kept; if there is none yet, a placeholder may be stored.
      *
-     * @param sourceId
-     *            ID of the source row
-     * @param error
-     *            description of the error
-     * @return the row
+     * <p>
+     * The state of the sources is written in the same transaction afterwards.
+     * The transaction may be repeated, so storing the same results again must
+     * give the same outcome.
+     *
+     * @param results
+     *            results of {@link #derive(List)}
+     * @param session
+     *            session with the transaction to write in
      */
-    T createFailedRow(Integer sourceId, String error);
+    void storeOutputs(List<DerivationResult<O>> results, StatelessSession session);
 
     /**
-     * Describes an exception briefly, for the {@code derived_error} column of a
-     * derived row.
+     * Removes the outputs stored for the given sources, if any.
      *
-     * @param exception
-     *            the exception
-     * @return type and message of the exception
+     * @param keys
+     *            keys of the sources, up to a thousand
+     * @param session
+     *            session with the transaction to write in
      */
-    static String describeException(Throwable exception) {
-        String message = exception.getMessage();
-        return exception.getClass().getSimpleName() + (Objects.nonNull(message) ? ": " + message : "");
-    }
+    void removeOutputs(Collection<Integer> keys, StatelessSession session);
 
     /**
-     * Sets how external data, such as files, is read while deriving rows: with how
-     * many threads in parallel, and how many seconds to wait for the next result
-     * before the reading is given up and the remaining rows are returned as
-     * failed. Derivations that read no external data ignore this.
+     * Returns the data of other entities that the outputs are derived from,
+     * such as the title of the project of a process. When such data is saved,
+     * the affected sources are derived again, see
+     * {@link DerivationDependency}. Data that is read to derive but not
+     * declared here is only updated by the scheduled checks.
      *
-     * @param threads
-     *            number of threads
-     * @param timeoutSeconds
-     *            seconds to wait for the next result
-     */
-    default void setIngestOptions(int threads, int timeoutSeconds) {
-    }
-
-    /**
-     * Returns the data of other entities that the derivation reads, so that their
-     * changes update the derived rows. Changes of the source rows themselves
-     * always update their derived rows, and need not be declared. Data read from
-     * outside of the database is covered by the fingerprint, see
-     * {@link #getFingerprintAttribute()}.
-     *
-     * @return the dependencies, may be empty
+     * @return the dependencies
      */
     default List<DerivationDependency> getDependencies() {
         return List.of();
     }
 
     /**
-     * Returns the name of the bean attribute that holds the fingerprint of external
-     * data, or {@code null} if the derived data depends only on the database.
+     * Returns the mapped class of an output table that has exactly one row
+     * for every derived source, with the key of the source as its ID. The
+     * framework compares this table with the sources it has derived, to
+     * notice outputs that were lost without Kitodo, for example because a
+     * backup was restored that leaves out the derived data, and derives the
+     * sources concerned again.
      *
-     * @return attribute name, or {@code null}
+     * @return the class, or {@code null} if there is no such table, so that
+     *         there is no such check
      */
-    default String getFingerprintAttribute() {
+    default Class<?> getOutputClassWithRowPerSource() {
         return null;
     }
 
     /**
-     * Returns the current fingerprint of external data for a source row. Only
-     * called if {@link #getFingerprintAttribute()} is not {@code null}. This may
-     * access the file system or a network drive, and is called by several threads
-     * in parallel.
+     * Finds sources whose outputs were derived from data that has changed
+     * since without Kitodo noticing, such as a file that was edited on the
+     * drive. The background job calls this for one chunk of sources after
+     * the other, and derives the sources found again.
      *
-     * @param sourceId
-     *            ID of the source row
-     * @return the current fingerprint, may be {@code null}
+     * @param afterKey
+     *            only sources with a key greater than this one are checked
+     * @param max
+     *            maximum number of sources to check
+     * @param threads
+     *            number of threads to check with
+     * @param timeoutSeconds
+     *            seconds to wait for the check, before the sources not
+     *            checked yet are skipped
+     * @return the sources found, or {@code null} if there are no more
+     *         sources to check, or if no output is derived from such data
+     * @throws DAOException
+     *             if the database cannot be accessed
+     * @throws InterruptedException
+     *             if the thread is interrupted while waiting
      */
-    default Object readCurrentFingerprint(Integer sourceId) {
+    default ExternalChangeCheck findSourcesWithChangedExternalData(int afterKey, int max, int threads,
+            int timeoutSeconds) throws DAOException, InterruptedException {
         return null;
     }
 
     /**
-     * Returns a name of the derivation for log messages and for the derived
-     * data tab of the system page.
+     * Sets how meta.xml files are read, if the derivation reads them. They may
+     * be on a slow network drive.
      *
-     * @return the name
+     * @param threads
+     *            number of threads that read files in parallel
+     * @param timeoutSeconds
+     *            seconds to wait for the next file to be read, before the
+     *            drive is considered not responding
      */
-    default String getName() {
-        return getBeanClass().getSimpleName();
+    default void setMetaXmlReadOptions(int threads, int timeoutSeconds) {
     }
 }

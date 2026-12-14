@@ -9,7 +9,7 @@
  * GPL3-License.txt file that was distributed with this source code.
  */
 
-package org.kitodo.data.database.persistence;
+package org.kitodo.data.database.derived;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -18,7 +18,7 @@ import java.util.TreeSet;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * Keeps the writes of a derived table in the order of the reads they were
+ * Keeps the writes of a derivation in the order of the reads they were
  * computed from, so that a row computed from old data never overwrites a row
  * computed from newer data.
  *
@@ -43,7 +43,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * number is still in progress, so the map stays small. Like the lock, this
  * only works within one Kitodo instance, which is the only supported setup.
  */
-class DerivedWriteOrder {
+class DerivationWriteOrder {
 
     private final ReentrantLock writeLock = new ReentrantLock(true);
 

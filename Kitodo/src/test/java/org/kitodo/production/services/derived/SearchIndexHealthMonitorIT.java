@@ -23,18 +23,17 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.kitodo.MockDatabase;
-import org.kitodo.data.database.beans.DerivedProcess;
+import org.kitodo.data.database.beans.DerivedProcessIndex;
 import org.kitodo.data.database.beans.Process;
+import org.kitodo.data.database.derived.DerivationEngine;
 import org.kitodo.data.database.enums.DerivationStatus;
-import org.kitodo.data.database.persistence.DerivedDAO;
-import org.kitodo.data.database.persistence.DerivedDataRegistry;
 import org.kitodo.production.services.ServiceManager;
 
 public class SearchIndexHealthMonitorIT {
 
     private static final long WAIT_MILLIS = 20_000;
 
-    private final DerivedDAO<DerivedProcess> derivedProcessDAO = DerivedDataRegistry.getDao(DerivedProcess.class);
+    private final DerivationEngine<DerivedProcessIndex> engine = ProcessIndexTestData.getEngine();
 
     @BeforeAll
     public static void prepareDatabase() throws Exception {
@@ -49,7 +48,7 @@ public class SearchIndexHealthMonitorIT {
     @BeforeEach
     @AfterEach
     public void deriveAllRows() throws Exception {
-        new DerivedTableJob(derivedProcessDAO, null).run(new DerivedDataJobContext(500, 100, 1, 60));
+        new DerivationJob(engine, null).run(new DerivedDataJobContext(500, 100, 1, 60));
     }
 
     @Test
@@ -61,9 +60,9 @@ public class SearchIndexHealthMonitorIT {
 
         // a different process for each change, so that they do not undo each other
         Integer okId = processIds.stream().skip(2).filter(this::isOk).findFirst().orElseThrow();
-        derivedProcessDAO.markStale(List.of(processIds.get(0)));
-        derivedProcessDAO.removeRows(List.of(processIds.get(1)));
-        derivedProcessDAO.save(DerivedProcess.createFailed(okId, "IllegalStateException: cannot read"));
+        engine.markStale(List.of(processIds.get(0)));
+        engine.removeDerivedData(List.of(processIds.get(1)));
+        ProcessIndexTestData.storeFailure(okId, "IllegalStateException: cannot read");
 
         SearchIndexHealth after = SearchIndexHealthMonitor.countProcessRows();
         assertEquals(2, after.pendingCount(), "a stale and a missing row must be pending");
@@ -81,7 +80,7 @@ public class SearchIndexHealthMonitorIT {
             assertEquals(0, first.pendingCount());
 
             Integer processId = ServiceManager.getProcessService().getAll().getFirst().getId();
-            derivedProcessDAO.markStale(List.of(processId));
+            engine.markStale(List.of(processId));
             assertEquals(1, waitFor(monitor, health -> health.pendingCount() > 0).pendingCount());
         } finally {
             monitor.stop();
@@ -90,7 +89,7 @@ public class SearchIndexHealthMonitorIT {
 
     private boolean isOk(Integer processId) {
         try {
-            return derivedProcessDAO.getById(processId).getDerivedStatus() == DerivationStatus.OK;
+            return engine.getState(processId).getStatus() == DerivationStatus.OK;
         } catch (Exception e) {
             return false;
         }

@@ -9,16 +9,16 @@
  * GPL3-License.txt file that was distributed with this source code.
  */
 
-package org.kitodo.data.database.persistence;
+package org.kitodo.data.database.derived;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-public class DerivedWriteOrderTest {
+public class DerivationWriteOrderTest {
 
-    private final DerivedWriteOrder writeOrder = new DerivedWriteOrder();
+    private final DerivationWriteOrder writeOrder = new DerivationWriteOrder();
 
     @Test
     public void shouldDropRowReadBeforeLaterWrite() {

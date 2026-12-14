@@ -140,7 +140,8 @@ public class DerivedDataServiceTest {
             assertEquals(DerivedDataServicePhase.IDLE, service.getPhase());
             waitUntil(() -> secondlyRuns.get() >= 1);
             assertEquals(0, yearlyRuns.get(), "a job must not run at startup, only on its schedule");
-            assertEquals(DerivedDataServicePhase.IDLE, service.getPhase());
+            // the run that was just counted may still be finishing
+            waitUntil(() -> service.getPhase() == DerivedDataServicePhase.IDLE);
             // the secondly job is due next, the yearly one much later
             Instant nextRun = service.getNextScheduledRun();
             assertNotNull(nextRun);

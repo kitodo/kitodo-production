@@ -22,11 +22,10 @@ import java.util.stream.Stream;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.kitodo.data.database.beans.DerivedBean;
+import org.kitodo.data.database.beans.DerivationState;
 import org.kitodo.data.database.beans.Process;
-import org.kitodo.data.database.derived.DerivedProblemRow;
+import org.kitodo.data.database.derived.DerivationEngine;
 import org.kitodo.data.database.exceptions.DAOException;
-import org.kitodo.data.database.persistence.DerivedDAO;
 import org.kitodo.data.database.persistence.DerivedDataRegistry;
 import org.kitodo.production.forms.DerivedDataFormProblem;
 import org.kitodo.production.services.ServiceManager;
@@ -56,10 +55,10 @@ public class LazyDerivedDataProblemModel extends LazyDataModel<DerivedDataFormPr
     private static final Logger logger = LogManager.getLogger(LazyDerivedDataProblemModel.class);
 
     /**
-     * The bean class of the derived table. The DAO itself is looked up when
-     * needed, as it cannot be serialized with the view.
+     * The name of the derivation. Its engine is looked up when needed, as it
+     * cannot be serialized with the view.
      */
-    private final Class<? extends DerivedBean> derivedBeanClass;
+    private final String derivationName;
 
     /**
      * Number of rows with problems, as counted together with the
@@ -73,19 +72,18 @@ public class LazyDerivedDataProblemModel extends LazyDataModel<DerivedDataFormPr
     private int pageSize = -1;
 
     /**
-     * Creates a model for the rows with problems of a derived table.
+     * Creates a model for the sources of a derivation with problems.
      *
-     * @param beanClass
-     *            bean class of the derived table
+     * @param derivationName
+     *            name of the derivation
      * @param total
      *            number of rows with problems
      * @param previous
      *            model shown before, whose position is taken over, or
      *            {@code null}
      */
-    public LazyDerivedDataProblemModel(Class<? extends DerivedBean> beanClass, long total,
-            LazyDerivedDataProblemModel previous) {
-        this.derivedBeanClass = beanClass;
+    public LazyDerivedDataProblemModel(String derivationName, long total, LazyDerivedDataProblemModel previous) {
+        this.derivationName = derivationName;
         this.total = toIntExact(total);
         if (Objects.nonNull(previous) && previous.first < this.total) {
             this.first = previous.first;
@@ -135,23 +133,23 @@ public class LazyDerivedDataProblemModel extends LazyDataModel<DerivedDataFormPr
      */
     private List<DerivedDataFormProblem> loadPage(int first, int pageSize) {
         try {
-            DerivedDAO<?> dao = DerivedDataRegistry.getDao(derivedBeanClass);
-            List<DerivedProblemRow> rows = dao.getRowsWithProblems(first, pageSize);
+            DerivationEngine<?> engine = DerivedDataRegistry.getDerivations().getEngineByName(derivationName);
+            List<DerivationState> rows = engine.getProblems(first, pageSize);
             Map<Integer, String> titles = Map.of();
-            if (dao.getDerivation().getSourceClass().equals(Process.class)) {
+            if (engine.getDerivation().getSourceClass().equals(Process.class)) {
                 titles = ServiceManager.getProcessService()
-                        .getTitlesByProcessId(rows.stream().map(DerivedProblemRow::id).toList());
+                        .getTitlesByProcessId(rows.stream().map(DerivationState::getSourceId).toList());
             }
             List<DerivedDataFormProblem> problems = new ArrayList<>(rows.size());
-            for (DerivedProblemRow row : rows) {
-                String description = Stream.of(row.derivedError(), row.derivedWarning())
+            for (DerivationState row : rows) {
+                String description = Stream.of(row.getError(), row.getWarning())
                         .filter(Objects::nonNull).collect(Collectors.joining("\n"));
-                problems.add(new DerivedDataFormProblem(row.id(), titles.getOrDefault(row.id(), ""),
-                        row.derivedStatus(), description));
+                problems.add(new DerivedDataFormProblem(row.getSourceId(), titles.getOrDefault(row.getSourceId(), ""),
+                        row.getStatus(), description));
             }
             return problems;
         } catch (DAOException | RuntimeException e) {
-            logger.error("Cannot load the rows with problems of {}", derivedBeanClass.getSimpleName(), e);
+            logger.error("Cannot load the problems of {} data", derivationName, e);
             return List.of();
         }
     }

@@ -12,7 +12,7 @@
 package org.kitodo.production.services.derived;
 
 /**
- * What a run of a {@link DerivedTableJob} does.
+ * What a run of a {@link DerivationJob} does.
  */
 public enum DerivationScope {
     /**

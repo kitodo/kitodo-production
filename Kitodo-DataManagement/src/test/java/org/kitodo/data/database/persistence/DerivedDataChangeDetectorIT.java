@@ -28,11 +28,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.kitodo.data.database.beans.Batch;
 import org.kitodo.data.database.beans.Comment;
-import org.kitodo.data.database.beans.DerivedProcess;
+import org.kitodo.data.database.beans.DerivedProcessIndex;
 import org.kitodo.data.database.beans.Process;
 import org.kitodo.data.database.beans.Project;
 import org.kitodo.data.database.beans.Task;
-import org.kitodo.data.database.exceptions.DAOException;
+import org.kitodo.data.database.derived.DerivationEngine;
+import org.kitodo.data.database.derived.ProcessIndexDerivation;
 
 /**
  * Tests that saves and removals in {@link BaseDAO} update the derived data that
@@ -40,19 +41,20 @@ import org.kitodo.data.database.exceptions.DAOException;
  */
 public class DerivedDataChangeDetectorIT {
 
-    private final DerivedDAO<DerivedProcess> derivedProcessDAO = DerivedDataRegistry.getDao(DerivedProcess.class);
+    private final DerivedDataRegistry derivations = DerivedDataRegistry.getDerivations();
+    private final DerivationEngine<?> engine = derivations.getEngineByName(ProcessIndexDerivation.NAME);
     private final ProjectDAO projectDAO = new ProjectDAO();
     private final ProcessDAO processDAO = new ProcessDAO();
     private final BatchDAO batchDAO = new BatchDAO();
     private final CommentDAO commentDAO = new CommentDAO();
     private final TaskDAO taskDAO = new TaskDAO();
-    private final List<DerivedDAO<?>> notifiedDaos = new CopyOnWriteArrayList<>();
+    private final List<DerivationEngine<?>> notifiedEngines = new CopyOnWriteArrayList<>();
     private Project project;
     private final List<Process> processes = new ArrayList<>();
 
     @BeforeEach
-    public void createProjectWithProcesses() throws DAOException {
-        DerivedDataRegistry.setBackgroundUpdateListener(notifiedDaos::add);
+    public void createProjectWithProcesses() throws Exception {
+        derivations.setBackgroundUpdateListener(notifiedEngines::add);
         project = new Project();
         project.setTitle("Old Name");
         projectDAO.save(project);
@@ -69,11 +71,11 @@ public class DerivedDataChangeDetectorIT {
     }
 
     @AfterEach
-    public void removeProjectWithProcesses() throws DAOException {
-        DerivedDataRegistry.setSynchronousLimit(DerivedDataRegistry.DEFAULT_SYNCHRONOUS_LIMIT);
-        DerivedDataRegistry.setBackgroundUpdateListener(null);
+    public void removeProjectWithProcesses() throws Exception {
+        derivations.setSynchronousLimit(DerivedDataRegistry.DEFAULT_SYNCHRONOUS_LIMIT);
+        derivations.setBackgroundUpdateListener(null);
         List<Integer> processIds = processes.stream().map(Process::getId).toList();
-        derivedProcessDAO.removeRows(processIds);
+        engine.removeDerivedData(processIds);
         processes.clear();
         // with bulk deletes, as removing the processes one by one would save them again through the project
         try (Session session = HibernateUtil.getSession()) {
@@ -91,65 +93,62 @@ public class DerivedDataChangeDetectorIT {
     }
 
     @Test
-    public void shouldDeriveRenamedProjectSynchronouslyUpToTheLimit() throws DAOException {
-        DerivedDataRegistry.setSynchronousLimit(3);
+    public void shouldDeriveRenamedProjectSynchronouslyUpToTheLimit() throws Exception {
+        derivations.setSynchronousLimit(3);
 
         renameProject("New Name");
 
         for (Process process : processes) {
-            DerivedProcess row = derivedProcessDAO.getById(process.getId());
-            assertTrue(row.getTokens().contains("newname"), row.getTokens());
-            assertFalse(row.isDerivedStale());
+            assertTrue(tokensOf(process).contains("newname"), tokensOf(process));
+            assertFalse(engine.getState(process.getId()).isStale());
         }
-        assertTrue(notifiedDaos.isEmpty(), "Synchronous updates must not start the background job");
+        assertTrue(notifiedEngines.isEmpty(), "Synchronous updates must not start the background job");
     }
 
     @Test
-    public void shouldDeriveRenamedProjectInBackgroundAboveTheLimit() throws DAOException {
-        DerivedDataRegistry.setSynchronousLimit(2);
+    public void shouldDeriveRenamedProjectInBackgroundAboveTheLimit() throws Exception {
+        derivations.setSynchronousLimit(2);
 
         renameProject("New Name");
 
         for (Process process : processes) {
-            DerivedProcess row = derivedProcessDAO.getById(process.getId());
             // the rows keep their old data until the background job derives them
-            assertTrue(row.getTokens().contains("oldname"), row.getTokens());
-            assertTrue(row.isDerivedStale());
+            assertTrue(tokensOf(process).contains("oldname"), tokensOf(process));
+            assertTrue(engine.getState(process.getId()).isStale());
         }
-        assertEquals(List.of(derivedProcessDAO), notifiedDaos);
+        assertEquals(List.of(engine), notifiedEngines);
     }
 
     @Test
-    public void shouldNotUpdateProcessesIfProjectTitleIsUnchanged() throws DAOException {
-        DerivedDataRegistry.setSynchronousLimit(0);
+    public void shouldNotUpdateProcessesIfProjectTitleIsUnchanged() throws Exception {
+        derivations.setSynchronousLimit(0);
         Date derivedBefore = derivedAt(processes.get(0));
 
         Project stored = projectDAO.getById(project.getId());
         stored.setActive(!stored.isActive());
         projectDAO.save(stored);
 
-        assertEquals(0, derivedProcessDAO.countStale());
+        assertEquals(0, engine.countStale());
         assertEquals(derivedBefore, derivedAt(processes.get(0)));
-        assertTrue(notifiedDaos.isEmpty());
+        assertTrue(notifiedEngines.isEmpty());
     }
 
     @Test
-    public void shouldDeriveSingleProcessSynchronouslyRegardlessOfTheLimit() throws DAOException {
-        DerivedDataRegistry.setSynchronousLimit(0);
+    public void shouldDeriveSingleProcessSynchronouslyRegardlessOfTheLimit() throws Exception {
+        derivations.setSynchronousLimit(0);
         Process process = processes.get(0);
         process.setTitle("Renamed_Process");
 
         processDAO.save(process);
 
-        DerivedProcess row = derivedProcessDAO.getById(process.getId());
-        assertTrue(row.getTokens().contains("_renamed"), row.getTokens());
-        assertFalse(row.isDerivedStale());
-        assertTrue(notifiedDaos.isEmpty());
+        assertTrue(tokensOf(process).contains("_renamed"), tokensOf(process));
+        assertFalse(engine.getState(process.getId()).isStale());
+        assertTrue(notifiedEngines.isEmpty());
     }
 
     @Test
     public void shouldDeriveOnlyProcessesAddedToOrRemovedFromBatch() throws Exception {
-        DerivedDataRegistry.setSynchronousLimit(0);
+        derivations.setSynchronousLimit(0);
         Batch batch = new Batch();
         batch.setTitle("Shelf Seven");
         batch.getProcesses().add(processes.get(0));
@@ -165,8 +164,8 @@ public class DerivedDataChangeDetectorIT {
 
             // all three changed membership, with an unchanged title
             assertEquals(List.of(processes.get(0).getId(), processes.get(1).getId(), processes.get(2).getId()),
-                derivedProcessDAO.getIdsOfStaleRows(0, 10));
-            derivedProcessDAO.derive(derivedProcessDAO.getIdsOfStaleRows(0, 10));
+                engine.getStaleKeys(0, 10));
+            engine.derive(engine.getStaleKeys(0, 10));
             assertFalse(tokensOf(processes.get(0)).contains("shelfseven"));
             assertTrue(tokensOf(processes.get(1)).contains("shelfseven"));
 
@@ -174,7 +173,7 @@ public class DerivedDataChangeDetectorIT {
             batch.getProcesses().remove(1);
             batchDAO.save(batch);
             // only the removed process, which as a single row is derived synchronously
-            assertEquals(List.of(), derivedProcessDAO.getIdsOfStaleRows(0, 10));
+            assertEquals(List.of(), engine.getStaleKeys(0, 10));
             assertFalse(tokensOf(processes.get(2)).contains("shelfseven"));
             assertTrue(tokensOf(processes.get(1)).contains("shelfseven"));
         } finally {
@@ -185,7 +184,7 @@ public class DerivedDataChangeDetectorIT {
     }
 
     @Test
-    public void shouldDeriveProcessOfSavedAndRemovedComment() throws DAOException {
+    public void shouldDeriveProcessOfSavedAndRemovedComment() throws Exception {
         Process process = processes.get(0);
         Comment comment = new Comment();
         comment.setMessage("Pergament damaged");
@@ -222,18 +221,21 @@ public class DerivedDataChangeDetectorIT {
     }
 
     @Test
-    public void shouldRemoveRowOfRemovedProcess() throws DAOException {
+    public void shouldRemoveRowOfRemovedProcess() throws Exception {
         Process process = processes.remove(2);
 
         processDAO.remove(process.getId());
 
-        assertNull(derivedProcessDAO.getById(process.getId()));
+        assertNull(engine.getState(process.getId()));
+        try (Session session = HibernateUtil.getSession()) {
+            assertNull(session.get(DerivedProcessIndex.class, process.getId()));
+        }
     }
 
     /**
      * Renames the test project and saves it.
      */
-    private void renameProject(String title) throws DAOException {
+    private void renameProject(String title) throws Exception {
         Project stored = projectDAO.getById(project.getId());
         stored.setTitle(title);
         projectDAO.save(stored);
@@ -242,14 +244,16 @@ public class DerivedDataChangeDetectorIT {
     /**
      * Returns the stored search tokens of a process.
      */
-    private String tokensOf(Process process) throws DAOException {
-        return derivedProcessDAO.getById(process.getId()).getTokens();
+    private String tokensOf(Process process) {
+        try (Session session = HibernateUtil.getSession()) {
+            return session.get(DerivedProcessIndex.class, process.getId()).getTokens();
+        }
     }
 
     /**
      * Returns when the row of a process was derived.
      */
-    private Date derivedAt(Process process) throws DAOException {
-        return derivedProcessDAO.getById(process.getId()).getDerivedAt();
+    private Date derivedAt(Process process) throws Exception {
+        return engine.getState(process.getId()).getDerivedAt();
     }
 }

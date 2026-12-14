@@ -25,18 +25,19 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.kitodo.data.database.beans.DerivedProcess;
+import org.kitodo.data.database.beans.DerivationState;
+import org.kitodo.data.database.beans.DerivedProcessIndex;
 import org.kitodo.data.database.beans.Process;
+import org.kitodo.data.database.derived.DerivationEngine;
 import org.kitodo.data.database.exceptions.DAOException;
-import org.kitodo.data.database.persistence.DerivedDAO;
-import org.kitodo.data.database.persistence.DerivedDataRegistry;
 import org.kitodo.production.services.ServiceManager;
+import org.kitodo.production.services.derived.ProcessIndexTestData;
 import org.kitodo.selenium.testframework.BaseTestSelenium;
 import org.kitodo.selenium.testframework.Pages;
 
 public class DerivedDataST extends BaseTestSelenium {
 
-    private final DerivedDAO<DerivedProcess> derivedProcessDAO = DerivedDataRegistry.getDao(DerivedProcess.class);
+    private final DerivationEngine<DerivedProcessIndex> engine = ProcessIndexTestData.getEngine();
 
     @BeforeEach
     public void login() throws Exception {
@@ -60,8 +61,8 @@ public class DerivedDataST extends BaseTestSelenium {
         await("Wait for all rows to be derived again").pollInterval(1, TimeUnit.SECONDS)
                 .atMost(60, TimeUnit.SECONDS).ignoreExceptions()
                 .until(() -> allRowsDerivedSince(processIds, started));
-        assertEquals(0, derivedProcessDAO.countOutdatedOrStale());
-        assertEquals(0, derivedProcessDAO.countWithoutRow());
+        assertEquals(0, engine.countOutdatedOrStale());
+        assertEquals(0, engine.countMissing());
         await("Wait for the derived data tab to show the rebuild as complete").pollInterval(1, TimeUnit.SECONDS)
                 .atMost(30, TimeUnit.SECONDS).ignoreExceptions()
                 .until(() -> Pages.getSystemPage().isDerivedProcessDataShownAsComplete());
@@ -73,8 +74,8 @@ public class DerivedDataST extends BaseTestSelenium {
      */
     private boolean allRowsDerivedSince(List<Integer> processIds, Date started) throws DAOException {
         for (Integer processId : processIds) {
-            DerivedProcess row = derivedProcessDAO.getById(processId);
-            if (Objects.isNull(row) || row.getDerivedAt().before(started)) {
+            DerivationState state = engine.getState(processId);
+            if (Objects.isNull(state) || state.getDerivedAt().before(started)) {
                 return false;
             }
         }

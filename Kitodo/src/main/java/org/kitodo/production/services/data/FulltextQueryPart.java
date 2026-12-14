@@ -20,7 +20,7 @@ import org.kitodo.data.database.derived.ProcessTokens;
 
 /**
  * A portion of the filter entered by the user that is resolved through the
- * fulltext column {@code derived_process.tokens}. The search words are
+ * fulltext column {@code derived_process_index.tokens}. The search words are
  * normalized in the same way as the stored tokens, see {@link ProcessTokens}.
  *
  * <p>

@@ -31,17 +31,20 @@ import org.apache.logging.log4j.Logger;
 import org.hibernate.Hibernate;
 import org.hibernate.StatelessSession;
 import org.kitodo.data.database.beans.BaseBean;
+import org.kitodo.data.database.derived.Derivation;
 import org.kitodo.data.database.derived.DerivationDependency;
+import org.kitodo.data.database.derived.DerivationEngine;
 import org.kitodo.data.database.exceptions.DAOException;
 
 /**
- * Finds out which derived rows a save or removal in {@link BaseDAO} affects, and
- * has them derived again through the {@link DerivedDataRegistry}: up to a few
- * synchronously, more in the background.
+ * Finds out which derived data a save or removal in {@link BaseDAO} affects, and
+ * has it derived again through the {@link DerivedDataRegistry}: up to a few
+ * sources synchronously, more in the background.
  *
  * <p>
- * Which data a derived table depends on is declared by its derivation, see
- * {@link org.kitodo.data.database.derived.Derivation#getDependencies()}. For a
+ * This concerns the derivations whose sources are database rows, see
+ * {@link Derivation}. Which data of other entities such a derivation
+ * depends on is declared with {@link Derivation#getDependencies()}. For a
  * saved entity with such a dependency, the declared attributes are read before
  * and after the save, and the source rows are derived again only if they have
  * changed, or if source rows were added to or removed from the entity, such as
@@ -76,8 +79,8 @@ final class DerivedDataChangeDetector {
     private final Class<?> entityClass;
     private final List<?> savedObjects;
     private final List<Integer> idsBefore;
-    private final List<DerivedDAO<?>> sourceDaos;
-    private final Map<DerivationDependency, DerivedDAO<?>> dependentDaos;
+    private final List<DerivationEngine<?>> sourceEngines;
+    private final Map<DerivationDependency, DerivationEngine<?>> dependentEngines;
     private final Map<DerivationDependency, Map<Integer, List<Object>>> dependencyValuesBefore = new IdentityHashMap<>();
     private final Map<DerivationDependency, Map<Integer, Set<Integer>>> sourceLinksBefore = new IdentityHashMap<>();
     private boolean beforeUnknown;
@@ -86,12 +89,12 @@ final class DerivedDataChangeDetector {
      * Creates a detector, see {@link #createForEntityClass(Class, List, List)}.
      */
     private DerivedDataChangeDetector(Class<?> entityClass, List<?> objects, List<Integer> idsBefore,
-            List<DerivedDAO<?>> sourceDaos, Map<DerivationDependency, DerivedDAO<?>> dependencies) {
+            List<DerivationEngine<?>> sourceEngines, Map<DerivationDependency, DerivationEngine<?>> dependencies) {
         this.entityClass = entityClass;
         this.savedObjects = objects;
         this.idsBefore = idsBefore;
-        this.sourceDaos = sourceDaos;
-        this.dependentDaos = dependencies;
+        this.sourceEngines = sourceEngines;
+        this.dependentEngines = dependencies;
     }
 
     /**
@@ -139,19 +142,23 @@ final class DerivedDataChangeDetector {
      */
     private static DerivedDataChangeDetector createForEntityClass(Class<?> entityClass, List<?> objects,
             List<Integer> ids) {
-        List<DerivedDAO<?>> sourceDaos = DerivedDataRegistry.getAllForSource(entityClass);
-        Map<DerivationDependency, DerivedDAO<?>> dependencies = new IdentityHashMap<>();
-        for (DerivedDAO<?> dao : DerivedDataRegistry.getAllDaos()) {
-            for (DerivationDependency dependency : dao.getDerivation().getDependencies()) {
+        List<DerivationEngine<?>> sourceEngines = new ArrayList<>();
+        Map<DerivationDependency, DerivationEngine<?>> dependencies = new IdentityHashMap<>();
+        for (DerivationEngine<?> engine : DerivedDataRegistry.getDerivations().getAllEngines()) {
+            Derivation<?> derivation = engine.getDerivation();
+            if (derivation.getSourceClass().equals(entityClass)) {
+                sourceEngines.add(engine);
+            }
+            for (DerivationDependency dependency : derivation.getDependencies()) {
                 if (dependency.entityClass().equals(entityClass)) {
-                    dependencies.put(dependency, dao);
+                    dependencies.put(dependency, engine);
                 }
             }
         }
-        if (sourceDaos.isEmpty() && dependencies.isEmpty()) {
+        if (sourceEngines.isEmpty() && dependencies.isEmpty()) {
             return NONE;
         }
-        return new DerivedDataChangeDetector(entityClass, objects, ids, sourceDaos, dependencies);
+        return new DerivedDataChangeDetector(entityClass, objects, ids, sourceEngines, dependencies);
     }
 
     /**
@@ -160,11 +167,11 @@ final class DerivedDataChangeDetector {
      * after it.
      */
     private void readDependencyValuesBefore(boolean removal) {
-        if (dependentDaos.isEmpty() || idsBefore.isEmpty()) {
+        if (dependentEngines.isEmpty() || idsBefore.isEmpty()) {
             return;
         }
         try {
-            for (DerivationDependency dependency : dependentDaos.keySet()) {
+            for (DerivationDependency dependency : dependentEngines.keySet()) {
                 if (!removal) {
                     dependencyValuesBefore.put(dependency, readDependencyValues(dependency, idsBefore));
                 }
@@ -188,16 +195,17 @@ final class DerivedDataChangeDetector {
             return;
         }
         try {
+            DerivedDataRegistry derivations = DerivedDataRegistry.getDerivations();
             List<Integer> ids = getEntityIds(savedObjects);
-            for (DerivedDAO<?> dao : sourceDaos) {
-                DerivedDataRegistry.deriveSynchronouslyOrInBackground(dao, ids);
+            for (DerivationEngine<?> engine : sourceEngines) {
+                derivations.deriveSynchronouslyOrInBackground(engine, ids);
             }
-            for (Map.Entry<DerivationDependency, DerivedDAO<?>> entry : dependentDaos.entrySet()) {
+            for (Map.Entry<DerivationDependency, DerivationEngine<?>> entry : dependentEngines.entrySet()) {
                 Set<Integer> affected = findAffected(entry.getKey(), ids);
                 if (!affected.isEmpty()) {
-                    logger.debug("Saving {} {} affects {} rows of {}", entityClass.getSimpleName(), ids,
-                        affected.size(), entry.getValue().getTableName());
-                    DerivedDataRegistry.deriveSynchronouslyOrInBackground(entry.getValue(), affected);
+                    logger.debug("Saving {} {} affects {} sources of {} data", entityClass.getSimpleName(), ids,
+                        affected.size(), entry.getValue().getName());
+                    derivations.deriveSynchronouslyOrInBackground(entry.getValue(), affected);
                 }
             }
         } catch (PersistenceException | IllegalArgumentException | IllegalStateException e) {
@@ -207,26 +215,25 @@ final class DerivedDataChangeDetector {
     }
 
     /**
-     * Removes the derived rows of removed source rows, and derives the source rows
+     * Removes the derived data of removed source rows, and derives the source rows
      * again that depended on a removed entity. Never fails: errors are logged.
      */
     void afterRemove() {
         if (this == NONE) {
             return;
         }
-        for (DerivedDAO<?> dao : sourceDaos) {
+        for (DerivationEngine<?> engine : sourceEngines) {
             try {
-                // on MariaDB, the foreign key already removes the rows; this is for H2 in the tests
-                dao.removeRows(idsBefore);
+                engine.removeDerivedData(idsBefore);
             } catch (DAOException | RuntimeException e) {
-                logger.error("Cannot remove the rows of {} for {} {}", dao.getTableName(),
-                    entityClass.getSimpleName(), idsBefore, e);
+                logger.error("Cannot remove the {} data of {} {}", engine.getName(), entityClass.getSimpleName(),
+                    idsBefore, e);
             }
         }
-        for (Map.Entry<DerivationDependency, DerivedDAO<?>> entry : dependentDaos.entrySet()) {
+        for (Map.Entry<DerivationDependency, DerivationEngine<?>> entry : dependentEngines.entrySet()) {
             Set<Integer> affected = new LinkedHashSet<>();
             sourceLinksBefore.getOrDefault(entry.getKey(), Map.of()).values().forEach(affected::addAll);
-            DerivedDataRegistry.deriveSynchronouslyOrInBackground(entry.getValue(), affected);
+            DerivedDataRegistry.getDerivations().deriveSynchronouslyOrInBackground(entry.getValue(), affected);
         }
     }
 

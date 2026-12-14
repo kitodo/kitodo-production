@@ -18,9 +18,9 @@ import java.util.concurrent.TimeUnit;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.kitodo.data.database.beans.DerivedProcess;
+import org.kitodo.data.database.derived.DerivationEngine;
+import org.kitodo.data.database.derived.ProcessIndexDerivation;
 import org.kitodo.data.database.exceptions.DAOException;
-import org.kitodo.data.database.persistence.DerivedDAO;
 import org.kitodo.data.database.persistence.DerivedDataRegistry;
 
 /**
@@ -78,10 +78,10 @@ public class SearchIndexHealthMonitor {
             return thread;
         });
         lastRecountStartNanos = System.nanoTime() - TimeUnit.MILLISECONDS.toNanos(MIN_INTERVAL_MILLIS);
-        DerivedDAO<DerivedProcess> processDao = getProcessDao();
-        DerivedDataRegistry.setRowsChangedListener(dao -> {
-            // changes of other derived tables do not affect the search
-            if (dao == processDao) {
+        DerivationEngine<?> searchEngine = getProcessIndexEngine();
+        DerivedDataRegistry.getDerivations().setDerivedDataChangedListener(engine -> {
+            // changes of other derived data do not affect the search
+            if (engine == searchEngine) {
                 requestRecount();
             }
         });
@@ -95,7 +95,7 @@ public class SearchIndexHealthMonitor {
         if (Objects.isNull(executor)) {
             return;
         }
-        DerivedDataRegistry.setRowsChangedListener(null);
+        DerivedDataRegistry.getDerivations().setDerivedDataChangedListener(null);
         executor.shutdownNow();
         executor = null;
         recountScheduled = false;
@@ -146,13 +146,13 @@ public class SearchIndexHealthMonitor {
      *             if the database cannot be accessed
      */
     static SearchIndexHealth countProcessRows() throws DAOException {
-        DerivedDAO<DerivedProcess> dao = getProcessDao();
-        long processCount = dao.countSourceRows();
-        long pendingCount = Math.max(0, processCount - dao.countRows()) + dao.countOutdatedOrStale();
-        return new SearchIndexHealth(processCount, pendingCount, dao.countIncomplete());
+        DerivationEngine<?> engine = getProcessIndexEngine();
+        long processCount = engine.countSources();
+        long pendingCount = Math.max(0, processCount - engine.countDerived()) + engine.countOutdatedOrStale();
+        return new SearchIndexHealth(processCount, pendingCount, engine.countIncomplete());
     }
 
-    private static DerivedDAO<DerivedProcess> getProcessDao() {
-        return DerivedDataRegistry.getDao(DerivedProcess.class);
+    private static DerivationEngine<?> getProcessIndexEngine() {
+        return DerivedDataRegistry.getDerivations().getEngineByName(ProcessIndexDerivation.NAME);
     }
 }

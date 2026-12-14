@@ -39,7 +39,7 @@ import org.kitodo.config.KitodoConfig;
 
 /**
  * Builds the search tokens of a process for the column
- * {@code derived_process.tokens}, which has a FULLTEXT index on MariaDB.
+ * {@code derived_process_index.tokens}, which has a FULLTEXT index on MariaDB.
  *
  * <p>
  * Token scheme. All text is normalized to NFC, lower-cased and split at every
@@ -89,7 +89,7 @@ import org.kitodo.config.KitodoConfig;
  *
  * <p>
  * When the token scheme changes, increase
- * {@link org.kitodo.data.database.beans.DerivedProcess#CURRENT_VERSION}, so
+ * {@link ProcessIndexDerivation#CURRENT_VERSION}, so
  * that existing rows are regenerated.
  *
  * <p>
@@ -524,7 +524,7 @@ public final class ProcessTokens {
             // detected later
             metaXmlMtime = getModificationTime(path);
             if (Objects.isNull(metaXmlMtime)) {
-                // a warning, not an error: the fingerprint check derives the row
+                // a warning, not an error: the check for changed files derives the row
                 // again when the file appears
                 logger.debug("No metadata file for process {}: {}", processId, path);
                 warnings.add("no meta.xml file: " + path);

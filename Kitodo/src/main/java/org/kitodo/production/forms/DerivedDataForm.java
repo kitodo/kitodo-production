@@ -30,14 +30,15 @@ import jakarta.inject.Named;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.kitodo.data.database.beans.Process;
+import org.kitodo.data.database.derived.DerivationEngine;
 import org.kitodo.data.database.enums.DerivationStatus;
 import org.kitodo.data.database.exceptions.DAOException;
-import org.kitodo.data.database.persistence.DerivedDAO;
 import org.kitodo.production.helper.Helper;
 import org.kitodo.production.helper.LocaleHelper;
 import org.kitodo.production.model.LazyDerivedDataProblemModel;
 import org.kitodo.production.services.ServiceManager;
 import org.kitodo.production.services.derived.BufferPoolCheck;
+import org.kitodo.production.services.derived.DerivationJob;
 import org.kitodo.production.services.derived.DerivationScope;
 import org.kitodo.production.services.derived.DerivationSpeed;
 import org.kitodo.production.services.derived.DerivedDataJob;
@@ -45,7 +46,6 @@ import org.kitodo.production.services.derived.DerivedDataJobStatus;
 import org.kitodo.production.services.derived.DerivedDataRunRequest;
 import org.kitodo.production.services.derived.DerivedDataService;
 import org.kitodo.production.services.derived.DerivedDataServicePhase;
-import org.kitodo.production.services.derived.DerivedTableJob;
 
 /**
  * Backing bean of the tab that shows the state of the derived data, such as the
@@ -99,19 +99,20 @@ public class DerivedDataForm implements Serializable {
         List<DerivedDataJob> jobs = getDerivedDataService().getJobs();
         for (int i = 0; i < jobs.size(); i++) {
             DerivedDataJob job = jobs.get(i);
-            if (job instanceof DerivedTableJob tableJob) {
-                DerivedDAO<?> dao = tableJob.getDerivedDao();
+            if (job instanceof DerivationJob derivationJob) {
+                DerivationEngine<?> engine = derivationJob.getDerivationEngine();
                 DerivedDataFormRow row = new DerivedDataFormRow(i,
-                        Helper.getTranslation("derivedData.table." + dao.getDerivation().getName()), true);
+                        Helper.getTranslation("derivedData.derivation." + engine.getName()), true);
                 try {
-                    Map<DerivationStatus, Long> counts = dao.countByStatus();
+                    Map<DerivationStatus, Long> counts = engine.countByStatus();
                     row.setCounts(counts.getOrDefault(DerivationStatus.OK, 0L),
                         counts.getOrDefault(DerivationStatus.DEGRADED, 0L),
-                        counts.getOrDefault(DerivationStatus.FAILED, 0L), dao.countCompleteWithWarnings(),
-                        dao.countWithoutRow(), dao.countOutdated(), dao.countStale(), dao.countOutdatedOrStale());
+                        counts.getOrDefault(DerivationStatus.FAILED, 0L), engine.countCompleteWithWarnings(),
+                        engine.countMissing(), engine.countOutdated(), engine.countStale(),
+                        engine.countOutdatedOrStale());
                     if (row.getProblemCount() > 0) {
-                        row.setProblems(new LazyDerivedDataProblemModel(dao.getDerivation().getBeanClass(),
-                                row.getProblemCount(), getPreviousProblems(i)));
+                        row.setProblems(new LazyDerivedDataProblemModel(engine.getName(), row.getProblemCount(),
+                                getPreviousProblems(i)));
                     }
                 } catch (DAOException | RuntimeException e) {
                     logger.error("Cannot count the rows of {}", job.getName(), e);
@@ -231,8 +232,8 @@ public class DerivedDataForm implements Serializable {
      * @return whether the source rows are processes
      */
     public boolean isProcessTable(DerivedDataFormRow row) {
-        return getJobOfRow(row) instanceof DerivedTableJob tableJob
-                && tableJob.getDerivedDao().getDerivation().getSourceClass().equals(Process.class);
+        return getJobOfRow(row) instanceof DerivationJob derivationJob
+                && derivationJob.getDerivationEngine().getDerivation().getSourceClass().equals(Process.class);
     }
 
     /**
@@ -372,7 +373,7 @@ public class DerivedDataForm implements Serializable {
         }
         DerivedDataService service = getDerivedDataService();
         return service.isRunning(job) || service.isQueued(job)
-                || (job instanceof DerivedTableJob tableJob && tableJob.isFullRebuildRequested());
+                || (job instanceof DerivationJob derivationJob && derivationJob.isFullRebuildRequested());
     }
 
     /**
@@ -476,11 +477,12 @@ public class DerivedDataForm implements Serializable {
         if (!isJobControlAllowed()) {
             return;
         }
-        if (getJobOfRow(row) instanceof DerivedTableJob tableJob) {
-            logger.info("Full rebuild of {} ({}) requested by {}", tableJob.getName(), speed,
+        if (getJobOfRow(row) instanceof DerivationJob derivationJob) {
+            logger.info("Full rebuild of {} ({}) requested by {}", derivationJob.getName(), speed,
                 ServiceManager.getUserService().getCurrentUser().getFullName());
-            tableJob.requestFullRebuild();
-            getDerivedDataService().runNow(tableJob, new DerivedDataRunRequest(speed, DerivationScope.FULL_CHECK));
+            derivationJob.requestFullRebuild();
+            getDerivedDataService().runNow(derivationJob,
+                new DerivedDataRunRequest(speed, DerivationScope.FULL_CHECK));
             Helper.setMessage("derivedData.rebuildQueued");
         }
     }
@@ -503,8 +505,8 @@ public class DerivedDataForm implements Serializable {
             return;
         }
         boolean cancelled = getDerivedDataService().cancelJob(job);
-        if (job instanceof DerivedTableJob tableJob && tableJob.isFullRebuildRequested()) {
-            tableJob.cancelFullRebuildRequest();
+        if (job instanceof DerivationJob derivationJob && derivationJob.isFullRebuildRequested()) {
+            derivationJob.cancelFullRebuildRequest();
             cancelled = true;
         }
         if (cancelled) {
@@ -593,7 +595,7 @@ public class DerivedDataForm implements Serializable {
         if (service.isQueued(job)) {
             return Helper.getTranslation("derivedData.state.queued");
         }
-        if (job instanceof DerivedTableJob tableJob && tableJob.isFullRebuildRequested()) {
+        if (job instanceof DerivationJob derivationJob && derivationJob.isFullRebuildRequested()) {
             return Helper.getTranslation("derivedData.state.rebuildRequested");
         }
         return "";

@@ -26,17 +26,17 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.kitodo.MockDatabase;
-import org.kitodo.data.database.beans.DerivedProcess;
+import org.kitodo.data.database.beans.DerivationState;
+import org.kitodo.data.database.beans.DerivedProcessIndex;
 import org.kitodo.data.database.beans.Process;
+import org.kitodo.data.database.derived.DerivationEngine;
 import org.kitodo.data.database.derived.ProcessTokens;
 import org.kitodo.data.database.enums.DerivationStatus;
-import org.kitodo.data.database.persistence.DerivedDAO;
-import org.kitodo.data.database.persistence.DerivedDataRegistry;
 import org.kitodo.production.services.ServiceManager;
 
-public class DerivedTableJobIT {
+public class DerivationJobIT {
 
-    private final DerivedDAO<DerivedProcess> derivedProcessDAO = DerivedDataRegistry.getDao(DerivedProcess.class);
+    private final DerivationEngine<DerivedProcessIndex> engine = ProcessIndexTestData.getEngine();
 
     @BeforeAll
     public static void prepareDatabase() throws Exception {
@@ -54,27 +54,27 @@ public class DerivedTableJobIT {
         assertTrue(DerivedDataService.getInstance().checkBufferPool().isEmpty());
         assertTrue(DerivedDataService.getInstance().checkStopwords().isEmpty());
         // nor a fulltext index that needs a clean-up after a full rebuild
-        assertFalse(derivedProcessDAO.cleanUpFulltextIndex());
+        assertFalse(engine.optimizeOutputs());
     }
 
     @Test
     public void shouldCreateMissingRowsAndRebuildAllRowsOnRequest() throws Exception {
         List<Integer> processIds = ServiceManager.getProcessService().getAll().stream().map(Process::getId).toList();
         assertFalse(processIds.isEmpty());
-        derivedProcessDAO.removeRows(processIds);
-        assertEquals(processIds.size(), derivedProcessDAO.countWithoutRow());
+        engine.removeDerivedData(processIds);
+        assertEquals(processIds.size(), engine.countMissing());
 
-        DerivedTableJob job = new DerivedTableJob(derivedProcessDAO, null);
+        DerivationJob job = new DerivationJob(engine, null);
         job.run(new DerivedDataJobContext(500, 100, 1, 60));
-        assertEquals(0, derivedProcessDAO.countWithoutRow());
-        assertEquals(processIds.size(), derivedProcessDAO.countRows());
+        assertEquals(0, engine.countMissing());
+        assertEquals(processIds.size(), engine.countDerived());
 
         job.requestFullRebuild();
         assertTrue(job.isFullRebuildRequested());
         DerivedDataJobContext context = new DerivedDataJobContext(500, 100, 1, 60);
         job.run(context);
         assertFalse(job.isFullRebuildRequested());
-        assertEquals(0, derivedProcessDAO.countOutdatedOrStale());
+        assertEquals(0, engine.countOutdatedOrStale());
         assertTrue(context.getProcessedCount() >= processIds.size(),
             "All rows must be derived again, but only " + context.getProcessedCount() + " were");
     }
@@ -82,21 +82,20 @@ public class DerivedTableJobIT {
     @Test
     public void shouldDeriveDegradedAndFailedRowsAgain() throws Exception {
         List<Integer> processIds = ServiceManager.getProcessService().getAll().stream().map(Process::getId).toList();
-        new DerivedTableJob(derivedProcessDAO, null).run(new DerivedDataJobContext(500, 100, 1, 60));
+        new DerivationJob(engine, null).run(new DerivedDataJobContext(500, 100, 1, 60));
         int degradedId = processIds.get(0);
         int failedId = processIds.get(1);
         // as if a file could not be read for a moment
-        derivedProcessDAO.save(new DerivedProcess(degradedId, "stale", null, List.of("cannot read meta.xml for a moment")));
-        derivedProcessDAO.save(DerivedProcess.createFailed(failedId, "IllegalStateException: temporary"));
-        assertEquals(List.of(degradedId, failedId), derivedProcessDAO.getIdsOfIncompleteRows(0, Integer.MAX_VALUE).stream()
+        ProcessIndexTestData.storeTokens(degradedId, "stale", List.of("cannot read meta.xml for a moment"));
+        ProcessIndexTestData.storeFailure(failedId, "IllegalStateException: temporary");
+        assertEquals(List.of(degradedId, failedId), engine.getIncompleteKeys(0, Integer.MAX_VALUE).stream()
                 .filter(id -> id == degradedId || id == failedId).toList());
 
-        new DerivedTableJob(derivedProcessDAO, null).run(new DerivedDataJobContext(500, 100, 1, 60));
+        new DerivationJob(engine, null).run(new DerivedDataJobContext(500, 100, 1, 60));
 
-        DerivedProcess degraded = derivedProcessDAO.getById(degradedId);
-        assertNotEquals("stale", degraded.getTokens());
-        assertNotEquals("cannot read meta.xml for a moment", degraded.getDerivedError());
-        assertNotEquals("IllegalStateException: temporary", derivedProcessDAO.getById(failedId).getDerivedError());
+        assertNotEquals("stale", ProcessIndexTestData.getTokens(degradedId));
+        assertNotEquals("cannot read meta.xml for a moment", engine.getState(degradedId).getError());
+        assertNotEquals("IllegalStateException: temporary", engine.getState(failedId).getError());
     }
 
     @Test
@@ -106,22 +105,21 @@ public class DerivedTableJobIT {
                 .findFirst().orElseThrow();
         Path metaXml = ProcessTokens.getMetaXmlPath(withoutFileId);
         boolean directoryCreated = !Files.exists(metaXml.getParent());
-        new DerivedTableJob(derivedProcessDAO, null).run(new DerivedDataJobContext(500, 100, 1, 60));
+        new DerivationJob(engine, null).run(new DerivedDataJobContext(500, 100, 1, 60));
         try {
-            DerivedProcess row = derivedProcessDAO.getById(withoutFileId);
-            assertEquals(DerivationStatus.OK, row.getDerivedStatus(), row.getDerivedError());
-            assertTrue(row.getDerivedWarning().contains("no meta.xml file"), row.getDerivedWarning());
+            DerivationState state = engine.getState(withoutFileId);
+            assertEquals(DerivationStatus.OK, state.getStatus(), state.getError());
+            assertTrue(state.getWarning().contains("no meta.xml file"), state.getWarning());
             // complete with a warning: not derived again by every full check
-            assertFalse(derivedProcessDAO.getIdsOfIncompleteRows(0, Integer.MAX_VALUE).contains(withoutFileId));
+            assertFalse(engine.getIncompleteKeys(0, Integer.MAX_VALUE).contains(withoutFileId));
 
             Files.createDirectories(metaXml.getParent());
             Files.writeString(metaXml, "<mets:mets xmlns:mets=\"http://www.loc.gov/METS/\"/>");
-            new DerivedTableJob(derivedProcessDAO, null).run(new DerivedDataJobContext(500, 100, 1, 60));
+            new DerivationJob(engine, null).run(new DerivedDataJobContext(500, 100, 1, 60));
 
-            // the fingerprint check has found the new file
-            row = derivedProcessDAO.getById(withoutFileId);
-            assertNotNull(row.getMetaXmlMtime());
-            assertNull(row.getDerivedWarning());
+            // the check for changed files has found the new file
+            state = engine.getState(withoutFileId);
+            assertNull(state.getWarning());
         } finally {
             Files.deleteIfExists(metaXml);
             if (directoryCreated) {
@@ -133,23 +131,40 @@ public class DerivedTableJobIT {
     @Test
     public void shouldDeriveOnlyPendingRowsWhenStartedByChanges() throws Exception {
         List<Integer> processIds = ServiceManager.getProcessService().getAll().stream().map(Process::getId).toList();
-        new DerivedTableJob(derivedProcessDAO, null).run(new DerivedDataJobContext(500, 100, 1, 60));
+        new DerivationJob(engine, null).run(new DerivedDataJobContext(500, 100, 1, 60));
         int degradedId = processIds.get(0);
         int staleId = processIds.get(1);
-        derivedProcessDAO.save(new DerivedProcess(degradedId, "degraded", null, List.of("cannot read meta.xml for a moment")));
-        derivedProcessDAO.save(new DerivedProcess(staleId, "old project title", null));
-        derivedProcessDAO.markStale(List.of(staleId));
+        ProcessIndexTestData.storeTokens(degradedId, "degraded", List.of("cannot read meta.xml for a moment"));
+        ProcessIndexTestData.storeTokens(staleId, "old project title", List.of());
+        engine.markStale(List.of(staleId));
 
-        new DerivedTableJob(derivedProcessDAO, null).run(new DerivedDataJobContext(500, 100, 1, 60,
+        new DerivationJob(engine, null).run(new DerivedDataJobContext(500, 100, 1, 60,
                 DerivedDataRunRequest.PENDING_CHANGES));
 
-        DerivedProcess stale = derivedProcessDAO.getById(staleId);
-        assertNotEquals("old project title", stale.getTokens());
-        assertFalse(stale.isDerivedStale());
+        assertNotEquals("old project title", ProcessIndexTestData.getTokens(staleId));
+        assertFalse(engine.getState(staleId).isStale());
         // incomplete rows are only tried again by a full check
-        assertEquals("degraded", derivedProcessDAO.getById(degradedId).getTokens());
+        assertEquals("degraded", ProcessIndexTestData.getTokens(degradedId));
 
-        new DerivedTableJob(derivedProcessDAO, null).run(new DerivedDataJobContext(500, 100, 1, 60));
-        assertNotEquals("degraded", derivedProcessDAO.getById(degradedId).getTokens());
+        new DerivationJob(engine, null).run(new DerivedDataJobContext(500, 100, 1, 60));
+        assertNotEquals("degraded", ProcessIndexTestData.getTokens(degradedId));
+    }
+
+    @Test
+    public void shouldDeriveLostTokensAgainOnlyInFullCheck() throws Exception {
+        List<Integer> processIds = ServiceManager.getProcessService().getAll().stream().map(Process::getId).toList();
+        new DerivationJob(engine, null).run(new DerivedDataJobContext(500, 100, 1, 60));
+        int lostId = processIds.get(0);
+        // like a restored backup without the derived data
+        ProcessIndexTestData.loseTokens(List.of(lostId));
+
+        new DerivationJob(engine, null).run(new DerivedDataJobContext(500, 100, 1, 60,
+                DerivedDataRunRequest.PENDING_CHANGES));
+        assertNull(ProcessIndexTestData.getTokens(lostId));
+
+        new DerivationJob(engine, null).run(new DerivedDataJobContext(500, 100, 1, 60));
+        assertNotNull(ProcessIndexTestData.getTokens(lostId));
+        assertFalse(engine.getState(lostId).isStale());
+        assertFalse(engine.hasLostOutputs());
     }
 }

@@ -28,7 +28,7 @@ import java.util.stream.Stream;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.Pair;
 import org.kitodo.data.database.beans.BaseBean;
-import org.kitodo.data.database.beans.DerivedProcess;
+import org.kitodo.data.database.beans.DerivedProcessIndex;
 import org.kitodo.data.database.beans.Process;
 import org.kitodo.data.database.beans.Role;
 import org.kitodo.data.database.beans.Task;
@@ -245,7 +245,7 @@ public class BeanQuery {
 
     /**
      * Applies the fulltext filters entered by the user. The query is joined with
-     * the derived table {@code derived_process}, and the filters become one
+     * the derived table {@code derived_process_index}, and the filters become one
      * fulltext query in boolean mode on its fulltext column. Processes that do
      * not have a row in that table yet are not found by a fulltext search; the
      * rows are created when a process is saved and by the background job.
@@ -277,7 +277,7 @@ public class BeanQuery {
             return;
         }
         innerJoins.add(
-            DerivedProcess.class.getSimpleName() 
+            DerivedProcessIndex.class.getSimpleName() 
             + ' ' + FULLTEXT_ALIAS 
             + " ON " + FULLTEXT_ALIAS
             + ".id = " + varName 

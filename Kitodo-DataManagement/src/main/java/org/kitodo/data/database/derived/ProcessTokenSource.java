@@ -16,7 +16,7 @@ import java.util.List;
 /**
  * The data of a process that its search tokens are made of, except for the
  * meta.xml file, which is read from disk. It is loaded with a few projection
- * queries for many processes at once, see {@link ProcessDerivation}.
+ * queries for many processes at once, see {@link ProcessIndexDerivation}.
  *
  * @param id
  *            process ID

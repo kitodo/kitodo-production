@@ -28,15 +28,15 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.Collectors;
 
 import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.kitodo.config.ConfigCore;
+import org.kitodo.config.KitodoConfig;
 import org.kitodo.config.enums.ParameterCore;
+import org.kitodo.data.database.derived.DerivationEngine;
 import org.kitodo.data.database.exceptions.DAOException;
-import org.kitodo.data.database.persistence.DerivedDAO;
 import org.kitodo.data.database.persistence.DerivedDataRegistry;
 import org.kitodo.data.database.persistence.InnoDbStatus;
 import org.springframework.scheduling.Trigger;
@@ -57,15 +57,17 @@ import org.springframework.scheduling.support.CronExpression;
  * current step.
  *
  * <p>
- * Every table of derived data in the {@link DerivedDataRegistry} gets a
- * {@link DerivedTableJob} with the schedule
- * {@code derivedData.background.schedule.cron}. Other jobs can be added
- * with {@link #addJob(DerivedDataJob)} before the service is started.
+ * Every derivation in the {@link DerivedDataRegistry} gets a
+ * {@link DerivationJob} with the schedule
+ * {@code derivedData.background.schedule.cron}, or its own schedule
+ * {@code derivedData.<name of the derivation>.schedule.cron}, if set. Other
+ * jobs can be added with {@link #addJob(DerivedDataJob)} before the service is
+ * started.
  *
  * <p>
  * Saving a single source row updates its derived data synchronously. Changes of
  * many source rows, such as renaming a project, only mark the rows as stale
- * (see {@link DerivedDataRegistry}); the job of the table then derives them,
+ * (see {@link DerivedDataRegistry}); the job of the derivation then derives them,
  * right away or at its next scheduled run, as set by
  * {@code derivedData.changes.startBackgroundImmediately}. The jobs also catch up on
  * everything else, such as missing rows, rows of an older version, failed or
@@ -73,7 +75,7 @@ import org.springframework.scheduling.support.CronExpression;
  *
  * <p>
  * Administrators can also run a job at once, fast or slow, or request a full
- * rebuild of a table, see {@link #runNow(DerivedDataJob, DerivedDataRunRequest)},
+ * rebuild of the data of a derivation, see {@link #runNow(DerivedDataJob, DerivedDataRunRequest)},
  * and cancel the running job, see {@link #cancelJob(DerivedDataJob)}. Without a
  * check at startup and without a schedule, jobs run only on request and for
  * changes.
@@ -160,8 +162,8 @@ public class DerivedDataService {
     }
 
     /**
-     * Adds a job of another kind than {@link DerivedTableJob}, which every
-     * derived table gets automatically. Jobs added after the service was
+     * Adds a job of another kind than {@link DerivationJob}, which every
+     * derivation gets automatically. Jobs added after the service was
      * started run from its next start.
      *
      * @param job
@@ -185,8 +187,8 @@ public class DerivedDataService {
             return Optional.empty();
         }
         long derivedDataSize = 0;
-        for (DerivedDAO<?> dao : DerivedDataRegistry.getAllDaos()) {
-            derivedDataSize += InnoDbStatus.getTableSize(dao.getTableName()).orElse(0);
+        for (String tableName : getDerivedTableNameList()) {
+            derivedDataSize += InnoDbStatus.getTableSize(tableName).orElse(0);
         }
         return Optional.of(new BufferPoolCheck(bufferPoolSize.getAsLong(), derivedDataSize));
     }
@@ -226,16 +228,16 @@ public class DerivedDataService {
     }
 
     /**
-     * Returns whether a derived table lacks more rows than users may log in
-     * with, for example if the derived data has not been built yet after an
-     * update. Then searches miss a large part of the objects. The share of the
-     * source rows that may have no derived row is set with
+     * Returns whether a derivation lacks the data of more sources than users
+     * may log in with, for example if the derived data has not been built yet
+     * after an update. Then searches miss a large part of the objects. The
+     * share of the sources that may have no derived data is set with
      * {@code derivedData.login.maxMissingPercent}. A few missing rows are normal,
      * as rows are derived after their source row has been saved.
      *
      * @return whether more rows are missing than allowed at login
      * @throws DAOException
-     *             if the database cannot be accessed
+     *             if the derived data cannot be counted
      */
     public boolean hasMoreMissingRowsThanAllowedAtLogin() throws DAOException {
         return hasMoreMissingRowsThanPercent(ConfigCore.getIntParameterOrDefaultValue(
@@ -243,24 +245,24 @@ public class DerivedDataService {
     }
 
     /**
-     * Returns whether a derived table lacks rows for more than the given share
-     * of its source rows.
+     * Returns whether a derivation lacks the data of more than the given share
+     * of its sources.
      *
      * @param maxMissingPercent
      *            share of the source rows that may have no derived row, in
      *            percent; values below 0 count as 0, values above 100 as 100
      * @return whether more rows are missing
      * @throws DAOException
-     *             if the database cannot be accessed
+     *             if the derived data cannot be counted
      */
     public boolean hasMoreMissingRowsThanPercent(int maxMissingPercent) throws DAOException {
         int allowedPercent = Math.max(0, Math.min(100, maxMissingPercent));
-        for (DerivedDAO<?> dao : DerivedDataRegistry.getAllDaos()) {
-            long sourceRows = dao.countSourceRows();
-            long missing = Math.max(0, sourceRows - dao.countRows());
+        for (DerivationEngine<?> engine : DerivedDataRegistry.getDerivations().getAllEngines()) {
+            long sourceRows = engine.countSources();
+            long missing = engine.countSourcesWithoutOutput();
             if (missing * 100 > sourceRows * allowedPercent) {
-                logger.warn("{} of {} rows of {} are missing, more than the allowed {} percent", missing,
-                    sourceRows, dao.getTableName(), allowedPercent);
+                logger.warn("{} data of {} of {} sources is missing, more than the allowed {} percent",
+                    StringUtils.capitalize(engine.getName()), missing, sourceRows, allowedPercent);
                 return true;
             }
         }
@@ -274,8 +276,19 @@ public class DerivedDataService {
      * @return comma-separated table names
      */
     public String getDerivedTableNames() {
-        return DerivedDataRegistry.getAllDaos().stream().map(DerivedDAO::getTableName)
-                .collect(Collectors.joining(", "));
+        return String.join(", ", getDerivedTableNameList());
+    }
+
+    /**
+     * Returns the names of the database tables in which the derivations store
+     * their outputs.
+     */
+    private static List<String> getDerivedTableNameList() {
+        List<String> tableNames = new ArrayList<>();
+        for (DerivationEngine<?> engine : DerivedDataRegistry.getDerivations().getAllEngines()) {
+            tableNames.addAll(engine.getDerivation().getOutputTableNames());
+        }
+        return tableNames;
     }
 
     /**
@@ -313,15 +326,17 @@ public class DerivedDataService {
             ConfigCore.getParameterOrDefaultValue(ParameterCore.DERIVED_DATA_BACKGROUND_SCHEDULE_CRON));
         boolean atStartup = ConfigCore.getBooleanParameterOrDefaultValue(
             ParameterCore.DERIVED_DATA_BACKGROUND_RUN_AT_STARTUP);
-        boolean scheduled = Objects.nonNull(checkSchedule);
+        List<DerivedDataJob> allJobs = createAllJobs(checkSchedule, true);
+        boolean scheduled = allJobs.stream().anyMatch(job -> Objects.nonNull(job.getSchedule()));
         logger.info("Background job for derived data: check at startup {}, regular checks {}",
             atStartup ? "on" : "off", scheduled ? "on" : "off");
         if (!configuredStartBackgroundImmediately && !scheduled) {
             logger.warn("Derived data of changes of more than {} rows is only updated when an administrator "
                     + "starts a check, as there are no regular checks "
-                    + "(derivedData.changes.startBackgroundImmediately=false)", DerivedDataRegistry.getSynchronousLimit());
+                    + "(derivedData.changes.startBackgroundImmediately=false)",
+                DerivedDataRegistry.getDerivations().getSynchronousLimit());
         }
-        scheduleJobs(createAllJobs(checkSchedule), atStartup, true);
+        scheduleJobs(allJobs, atStartup, true);
     }
 
     /**
@@ -439,7 +454,7 @@ public class DerivedDataService {
      */
     public synchronized List<DerivedDataJob> getJobs() {
         if (jobs.isEmpty() && Objects.isNull(scheduler)) {
-            jobs = createAllJobs(null);
+            jobs = createAllJobs(null, false);
         }
         return jobs;
     }
@@ -467,15 +482,15 @@ public class DerivedDataService {
     }
 
     /**
-     * Passes the options for reading external data to all derivations. They also
-     * apply when processes are saved.
+     * Passes the options for reading meta.xml files to the derivations that
+     * read them. They also apply when processes are saved.
      */
     private static void applyIngestOptions() {
         int threads = ConfigCore.getIntParameterOrDefaultValue(ParameterCore.DERIVED_DATA_META_XML_READ_THREADS);
         int timeoutSeconds = ConfigCore.getIntParameterOrDefaultValue(
             ParameterCore.DERIVED_DATA_META_XML_READ_TIMEOUT_SECONDS);
-        for (DerivedDAO<?> dao : DerivedDataRegistry.getAllDaos()) {
-            dao.getDerivation().setIngestOptions(threads, timeoutSeconds);
+        for (DerivationEngine<?> engine : DerivedDataRegistry.getDerivations().getAllEngines()) {
+            engine.getDerivation().setMetaXmlReadOptions(threads, timeoutSeconds);
         }
     }
 
@@ -485,40 +500,69 @@ public class DerivedDataService {
      * configured.
      */
     private void applyUpdateOptions() {
-        DerivedDataRegistry.setSynchronousLimit(
+        DerivedDataRegistry derivations = DerivedDataRegistry.getDerivations();
+        derivations.setSynchronousLimit(
             ConfigCore.getIntParameterOrDefaultValue(ParameterCore.DERIVED_DATA_CHANGES_SYNCHRONOUS_LIMIT));
         configuredStartBackgroundImmediately = ConfigCore.getBooleanParameterOrDefaultValue(
             ParameterCore.DERIVED_DATA_CHANGES_START_BACKGROUND_IMMEDIATELY);
-        DerivedDataRegistry.setBackgroundUpdateListener(this::rowsMarkedStale);
+        derivations.setBackgroundUpdateListener(this::sourcesMarkedStale);
     }
 
     /**
-     * Called when rows of a table were marked as stale. Starts the job of the
-     * table for pending rows, if configured; otherwise, its next scheduled run
-     * derives them.
+     * Called when sources of a derivation were marked as stale. Starts the job
+     * of the derivation for pending sources, if configured; otherwise, its
+     * next scheduled run derives them.
      */
-    void rowsMarkedStale(DerivedDAO<?> dao) {
+    void sourcesMarkedStale(DerivationEngine<?> engine) {
         if (!configuredStartBackgroundImmediately) {
             return;
         }
         for (DerivedDataJob job : getJobs()) {
-            if (job instanceof DerivedTableJob tableJob && tableJob.getDerivedDao() == dao) {
+            if (job instanceof DerivationJob derivationJob && derivationJob.getDerivationEngine() == engine) {
                 runNow(job, DerivedDataRunRequest.PENDING_CHANGES);
             }
         }
     }
 
     /**
-     * Creates a job for every table of derived data, followed by the jobs added
-     * with {@link #addJob(DerivedDataJob)}.
+     * Creates a job for every derivation, followed by the jobs added with
+     * {@link #addJob(DerivedDataJob)}. The job of a derivation gets the given
+     * schedule, unless the derivation has a schedule of its own in the
+     * configuration.
+     *
+     * @param checkSchedule
+     *            schedule for all derivations, or {@code null} for jobs
+     *            without schedule
+     * @param withOwnSchedules
+     *            whether to read the schedules of single derivations from the
+     *            configuration
      */
-    private List<DerivedDataJob> createAllJobs(CronExpression checkSchedule) {
+    private List<DerivedDataJob> createAllJobs(CronExpression checkSchedule, boolean withOwnSchedules) {
         List<DerivedDataJob> allJobs = new ArrayList<>();
-        for (DerivedDAO<?> dao : DerivedDataRegistry.getAllDaos()) {
-            allJobs.add(new DerivedTableJob(dao, checkSchedule));
+        for (DerivationEngine<?> engine : DerivedDataRegistry.getDerivations().getAllEngines()) {
+            CronExpression schedule = checkSchedule;
+            String ownSchedule = withOwnSchedules ? KitodoConfig.getParameter(getScheduleKey(engine.getName()), "")
+                    : "";
+            if (StringUtils.isNotBlank(ownSchedule)) {
+                schedule = parseSchedule(ownSchedule);
+            }
+            allJobs.add(new DerivationJob(engine, schedule));
         }
         allJobs.addAll(additionalJobs);
         return allJobs;
+    }
+
+    /**
+     * Returns the key of the optional entry in kitodo_config.properties with
+     * the schedule of a single derivation, which replaces
+     * {@code derivedData.background.schedule.cron} for it.
+     *
+     * @param derivationName
+     *            name of the derivation, for example "processIndex"
+     * @return the key, for example "derivedData.processIndex.schedule.cron"
+     */
+    static String getScheduleKey(String derivationName) {
+        return "derivedData." + derivationName + ".schedule.cron";
     }
 
     /**

@@ -16,7 +16,7 @@ import java.util.List;
 import org.kitodo.data.database.exceptions.DAOException;
 
 /**
- * Derives the rows of a batch of source IDs, for {@link DerivedTableJob}.
+ * Derives the rows of a batch of source IDs, for {@link DerivationJob}.
  */
 @FunctionalInterface
 interface IdBatchDeriver {
