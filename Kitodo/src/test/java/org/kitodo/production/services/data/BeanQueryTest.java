@@ -283,6 +283,54 @@ public class BeanQueryTest {
     }
 
     @Test
+    public void shouldSearchWordsConnectedByPunctuationJoinedOrSeparately() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("Rare-Books");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should search the joined form, or both words", beanQuery.formQueryForAll(), containsString(
+            "WHERE fulltext_match(derivedProcess.tokens, '+((rarebooks _rarebooks* __skooberar*)"
+                    + " (+(rare _rare* __erar*) +(books _books* __skoob*)))')"));
+    }
+
+    @Test
+    public void shouldSearchOnlyJoinedFormIfWordsAreTooShort() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("AT&T");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should not search for words that are too short to be found", beanQuery.formQueryForAll(),
+            containsString("WHERE fulltext_match(derivedProcess.tokens, '+(att _att* __tta*)')"));
+    }
+
+    @Test
+    public void shouldIgnoreTooShortWordsConnectedByPunctuation() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("O'Brien");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should search the joined form, or the word that is long enough", beanQuery.formQueryForAll(),
+            containsString("WHERE fulltext_match(derivedProcess.tokens,"
+                    + " '+((obrien _obrien* __neirbo*) (brien _brien* __neirb*))')"));
+    }
+
+    @Test
+    public void shouldSearchMetadataWordsConnectedByPunctuationJoinedOrSeparately() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("Publisher:AT&T");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should search the joined pseudoword, or the pseudowords of both words",
+            beanQuery.formQueryForAll(), containsString(
+                "WHERE fulltext_match(derivedProcess.tokens, '+(publisher_att (+publisher_at +publisher_t))')"));
+    }
+
+    @Test
+    public void shouldSplitTitleSearchAtPunctuation() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("process:Rare-Books");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("title parts are not joined", beanQuery.formQueryForAll(), containsString(
+            "WHERE fulltext_match(derivedProcess.tokens, '+(+(_rare* __erar*) +(_books* __skoob*))')"));
+    }
+
+    @Test
     public void shouldApplyFulltextMetadataSearch() {
         BeanQuery beanQuery = new BeanQuery(Process.class);
         beanQuery.restrictWithUserFilterString("\"TitleDocMain:Berlin 2\"");

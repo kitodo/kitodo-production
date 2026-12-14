@@ -179,6 +179,15 @@ public class FilterServiceIT {
     }
 
     @Test
+    public void shouldFindWordsConnectedByPunctuationJoinedOrSeparately() throws Exception {
+        // found by the separate words "first" and "project" of the project title
+        assertEquals(List.of("First process", "Second process"), findProcesses("First-project"));
+        // not found as "firstadditional", but "Additional" is a task of the second process
+        assertEquals(List.of("Second process"), findProcesses("First/Additional"));
+        assertEquals(Collections.emptyList(), findProcesses("First-unknown"));
+    }
+
+    @Test
     public void shouldRequireAllFreeWords() throws Exception {
         // "First" is in the project title of both, "Additional" a task of the second process
         assertEquals(List.of("Second process"), findProcesses("First Additional"));

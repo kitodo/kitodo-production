@@ -53,6 +53,11 @@ import org.kitodo.config.KitodoConfig;
  * batch titles, task titles, comments, metadata values, metadata keys and their
  * ruleset labels; for project and batch titles also the compound of all their
  * words, for example {@code rarebooks} for the project title "Rare Books".
+ * Words that are connected by punctuation instead of whitespace may be one word
+ * or several, so they are added both ways, see {@link #splitChunks(String)}:
+ * "O'Brien" gives {@code brien} and the joined form {@code obrien}. The same is done for
+ * the value words of the metadata pseudowords. Process titles are not treated
+ * this way, their parts are found by prefix and suffix.
  *
  * <p>
  * Title parts: every letter/digit group of the process title, marked with a
@@ -125,8 +130,10 @@ public final class ProcessTokens {
     static final String TITLE_MARKER = "_";
     static final String REVERSED_TITLE_MARKER = "__";
     static final String KEY_VALUE_SEPARATOR = "_";
+    public static final int MAX_JOINED_WORDS = 4;
 
     private static final Pattern WORD_SEPARATOR = Pattern.compile("[^\\p{L}\\p{N}]+");
+    private static final Pattern WHITESPACE = Pattern.compile("[\\s\\p{Z}\\p{Cc}]+");
     private static final Pattern NOT_LETTER_OR_DIGIT = Pattern.compile("[^\\p{L}\\p{N}]");
 
     private static final String ANY_METADATA_MARKER = "mdWrap";
@@ -270,6 +277,82 @@ public final class ProcessTokens {
     }
 
     /**
+     * Normalizes a text and splits it at whitespace into chunks, and each chunk
+     * into its words of any length, at everything that is neither a letter nor a
+     * digit. "O'Brien" is a chunk with the words {@code o} and {@code brien},
+     * "Berlin," a chunk with only the word {@code berlin}. Whitespace is any
+     * Unicode space or line separator, such as a non-breaking space, and any
+     * control character. Chunks without letters and digits are left out.
+     *
+     * <p>
+     * Whether a chunk is one word or several cannot be told in general, so a
+     * chunk of several words is also searchable as one, in its
+     * {@linkplain #joinWords(List) joined form}: {@code obrien}.
+     *
+     * @param text
+     *            text to split, may be {@code null}
+     * @return the chunks, each a list of at least one word, lower case
+     */
+    public static List<List<String>> splitChunks(String text) {
+        List<List<String>> chunks = new ArrayList<>();
+        for (String chunk : WHITESPACE.split(normalizeText(text))) {
+            List<String> words = new ArrayList<>();
+            for (String word : WORD_SEPARATOR.split(chunk)) {
+                if (!word.isEmpty()) {
+                    words.add(word);
+                }
+            }
+            if (!words.isEmpty()) {
+                chunks.add(words);
+            }
+        }
+        return chunks;
+    }
+
+    /**
+     * Returns the words of a chunk written together, for example {@code obrien}
+     * for "O'Brien" and {@code att} for "AT&amp;T". There is no joined form for a
+     * single word, for more than {@value #MAX_JOINED_WORDS} words, such as an
+     * internet address, or if it would be longer than a token can be.
+     *
+     * @param chunkWords
+     *            the words of one chunk, as returned by
+     *            {@link #splitChunks(String)}
+     * @return the joined form, or {@code null} if there is none
+     */
+    public static String joinWords(List<String> chunkWords) {
+        if (chunkWords.size() < 2 || chunkWords.size() > MAX_JOINED_WORDS) {
+            return null;
+        }
+        String joined = String.join("", chunkWords);
+        return joined.codePointCount(0, joined.length()) <= MAX_TOKEN_LENGTH ? joined : null;
+    }
+
+    /**
+     * Normalizes a text and splits it into words of any length, like
+     * {@link #splitWords(String)}, and adds the joined form of each chunk that has
+     * one, see {@link #joinWords(List)}. "O'Brien, Berlin" gives
+     * {@code o}, {@code brien}, {@code obrien} and {@code berlin}. These are the
+     * words that a running text, such as a comment or a metadata value, can be
+     * found with.
+     *
+     * @param text
+     *            text to split, may be {@code null}
+     * @return the words and joined forms, lower case
+     */
+    public static List<String> splitWordsWithJoinedForms(String text) {
+        List<String> words = new ArrayList<>();
+        for (List<String> chunkWords : splitChunks(text)) {
+            words.addAll(chunkWords);
+            String joinedForm = joinWords(chunkWords);
+            if (Objects.nonNull(joinedForm)) {
+                words.add(joinedForm);
+            }
+        }
+        return words;
+    }
+
+    /**
      * Normalizes a metadata key or label: lower case, with everything removed that
      * is neither a letter nor a digit. "Main title" becomes {@code maintitle}.
      *
@@ -347,11 +430,14 @@ public final class ProcessTokens {
 
     /**
      * Adds the plain words of a text, such as a task title or a comment, as
-     * search tokens.
+     * search tokens, with the joined forms of words connected by punctuation,
+     * for example {@code brien} and {@code obrien} for "O'Brien".
      */
     void addWords(String text) {
-        for (String word : splitLongWords(text)) {
-            addToken(word, word, PLACE_TEXT, THE_WORD_ITSELF);
+        for (String word : splitWordsWithJoinedForms(text)) {
+            if (word.codePointCount(0, word.length()) >= MIN_WORD_LENGTH) {
+                addToken(word, word, PLACE_TEXT, THE_WORD_ITSELF);
+            }
         }
     }
 
@@ -371,8 +457,10 @@ public final class ProcessTokens {
     /**
      * Adds the tokens for one metadata entry: the plain words of the value, the key
      * and its labels as plain words, and the pseudowords of key and labels with
-     * each word of the value. Pseudowords are created for value words of any
-     * length, so that searches like {@code volume:2} are possible.
+     * each word of the value. Words connected by punctuation are also added in
+     * their joined form, as in {@link #addWords(String)}. Pseudowords are created
+     * for value words of any length, so that searches like {@code volume:2} are
+     * possible.
      */
     void addMetadata(String key, String value, Collection<String> labels) {
         List<String> keys = new ArrayList<>();
@@ -380,7 +468,7 @@ public final class ProcessTokens {
         keys.addAll(labels);
         keys.removeIf(String::isEmpty);
         String place = PLACE_METADATA + key;
-        List<String> valueWords = splitWords(value);
+        List<String> valueWords = splitWordsWithJoinedForms(value);
         for (String word : valueWords) {
             if (word.codePointCount(0, word.length()) >= MIN_WORD_LENGTH) {
                 addToken(word, word, place, THE_WORD_ITSELF);

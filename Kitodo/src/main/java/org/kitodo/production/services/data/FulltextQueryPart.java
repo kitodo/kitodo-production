@@ -37,6 +37,13 @@ import org.kitodo.data.database.derived.ProcessTokens;
  * the process must have metadata with that key.
  *
  * <p>
+ * Words connected by punctuation: in free search and metadata search, words
+ * that are written without whitespace between them, such as "O'Brien", match
+ * if they occur written together ({@code obrien}), or if all of them occur as
+ * separate words, see {@link ProcessTokens#splitChunks(String)}. In free search, separate words
+ * shorter than the minimum word length are ignored, as everywhere.
+ *
+ * <p>
  * All words of one part must match. If the part is negated, none of the
  * processes found by it is a hit. How several parts are combined is described
  * at {@link BeanQuery#applyFulltextRestriction(String)}.
@@ -45,7 +52,10 @@ class FulltextQueryPart implements UserSpecifiedFilter {
 
     private final FilterField filterField;
     private final String key;
-    private final List<String> words;
+    /**
+     * The search words, as chunks of words that are not separated by whitespace.
+     */
+    private final List<List<String>> chunks;
     private final boolean operand;
 
     /**
@@ -61,7 +71,12 @@ class FulltextQueryPart implements UserSpecifiedFilter {
     FulltextQueryPart(FilterField filterField, String values, boolean operand) {
         this.filterField = filterField;
         this.key = null;
-        this.words = ProcessTokens.splitLongWords(values);
+        if (filterField == FilterField.PROCESS_TITLE) {
+            // the title is split at all punctuation, so each word is searched for on its own
+            this.chunks = ProcessTokens.splitLongWords(values).stream().map(List::of).toList();
+        } else {
+            this.chunks = ProcessTokens.splitChunks(values);
+        }
         this.operand = operand;
     }
 
@@ -80,7 +95,7 @@ class FulltextQueryPart implements UserSpecifiedFilter {
     FulltextQueryPart(String key, FilterField filterField, String values, boolean operand) {
         this.filterField = filterField;
         this.key = ProcessTokens.normalizeKey(key);
-        this.words = ProcessTokens.splitWords(values);
+        this.chunks = ProcessTokens.splitChunks(values);
         this.operand = operand;
     }
 
@@ -129,7 +144,7 @@ class FulltextQueryPart implements UserSpecifiedFilter {
         if (Objects.isNull(key)) {
             return false;
         }
-        return key.isEmpty() || words.isEmpty() && key.codePointCount(0, key.length()) < ProcessTokens.MIN_WORD_LENGTH;
+        return key.isEmpty() || chunks.isEmpty() && key.codePointCount(0, key.length()) < ProcessTokens.MIN_WORD_LENGTH;
     }
 
     /**
@@ -142,7 +157,9 @@ class FulltextQueryPart implements UserSpecifiedFilter {
      * For example, the free search for "Berlin" gives
      * {@code (berlin _berlin* __nilreb*)}: the word, or a part of the title
      * starting or ending with it. The metadata search for "TitleDocMain:Berlin 2"
-     * gives {@code (+titledocmain_berlin +titledocmain_2)}.
+     * gives {@code (+titledocmain_berlin +titledocmain_2)}. The free search for
+     * "Müller-Lüdenscheid" gives the joined form or both words:
+     * {@code ((müllerlüdenscheid …) (+(müller …) +(lüdenscheid …)))}.
      *
      * @return the query, or {@code null} if there is nothing to search for, for
      *         example because all words are too short, or if the part
@@ -152,39 +169,87 @@ class FulltextQueryPart implements UserSpecifiedFilter {
         if (matchesNothing()) {
             return null;
         }
-        List<String> wordQueries = new ArrayList<>();
-        if (Objects.nonNull(key)) {
-            if (words.isEmpty()) {
-                wordQueries.add(ProcessTokens.truncateToken(key));
-            }
-            for (String word : words) {
-                wordQueries.add(ProcessTokens.truncateToken(ProcessTokens.metadataPseudoword(key, word)));
-            }
-        } else {
-            boolean free = filterField != FilterField.PROCESS_TITLE;
-            for (String word : words) {
-                List<String> alternatives = new ArrayList<>();
-                if (free) {
-                    alternatives.add(ProcessTokens.truncateToken(word));
-                }
-                // in boolean mode, a trailing '*' makes the token a prefix
-                alternatives.add(ProcessTokens.truncateToken(ProcessTokens.titlePrefix(word)) + '*');
-                alternatives.add(ProcessTokens.truncateToken(ProcessTokens.titleSuffix(word)) + '*');
-                wordQueries.add('(' + String.join(" ", alternatives) + ')');
+        List<String> chunkQueries = new ArrayList<>();
+        if (Objects.nonNull(key) && chunks.isEmpty()) {
+            chunkQueries.add(ProcessTokens.truncateToken(key));
+        }
+        for (List<String> chunkWords : chunks) {
+            String chunkQuery = buildChunkQuery(chunkWords);
+            if (Objects.nonNull(chunkQuery)) {
+                chunkQueries.add(chunkQuery);
             }
         }
-        if (wordQueries.isEmpty()) {
+        if (chunkQueries.isEmpty()) {
             return null;
         }
-        if (wordQueries.size() == 1) {
-            return wordQueries.getFirst();
+        return requireAll(chunkQueries);
+    }
+
+    /**
+     * Builds the query for one chunk: its joined form, if it has one, or all of
+     * its words. Words that cannot be searched for, because they are too short,
+     * are ignored, as they are when separated by whitespace.
+     *
+     * @return the query, or {@code null} if nothing of the chunk can be searched
+     *         for
+     */
+    private String buildChunkQuery(List<String> chunkWords) {
+        List<String> alternatives = new ArrayList<>();
+        String joinedForm = ProcessTokens.joinWords(chunkWords);
+        if (Objects.nonNull(joinedForm) && isSearchable(joinedForm)) {
+            alternatives.add(buildWordQuery(joinedForm));
         }
-        return wordQueries.stream().map(wordQuery -> "+" + wordQuery).collect(Collectors.joining(" ", "(", ")"));
+        List<String> wordQueries = chunkWords.stream().filter(this::isSearchable).map(this::buildWordQuery).toList();
+        if (!wordQueries.isEmpty()) {
+            alternatives.add(requireAll(wordQueries));
+        }
+        if (alternatives.isEmpty()) {
+            return null;
+        }
+        return alternatives.size() == 1 ? alternatives.getFirst() : '(' + String.join(" ", alternatives) + ')';
+    }
+
+    /**
+     * Returns whether there are tokens for the word: metadata pseudowords exist
+     * for words of any length, other words need the minimum word length.
+     */
+    private boolean isSearchable(String word) {
+        return Objects.nonNull(key) || word.codePointCount(0, word.length()) >= ProcessTokens.MIN_WORD_LENGTH;
+    }
+
+    /**
+     * Builds the query for one word: its metadata pseudoword, or the word as part
+     * of the title and, in free search, as plain word.
+     */
+    private String buildWordQuery(String word) {
+        if (Objects.nonNull(key)) {
+            return ProcessTokens.truncateToken(ProcessTokens.metadataPseudoword(key, word));
+        }
+        List<String> alternatives = new ArrayList<>();
+        if (filterField != FilterField.PROCESS_TITLE) {
+            alternatives.add(ProcessTokens.truncateToken(word));
+        }
+        // in boolean mode, a trailing '*' makes the token a prefix
+        alternatives.add(ProcessTokens.truncateToken(ProcessTokens.titlePrefix(word)) + '*');
+        alternatives.add(ProcessTokens.truncateToken(ProcessTokens.titleSuffix(word)) + '*');
+        return '(' + String.join(" ", alternatives) + ')';
+    }
+
+    /**
+     * Combines queries so that all of them must match. A single query is
+     * returned as it is.
+     */
+    private static String requireAll(List<String> queries) {
+        if (queries.size() == 1) {
+            return queries.getFirst();
+        }
+        return queries.stream().map(query -> "+" + query).collect(Collectors.joining(" ", "(", ")"));
     }
 
     @Override
     public String toString() {
-        return (operand ? "~" : "-~") + (key != null ? key + ':' : "") + filterField + '(' + String.join(" ", words)
+        return (operand ? "~" : "-~") + (key != null ? key + ':' : "") + filterField + '('
+                + chunks.stream().map(chunkWords -> String.join("-", chunkWords)).collect(Collectors.joining(" "))
                 + ")~";
     }
 }

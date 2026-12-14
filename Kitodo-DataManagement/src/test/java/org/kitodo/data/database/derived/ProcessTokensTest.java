@@ -13,6 +13,7 @@ package org.kitodo.data.database.derived;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
@@ -48,6 +49,42 @@ public class ProcessTokensTest {
                 "nbn", "bsz", "qucosa", "12345"),
             ProcessTokens.splitLongWords("Berlin\nDresden Tab\tseparated Müller–Lüdenscheid „Zitat“ und ‚halb‘ "
                     + "urn:nbn:de:bsz:14-qucosa-12345"));
+    }
+
+    @Test
+    public void shouldSplitChunksAtWhitespaceOnly() {
+        // line break, tab, non-breaking space and line separator end a chunk, punctuation does not
+        List<List<String>> chunks = ProcessTokens
+                .splitChunks("Berlin\nDresden\tO'Brien\u00A0AT&T\u2028(Leipzig), -- Müller–Lüdenscheid");
+        assertEquals(List.of(List.of("berlin"), List.of("dresden"), List.of("o", "brien"), List.of("at", "t"),
+            List.of("leipzig"), List.of("müller", "lüdenscheid")), chunks);
+    }
+
+    @Test
+    public void shouldJoinWordsConnectedByPunctuation() {
+        assertEquals("obrien", ProcessTokens.joinWords(List.of("o", "brien")));
+        assertNull(ProcessTokens.joinWords(List.of("berlin")), "a single word has no joined form");
+        assertEquals("abcd", ProcessTokens.joinWords(List.of("a", "b", "c", "d")));
+        assertNull(ProcessTokens.joinWords(List.of("http", "example", "org", "a", "b")),
+            "long chains of words must not be joined");
+        assertNull(ProcessTokens.joinWords(List.of("a".repeat(50), "b".repeat(35))),
+            "a joined form longer than a token must be left out");
+    }
+
+    @Test
+    public void shouldAddJoinedFormsOfTextAsTokens() {
+        ProcessTokens tokens = new ProcessTokens(1);
+        tokens.addWords("AT&T and O'Brien in Berlin;Leipzig");
+        assertEquals(Set.of("att", "and", "brien", "obrien", "berlin", "leipzig", "berlinleipzig"),
+            tokens.getTokenSet());
+    }
+
+    @Test
+    public void shouldAddJoinedFormsOfMetadataValuesAsPseudowords() {
+        ProcessTokens tokens = new ProcessTokens(1);
+        tokens.addMetadata("Publisher", "AT&T", List.of());
+        assertEquals(Set.of("att", "publisher", "publisher_at", "publisher_t", "publisher_att"),
+            tokens.getTokenSet());
     }
 
     @Test
