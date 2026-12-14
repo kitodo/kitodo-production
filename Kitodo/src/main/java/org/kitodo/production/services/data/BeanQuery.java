@@ -276,7 +276,7 @@ public class BeanQuery {
             + ".id = " + varName 
             + '.' + field
         );
-        restrictions.add(FulltextFunctionContributor.getHQL(FULLTEXT_ALIAS + ".tokens", query));
+        restrictions.add(FulltextFunctionContributor.getFulltextMatchHql(FULLTEXT_ALIAS + ".tokens", query));
     }
 
     /**

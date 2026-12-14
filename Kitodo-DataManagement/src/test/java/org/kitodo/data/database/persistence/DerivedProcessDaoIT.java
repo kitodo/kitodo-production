@@ -41,7 +41,7 @@ import org.kitodo.data.database.fulltext.FulltextFunctionContributor;
 
 public class DerivedProcessDaoIT {
 
-    private final DerivedDAO<DerivedProcess> derivedProcessDAO = DerivedDataRegistry.get(DerivedProcess.class);
+    private final DerivedDAO<DerivedProcess> derivedProcessDAO = DerivedDataRegistry.getDao(DerivedProcess.class);
 
     @BeforeEach
     public void insertTokens() throws DAOException {
@@ -63,60 +63,60 @@ public class DerivedProcessDaoIT {
         assertEquals(42L, row.getMetaXmlMtime());
         assertEquals(DerivedProcess.CURRENT_VERSION, row.getDerivedVersion());
         assertNotNull(row.getDerivedAt());
-        assertEquals(3, derivedProcessDAO.count());
+        assertEquals(3, derivedProcessDAO.countRows());
     }
 
     @Test
     public void shouldMatchWholeTokensOnly() {
-        assertEquals(List.of(101), find(match("berlin")));
-        assertEquals(List.of(102), find(match("berlinx")));
-        assertEquals(List.of(102), find(match("dresden")));
-        assertEquals(List.of(101), find(match("titledocmain_berlin")));
-        assertEquals(List.of(), find(match("berl")));
+        assertEquals(List.of(101), findProcessIds(fulltextMatchCondition("berlin")));
+        assertEquals(List.of(102), findProcessIds(fulltextMatchCondition("berlinx")));
+        assertEquals(List.of(102), findProcessIds(fulltextMatchCondition("dresden")));
+        assertEquals(List.of(101), findProcessIds(fulltextMatchCondition("titledocmain_berlin")));
+        assertEquals(List.of(), findProcessIds(fulltextMatchCondition("berl")));
     }
 
     @Test
     public void shouldNotTreatUnderscoreAsWildcard() {
         // with an unescaped LIKE, "_pineseve" would also match "xpineseve"
-        assertEquals(List.of(101), find(match("_pineseve")));
-        assertEquals(List.of(), find(match("titledocmainxberlin")));
+        assertEquals(List.of(101), findProcessIds(fulltextMatchCondition("_pineseve")));
+        assertEquals(List.of(), findProcessIds(fulltextMatchCondition("titledocmainxberlin")));
     }
 
     @Test
     public void shouldMatchPrefixes() {
-        assertEquals(List.of(101), find(match(ProcessTokens.titlePrefix("pin") + "*")));
-        assertEquals(List.of(101), find(match(ProcessTokens.titleSuffix("seve") + "*")));
-        assertEquals(List.of(101, 102), find(match("berl*")));
-        assertEquals(List.of(), find(match("erlin*")));
+        assertEquals(List.of(101), findProcessIds(fulltextMatchCondition(ProcessTokens.titlePrefix("pin") + "*")));
+        assertEquals(List.of(101), findProcessIds(fulltextMatchCondition(ProcessTokens.titleSuffix("seve") + "*")));
+        assertEquals(List.of(101, 102), findProcessIds(fulltextMatchCondition("berl*")));
+        assertEquals(List.of(), findProcessIds(fulltextMatchCondition("erlin*")));
     }
 
     @Test
     public void shouldMatchAnyOptionalTerm() {
-        assertEquals(List.of(101, 102), find(match("berlin dresden")));
-        assertEquals(List.of(101, 102), find(match("(berlin dresden)")));
+        assertEquals(List.of(101, 102), findProcessIds(fulltextMatchCondition("berlin dresden")));
+        assertEquals(List.of(101, 102), findProcessIds(fulltextMatchCondition("(berlin dresden)")));
     }
 
     @Test
     public void shouldRequireAllRequiredTerms() {
-        assertEquals(List.of(101), find(match("+berlin +_pineseve")));
-        assertEquals(List.of(), find(match("+berlin +dresden")));
+        assertEquals(List.of(101), findProcessIds(fulltextMatchCondition("+berlin +_pineseve")));
+        assertEquals(List.of(), findProcessIds(fulltextMatchCondition("+berlin +dresden")));
         // optional terms do not matter if there are required terms
-        assertEquals(List.of(101), find(match("+berlin dresden")));
+        assertEquals(List.of(101), findProcessIds(fulltextMatchCondition("+berlin dresden")));
     }
 
     @Test
     public void shouldExcludeTerms() {
-        assertEquals(List.of(102), find(match("+berl* -berlin")));
-        assertEquals(List.of(101), find(match("berlin dresden -xpineseve")));
+        assertEquals(List.of(102), findProcessIds(fulltextMatchCondition("+berl* -berlin")));
+        assertEquals(List.of(101), findProcessIds(fulltextMatchCondition("berlin dresden -xpineseve")));
         // as in MariaDB, excluded terms alone match nothing
-        assertEquals(List.of(), find(match("-berlin")));
+        assertEquals(List.of(), findProcessIds(fulltextMatchCondition("-berlin")));
     }
 
     @Test
     public void shouldEvaluateNestedGroups() {
-        assertEquals(List.of(101, 102), find(match("+(berlin dresden) +(_pin* xpin*)")));
-        assertEquals(List.of(102), find(match("+(berlin dresden) -(+berlin +_pineseve)")));
-        assertEquals(List.of(101), find(match("+(berlin dresden) -(+berlinx +dresden)")));
+        assertEquals(List.of(101, 102), findProcessIds(fulltextMatchCondition("+(berlin dresden) +(_pin* xpin*)")));
+        assertEquals(List.of(102), findProcessIds(fulltextMatchCondition("+(berlin dresden) -(+berlin +_pineseve)")));
+        assertEquals(List.of(101), findProcessIds(fulltextMatchCondition("+(berlin dresden) -(+berlinx +dresden)")));
     }
 
     @Test
@@ -125,30 +125,32 @@ public class DerivedProcessDaoIT {
         derivedProcessDAO.save(new DerivedProcess(104, "___ leipzig dresden", null));
         derivedProcessDAO.save(new DerivedProcess(105, "___ leipzig", null));
         derivedProcessDAO.save(new DerivedProcess(106, "___", null));
-        assertEquals(List.of(105, 106), find(match("+___ -dresden")));
-        assertEquals(List.of(106), find(match("+___ -dresden -leipzig")));
-        assertEquals(List.of(105, 106), find(match("+___ -(+leipzig +dresden)")));
+        assertEquals(List.of(105, 106), findProcessIds(fulltextMatchCondition("+___ -dresden")));
+        assertEquals(List.of(106), findProcessIds(fulltextMatchCondition("+___ -dresden -leipzig")));
+        assertEquals(List.of(105, 106), findProcessIds(fulltextMatchCondition("+___ -(+leipzig +dresden)")));
     }
 
     @Test
     public void shouldNegateAndCombine() {
-        assertEquals(List.of(102, 103), find("NOT " + match("berlin")));
-        assertEquals(List.of(103), find("NOT " + match("berlin dresden")));
-        assertEquals(List.of(101, 102), find("(" + match("berlin") + " OR " + match("dresden") + ")"));
-        assertEquals(List.of(101), find(match("berlin") + " AND NOT " + match("dres*")));
+        assertEquals(List.of(102, 103), findProcessIds("NOT " + fulltextMatchCondition("berlin")));
+        assertEquals(List.of(103), findProcessIds("NOT " + fulltextMatchCondition("berlin dresden")));
+        assertEquals(List.of(101, 102), findProcessIds(
+            "(" + fulltextMatchCondition("berlin") + " OR " + fulltextMatchCondition("dresden") + ")"));
+        assertEquals(List.of(101), findProcessIds(
+            fulltextMatchCondition("berlin") + " AND NOT " + fulltextMatchCondition("dres*")));
     }
 
     @Test
     public void shouldGiveCorrectResultsWhenComparedToTrue() {
         // not recommended, as it does not use the index on MariaDB, but must not give
         // wrong results
-        assertEquals(List.of(101), find(match("berlin") + " = true"));
+        assertEquals(List.of(101), findProcessIds(fulltextMatchCondition("berlin") + " = true"));
     }
 
     @Test
     public void shouldRejectInvalidQueries() {
-        assertThrows(RuntimeException.class, () -> find(match("berlin' OR 1=1 OR 'x")));
-        assertThrows(RuntimeException.class, () -> find(match("(berlin")));
+        assertThrows(RuntimeException.class, () -> findProcessIds(fulltextMatchCondition("berlin' OR 1=1 OR 'x")));
+        assertThrows(RuntimeException.class, () -> findProcessIds(fulltextMatchCondition("(berlin")));
     }
 
     @Test
@@ -169,7 +171,7 @@ public class DerivedProcessDaoIT {
         try (Session session = HibernateUtil.getSession()) {
             List<Integer> ids = session
                     .createQuery("SELECT p.id FROM Process p JOIN DerivedProcess d "
-                            + "ON d.id = p.id WHERE " + match(ProcessTokens.titleSuffix("9383") + "*"),
+                            + "ON d.id = p.id WHERE " + fulltextMatchCondition(ProcessTokens.titleSuffix("9383") + "*"),
                         Integer.class)
                     .list();
             assertEquals(List.of(process.getId()), ids);
@@ -208,7 +210,7 @@ public class DerivedProcessDaoIT {
         ProcessDAO processDAO = new ProcessDAO();
         processDAO.save(process);
         try {
-            derivedProcessDAO.remove(List.of(process.getId()));
+            derivedProcessDAO.removeRows(List.of(process.getId()));
             assertEquals(List.of(process.getId()), derivedProcessDAO.getIdsWithoutRow(0, 10));
             assertEquals(List.of(), derivedProcessDAO.getIdsWithoutRow(process.getId(), 10));
 
@@ -241,7 +243,7 @@ public class DerivedProcessDaoIT {
         } finally {
             executor.shutdownNow();
         }
-        assertEquals(53, derivedProcessDAO.count());
+        assertEquals(53, derivedProcessDAO.countRows());
         assertTrue(derivedProcessDAO.getById(1050).getTokens().startsWith("writer"));
     }
 
@@ -258,7 +260,7 @@ public class DerivedProcessDaoIT {
 
     @Test
     public void shouldStoreAndFindFailedRows() throws DAOException {
-        derivedProcessDAO.save(DerivedProcess.failed(104, "IllegalStateException: broken"));
+        derivedProcessDAO.save(DerivedProcess.createFailed(104, "IllegalStateException: broken"));
         assertEquals(List.of(104), derivedProcessDAO.getIdsOfIncompleteRows(0, 10));
         assertEquals(Map.of(DerivationStatus.OK, 3L, DerivationStatus.FAILED, 1L), derivedProcessDAO.countByStatus());
         // failed rows are tried again anyway, so their fingerprints are not checked
@@ -395,7 +397,7 @@ public class DerivedProcessDaoIT {
         assertEquals(DerivationStatus.FAILED, existing.getDerivedStatus());
         assertEquals("LockTimeoutException: try again", existing.getDerivedError());
         assertEquals("_pineseve __evesenip berlin titledocmain_berlin", existing.getTokens());
-        assertEquals(List.of(101), find(match("berlin")));
+        assertEquals(List.of(101), findProcessIds(fulltextMatchCondition("berlin")));
 
         DerivedProcess created = derivedProcessDAO.getById(105);
         assertEquals(DerivationStatus.FAILED, created.getDerivedStatus());
@@ -434,10 +436,10 @@ public class DerivedProcessDaoIT {
         Process process = new Process();
         process.setTitle("Count_Me");
         processDAO.save(process);
-        derivedProcessDAO.remove(List.of(101, 102, 103));
+        derivedProcessDAO.removeRows(List.of(101, 102, 103));
         try {
             long missingBefore = derivedProcessDAO.countWithoutRow();
-            derivedProcessDAO.remove(List.of(process.getId()));
+            derivedProcessDAO.removeRows(List.of(process.getId()));
             assertEquals(missingBefore + 1, derivedProcessDAO.countWithoutRow());
             derivedProcessDAO.save(new DerivedProcess(process.getId(), "count_me", null));
             assertEquals(missingBefore, derivedProcessDAO.countWithoutRow());
@@ -460,7 +462,7 @@ public class DerivedProcessDaoIT {
         assertEquals(0, derivedProcessDAO.countOutdated());
         assertEquals(List.of(101, 102, 103, 25_000), derivedProcessDAO.getIdsOfStaleRows(0, 10));
         assertEquals("xpineseve berlinx dresden", derivedProcessDAO.getById(102).getTokens());
-        assertEquals(List.of(101), find(match("berlin")));
+        assertEquals(List.of(101), findProcessIds(fulltextMatchCondition("berlin")));
     }
 
     @Test
@@ -480,11 +482,11 @@ public class DerivedProcessDaoIT {
         assertEquals(DerivationStatus.FAILED, derivedProcessDAO.getById(103).getDerivedStatus());
     }
 
-    private static String match(String query) {
-        return FulltextFunctionContributor.getHQL("d.tokens", query);
+    private static String fulltextMatchCondition(String query) {
+        return FulltextFunctionContributor.getFulltextMatchHql("d.tokens", query);
     }
 
-    private static List<Integer> find(String condition) {
+    private static List<Integer> findProcessIds(String condition) {
         try (Session session = HibernateUtil.getSession()) {
             return session.createQuery("SELECT d.id FROM DerivedProcess d WHERE " + condition + " ORDER BY d.id",
                 Integer.class).list();

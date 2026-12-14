@@ -40,7 +40,7 @@ import org.kitodo.data.database.exceptions.DAOException;
  */
 public class DerivedDataChangeDetectorIT {
 
-    private final DerivedDAO<DerivedProcess> derivedProcessDAO = DerivedDataRegistry.get(DerivedProcess.class);
+    private final DerivedDAO<DerivedProcess> derivedProcessDAO = DerivedDataRegistry.getDao(DerivedProcess.class);
     private final ProjectDAO projectDAO = new ProjectDAO();
     private final ProcessDAO processDAO = new ProcessDAO();
     private final BatchDAO batchDAO = new BatchDAO();
@@ -73,7 +73,7 @@ public class DerivedDataChangeDetectorIT {
         DerivedDataRegistry.setSynchronousLimit(DerivedDataRegistry.DEFAULT_SYNCHRONOUS_LIMIT);
         DerivedDataRegistry.setBackgroundUpdateListener(null);
         List<Integer> processIds = processes.stream().map(Process::getId).toList();
-        derivedProcessDAO.remove(processIds);
+        derivedProcessDAO.removeRows(processIds);
         processes.clear();
         // with bulk deletes, as removing the processes one by one would save them again through the project
         try (Session session = HibernateUtil.getSession()) {

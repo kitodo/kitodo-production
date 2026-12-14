@@ -123,7 +123,7 @@ public class DerivedProcess extends DerivedBean {
      *            description of the error
      * @return the row
      */
-    public static DerivedProcess failed(Integer processId, String error) {
+    public static DerivedProcess createFailed(Integer processId, String error) {
         return new DerivedProcess(processId, error);
     }
 

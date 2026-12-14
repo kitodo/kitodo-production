@@ -40,7 +40,7 @@ public class DerivedBeanTest {
 
     @Test
     public void shouldBeFailedWithoutData() {
-        DerivedProcess row = DerivedProcess.failed(1, "IllegalStateException: broken");
+        DerivedProcess row = DerivedProcess.createFailed(1, "IllegalStateException: broken");
         assertEquals(DerivationStatus.FAILED, row.getDerivedStatus());
         assertEquals("IllegalStateException: broken", row.getDerivedError());
         assertEquals("___", row.getTokens(), "should only have the token that every row has");

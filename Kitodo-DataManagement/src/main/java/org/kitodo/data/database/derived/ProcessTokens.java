@@ -157,31 +157,6 @@ public final class ProcessTokens {
     }
 
     /**
-     * The data of a process that its search tokens are made of, except for the
-     * meta.xml file, which is read from disk. It is loaded with a few projection
-     * queries for many processes at once, see
-     * {@link org.kitodo.data.database.persistence.DerivedProcessDAO}.
-     *
-     * @param id
-     *            process ID
-     * @param title
-     *            process title
-     * @param projectTitle
-     *            project title, may be {@code null}
-     * @param rulesetFile
-     *            file name of the ruleset, may be {@code null}
-     * @param batchTitles
-     *            titles of the batches the process belongs to
-     * @param taskTitles
-     *            titles of the tasks of the process
-     * @param comments
-     *            comment messages
-     */
-    public record Source(Integer id, String title, String projectTitle, String rulesetFile, List<String> batchTitles,
-            List<String> taskTitles, List<String> comments) {
-    }
-
-    /**
      * Creates the search tokens of a process. The meta.xml file and the ruleset are
      * read from disk. If they cannot be read, the tokens are created without
      * metadata.
@@ -190,7 +165,7 @@ public final class ProcessTokens {
      *            data of the process
      * @return the tokens
      */
-    public static ProcessTokens of(Source source) {
+    public static ProcessTokens of(ProcessTokenSource source) {
         ProcessTokens result = new ProcessTokens(source.id());
         result.addTitle(source.title());
         if (Objects.nonNull(source.id())) {
@@ -248,7 +223,7 @@ public final class ProcessTokens {
      *            text to split, may be {@code null}
      * @return the words, lower case
      */
-    public static List<String> words(String text) {
+    public static List<String> splitLongWords(String text) {
         List<String> words = new ArrayList<>();
         for (String word : splitWords(text)) {
             if (word.codePointCount(0, word.length()) >= MIN_WORD_LENGTH) {
@@ -260,7 +235,7 @@ public final class ProcessTokens {
 
     /**
      * Normalizes a text and splits it into words of any length, like
-     * {@link #words(String)}, but without the minimum length. Used for the values
+     * {@link #splitLongWords(String)}, but without the minimum length. Used for the values
      * of metadata pseudowords, which are created for words of any length.
      *
      * @param text
@@ -311,7 +286,7 @@ public final class ProcessTokens {
      *         {@code seve}
      */
     public static String titleSuffix(String word) {
-        return REVERSED_TITLE_MARKER + reverse(word);
+        return REVERSED_TITLE_MARKER + reverseWord(word);
     }
 
     /**
@@ -323,7 +298,7 @@ public final class ProcessTokens {
      *            normalized word of the value
      * @return the pseudoword, for example {@code titledocmain_berlin}
      */
-    public static String keyValue(String normalizedKey, String word) {
+    public static String metadataPseudoword(String normalizedKey, String word) {
         return normalizedKey + KEY_VALUE_SEPARATOR + word;
     }
 
@@ -334,7 +309,7 @@ public final class ProcessTokens {
      *            token to truncate
      * @return the token, at most {@link #MAX_TOKEN_LENGTH} characters long
      */
-    public static String truncate(String token) {
+    public static String truncateToken(String token) {
         if (token.codePointCount(0, token.length()) <= MAX_TOKEN_LENGTH) {
             return token;
         }
@@ -348,8 +323,8 @@ public final class ProcessTokens {
      */
     void addTitle(String title) {
         for (String group : splitWords(title)) {
-            add(titlePrefix(group));
-            add(titleSuffix(group));
+            addToken(titlePrefix(group));
+            addToken(titleSuffix(group));
         }
     }
 
@@ -357,8 +332,8 @@ public final class ProcessTokens {
      * Adds the plain words of a text.
      */
     void addWords(String text) {
-        for (String word : words(text)) {
-            add(word);
+        for (String word : splitLongWords(text)) {
+            addToken(word);
         }
     }
 
@@ -369,7 +344,7 @@ public final class ProcessTokens {
         addWords(text);
         String compound = String.join("", splitWords(text));
         if (compound.codePointCount(0, compound.length()) >= MIN_WORD_LENGTH) {
-            add(compound);
+            addToken(compound);
         }
     }
 
@@ -387,21 +362,21 @@ public final class ProcessTokens {
         List<String> valueWords = splitWords(value);
         for (String word : valueWords) {
             if (word.codePointCount(0, word.length()) >= MIN_WORD_LENGTH) {
-                add(word);
+                addToken(word);
             }
         }
         for (String normalizedKey : keys) {
             if (normalizedKey.codePointCount(0, normalizedKey.length()) >= MIN_WORD_LENGTH) {
-                add(normalizedKey);
+                addToken(normalizedKey);
             }
             for (String word : valueWords) {
-                add(keyValue(normalizedKey, word));
+                addToken(metadataPseudoword(normalizedKey, word));
             }
         }
     }
 
-    private void add(String token) {
-        String truncated = truncate(token);
+    private void addToken(String token) {
+        String truncated = truncateToken(token);
         if (truncated.length() < token.length()) {
             logger.warn("Search token of process {} is longer than {} characters ({}) and was truncated", processId,
                 MAX_TOKEN_LENGTH, token.length());
@@ -512,7 +487,7 @@ public final class ProcessTokens {
         return Normalizer.normalize(Objects.toString(text, ""), Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
     }
 
-    private static String reverse(String word) {
+    private static String reverseWord(String word) {
         return new StringBuilder(word).reverse().toString();
     }
 
@@ -593,8 +568,5 @@ public final class ProcessTokens {
         RulesetLabels result = new RulesetLabels(mtime, labels, readable);
         rulesetCache.put(path, result);
         return result;
-    }
-
-    private record RulesetLabels(Long mtime, Map<String, Collection<String>> labels, boolean readable) {
     }
 }

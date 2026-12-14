@@ -61,7 +61,7 @@ class FulltextQueryPart implements UserSpecifiedFilter {
     FulltextQueryPart(FilterField filterField, String values, boolean operand) {
         this.filterField = filterField;
         this.key = null;
-        this.words = ProcessTokens.words(values);
+        this.words = ProcessTokens.splitLongWords(values);
         this.operand = operand;
     }
 
@@ -136,21 +136,21 @@ class FulltextQueryPart implements UserSpecifiedFilter {
         List<String> wordQueries = new ArrayList<>();
         if (Objects.nonNull(key)) {
             if (words.isEmpty() && key.codePointCount(0, key.length()) >= ProcessTokens.MIN_WORD_LENGTH) {
-                wordQueries.add(ProcessTokens.truncate(key));
+                wordQueries.add(ProcessTokens.truncateToken(key));
             }
             for (String word : words) {
-                wordQueries.add(ProcessTokens.truncate(ProcessTokens.keyValue(key, word)));
+                wordQueries.add(ProcessTokens.truncateToken(ProcessTokens.metadataPseudoword(key, word)));
             }
         } else {
             boolean free = filterField != FilterField.PROCESS_TITLE;
             for (String word : words) {
                 List<String> alternatives = new ArrayList<>();
                 if (free) {
-                    alternatives.add(ProcessTokens.truncate(word));
+                    alternatives.add(ProcessTokens.truncateToken(word));
                 }
                 // in boolean mode, a trailing '*' makes the token a prefix
-                alternatives.add(ProcessTokens.truncate(ProcessTokens.titlePrefix(word)) + '*');
-                alternatives.add(ProcessTokens.truncate(ProcessTokens.titleSuffix(word)) + '*');
+                alternatives.add(ProcessTokens.truncateToken(ProcessTokens.titlePrefix(word)) + '*');
+                alternatives.add(ProcessTokens.truncateToken(ProcessTokens.titleSuffix(word)) + '*');
                 wordQueries.add('(' + String.join(" ", alternatives) + ')');
             }
         }

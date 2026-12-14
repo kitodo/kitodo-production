@@ -51,7 +51,7 @@ public final class BooleanModeParser {
         BooleanModeParser parser = new BooleanModeParser(query);
         BooleanModeNode.Group group = parser.parseGroup();
         if (parser.position < query.length()) {
-            throw parser.error("unexpected ')'");
+            throw parser.createSyntaxError("unexpected ')'");
         }
         return group;
     }
@@ -82,7 +82,7 @@ public final class BooleanModeParser {
             position++;
             BooleanModeNode.Group group = parseGroup();
             if (position >= query.length() || query.charAt(position) != ')') {
-                throw error("missing ')'");
+                throw createSyntaxError("missing ')'");
             }
             position++;
             return new BooleanModeNode.Clause(operator, group);
@@ -100,7 +100,7 @@ public final class BooleanModeParser {
             position += Character.charCount(codePoint);
         }
         if (position == start) {
-            throw error("word expected");
+            throw createSyntaxError("word expected");
         }
         String word = query.substring(start, position);
         boolean prefix = position < query.length() && query.charAt(position) == '*';
@@ -124,7 +124,7 @@ public final class BooleanModeParser {
                 || type == Character.OTHER_NUMBER;
     }
 
-    private IllegalArgumentException error(String problem) {
+    private IllegalArgumentException createSyntaxError(String problem) {
         return new IllegalArgumentException(
                 "Invalid fulltext query \"" + query + "\" at position " + position + ": " + problem);
     }

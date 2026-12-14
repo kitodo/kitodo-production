@@ -1338,7 +1338,7 @@ public class ProcessService extends BaseBeanService<Process, ProcessDAO> {
      *            IDs of the processes
      * @return the title of each process that exists, by ID
      */
-    public Map<Integer, String> getTitles(Collection<Integer> processIds) {
+    public Map<Integer, String> getTitlesByProcessId(Collection<Integer> processIds) {
         if (processIds.isEmpty()) {
             return Collections.emptyMap();
         }

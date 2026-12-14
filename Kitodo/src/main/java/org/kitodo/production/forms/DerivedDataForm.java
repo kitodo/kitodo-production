@@ -41,9 +41,10 @@ import org.kitodo.production.services.derived.BufferPoolCheck;
 import org.kitodo.production.services.derived.DerivationScope;
 import org.kitodo.production.services.derived.DerivationSpeed;
 import org.kitodo.production.services.derived.DerivedDataJob;
+import org.kitodo.production.services.derived.DerivedDataJobStatus;
 import org.kitodo.production.services.derived.DerivedDataRunRequest;
 import org.kitodo.production.services.derived.DerivedDataService;
-import org.kitodo.production.services.derived.DerivedDataService.JobStatus;
+import org.kitodo.production.services.derived.DerivedDataServicePhase;
 import org.kitodo.production.services.derived.DerivedTableJob;
 
 /**
@@ -84,7 +85,7 @@ public class DerivedDataForm implements Serializable {
      */
     public List<DerivedDataFormRow> getRows() {
         if (Objects.isNull(rows)) {
-            refresh();
+            refreshRows();
         }
         return rows;
     }
@@ -92,13 +93,13 @@ public class DerivedDataForm implements Serializable {
     /**
      * Reads the row counts again.
      */
-    public void refresh() {
+    public void refreshRows() {
         List<DerivedDataFormRow> newRows = new ArrayList<>();
-        List<DerivedDataJob> jobs = getService().getJobs();
+        List<DerivedDataJob> jobs = getDerivedDataService().getJobs();
         for (int i = 0; i < jobs.size(); i++) {
             DerivedDataJob job = jobs.get(i);
             if (job instanceof DerivedTableJob tableJob) {
-                DerivedDAO<?> dao = tableJob.getDao();
+                DerivedDAO<?> dao = tableJob.getDerivedDao();
                 DerivedDataFormRow row = new DerivedDataFormRow(i,
                         Helper.getTranslation("derivedData.table." + dao.getDerivation().getName()), true);
                 try {
@@ -147,7 +148,7 @@ public class DerivedDataForm implements Serializable {
      */
     public String getBufferPoolWarning() {
         if (Objects.isNull(rows)) {
-            refresh();
+            refreshRows();
         }
         return bufferPoolWarning;
     }
@@ -162,14 +163,14 @@ public class DerivedDataForm implements Serializable {
      */
     public String getStopwordWarning() {
         if (Objects.isNull(rows)) {
-            refresh();
+            refreshRows();
         }
         return stopwordWarning;
     }
 
     private static String formStopwordWarning() {
         try {
-            if (!getService().checkStopwords().orElse(false)) {
+            if (!getDerivedDataService().checkStopwords().orElse(false)) {
                 return "";
             }
             return Helper.getTranslation("derivedData.stopwordsEnabled");
@@ -181,7 +182,7 @@ public class DerivedDataForm implements Serializable {
 
     private static String formBufferPoolWarning() {
         try {
-            Optional<BufferPoolCheck> check = getService().checkBufferPool();
+            Optional<BufferPoolCheck> check = getDerivedDataService().checkBufferPool();
             if (check.isEmpty() || !check.get().isTooSmall()) {
                 return "";
             }
@@ -218,8 +219,8 @@ public class DerivedDataForm implements Serializable {
      * @return whether the source rows are processes
      */
     public boolean isProcessTable(DerivedDataFormRow row) {
-        return getJob(row) instanceof DerivedTableJob tableJob
-                && tableJob.getDao().getDerivation().getSourceClass().equals(Process.class);
+        return getJobOfRow(row) instanceof DerivedTableJob tableJob
+                && tableJob.getDerivedDao().getDerivation().getSourceClass().equals(Process.class);
     }
 
     /**
@@ -238,14 +239,14 @@ public class DerivedDataForm implements Serializable {
      * ended, the counts are read again, at most every
      * {@value #COUNT_INTERVAL_SECONDS} seconds.
      */
-    public void poll() {
+    public void pollJobStatus() {
         boolean busy = false;
         for (DerivedDataFormRow row : getRows()) {
-            busy |= isBusy(row);
+            busy |= isJobBusy(row);
         }
         boolean due = System.nanoTime() - lastRefresh > TimeUnit.SECONDS.toNanos(COUNT_INTERVAL_SECONDS);
         if ((busy && due) || (wasBusy && !busy)) {
-            refresh();
+            refreshRows();
         }
         wasBusy = busy;
     }
@@ -258,11 +259,11 @@ public class DerivedDataForm implements Serializable {
      * @return percent, from 0 to 100
      */
     public int getProgress(DerivedDataFormRow row) {
-        long total = getTotal(row);
+        long total = getTotalCount(row);
         if (!row.isTable() || row.isCountFailed() || total == 0) {
             return row.isTable() && !row.isCountFailed() ? 100 : 0;
         }
-        return (int) (100 * getUpToDate(row) / total);
+        return (int) (100 * getUpToDateCount(row) / total);
     }
 
     /**
@@ -277,7 +278,7 @@ public class DerivedDataForm implements Serializable {
         if (!row.isTable() || row.isCountFailed()) {
             return "";
         }
-        return formatCount(getUpToDate(row)) + " / " + formatCount(getTotal(row));
+        return formatCount(getUpToDateCount(row)) + " / " + formatCount(getTotalCount(row));
     }
 
     /**
@@ -288,20 +289,20 @@ public class DerivedDataForm implements Serializable {
      *            the row
      * @return translated counts, or an empty string if there are none
      */
-    public String getDetails(DerivedDataFormRow row) {
+    public String getCountDetails(DerivedDataFormRow row) {
         if (row.isCountFailed()) {
             return Helper.getTranslation("derivedData.countFailed");
         }
         List<String> details = new ArrayList<>();
-        addDetail(details, "derivedData.count.degraded", row.getDegraded());
-        addDetail(details, "derivedData.count.failed", row.getFailed());
-        addDetail(details, "derivedData.count.missing", row.getMissing());
-        addDetail(details, "derivedData.count.outdated", row.getOutdated());
-        addDetail(details, "derivedData.count.stale", row.getStale());
+        addCountDetail(details, "derivedData.count.degraded", row.getDegraded());
+        addCountDetail(details, "derivedData.count.failed", row.getFailed());
+        addCountDetail(details, "derivedData.count.missing", row.getMissing());
+        addCountDetail(details, "derivedData.count.outdated", row.getOutdated());
+        addCountDetail(details, "derivedData.count.stale", row.getStale());
         return String.join(", ", details);
     }
 
-    private static void addDetail(List<String> details, String key, long count) {
+    private static void addCountDetail(List<String> details, String key, long count) {
         if (count > 0) {
             details.add(Helper.getTranslation(key, formatCount(count)));
         }
@@ -311,11 +312,11 @@ public class DerivedDataForm implements Serializable {
         return NumberFormat.getIntegerInstance(LocaleHelper.getCurrentLocale()).format(count);
     }
 
-    private static long getTotal(DerivedDataFormRow row) {
+    private static long getTotalCount(DerivedDataFormRow row) {
         return row.getOk() + row.getDegraded() + row.getFailed() + row.getMissing();
     }
 
-    private static long getUpToDate(DerivedDataFormRow row) {
+    private static long getUpToDateCount(DerivedDataFormRow row) {
         return Math.max(0, row.getOk() + row.getDegraded() + row.getFailed() - row.getOutdatedOrStale());
     }
 
@@ -326,12 +327,12 @@ public class DerivedDataForm implements Serializable {
      *            the row
      * @return whether the job is busy
      */
-    public boolean isBusy(DerivedDataFormRow row) {
-        DerivedDataJob job = getJob(row);
+    public boolean isJobBusy(DerivedDataFormRow row) {
+        DerivedDataJob job = getJobOfRow(row);
         if (Objects.isNull(job)) {
             return false;
         }
-        DerivedDataService service = getService();
+        DerivedDataService service = getDerivedDataService();
         return service.isRunning(job) || service.isQueued(job)
                 || (job instanceof DerivedTableJob tableJob && tableJob.isFullRebuildRequested());
     }
@@ -344,11 +345,11 @@ public class DerivedDataForm implements Serializable {
      *            the row
      * @return whether there is a problem
      */
-    public boolean isProblem(DerivedDataFormRow row) {
+    public boolean hasProblems(DerivedDataFormRow row) {
         if (row.isCountFailed() || row.getFailed() > 0) {
             return true;
         }
-        JobStatus status = getStatus(row);
+        DerivedDataJobStatus status = getJobStatus(row);
         return Objects.nonNull(status) && Objects.nonNull(status.lastFailure())
                 && (Objects.isNull(status.lastSuccess()) || status.lastFailure().isAfter(status.lastSuccess()));
     }
@@ -361,8 +362,8 @@ public class DerivedDataForm implements Serializable {
      *            the row
      * @return whether everything is fine
      */
-    public boolean isSuccess(DerivedDataFormRow row) {
-        return !isBusy(row) && !isProblem(row) && row.getMissing() == 0 && row.getOutdatedOrStale() == 0;
+    public boolean isUpToDateAndIdle(DerivedDataFormRow row) {
+        return !isJobBusy(row) && !hasProblems(row) && row.getMissing() == 0 && row.getOutdatedOrStale() == 0;
     }
 
     /**
@@ -392,7 +393,7 @@ public class DerivedDataForm implements Serializable {
      *
      * @return whether the user may change the derived data
      */
-    public boolean isEditable() {
+    public boolean isJobControlAllowed() {
         return ServiceManager.getSecurityAccessService().hasAuthorityToEditIndex();
     }
 
@@ -406,12 +407,12 @@ public class DerivedDataForm implements Serializable {
      *            fast, or slow for live systems
      */
     public void checkNow(DerivedDataFormRow row, DerivationSpeed speed) {
-        if (!isEditable()) {
+        if (!isJobControlAllowed()) {
             return;
         }
-        DerivedDataJob job = getJob(row);
+        DerivedDataJob job = getJobOfRow(row);
         if (Objects.nonNull(job)) {
-            if (getService().runNow(job, new DerivedDataRunRequest(speed, DerivationScope.FULL_CHECK))) {
+            if (getDerivedDataService().runNow(job, new DerivedDataRunRequest(speed, DerivationScope.FULL_CHECK))) {
                 Helper.setMessage("derivedData.checkQueued");
             } else {
                 Helper.setMessage("derivedData.alreadyQueued");
@@ -429,14 +430,14 @@ public class DerivedDataForm implements Serializable {
      *            fast, or slow for live systems
      */
     public void rebuildAll(DerivedDataFormRow row, DerivationSpeed speed) {
-        if (!isEditable()) {
+        if (!isJobControlAllowed()) {
             return;
         }
-        if (getJob(row) instanceof DerivedTableJob tableJob) {
+        if (getJobOfRow(row) instanceof DerivedTableJob tableJob) {
             logger.info("Full rebuild of {} ({}) requested by {}", tableJob.getName(), speed,
                 ServiceManager.getUserService().getCurrentUser().getFullName());
             tableJob.requestFullRebuild();
-            getService().runNow(tableJob, new DerivedDataRunRequest(speed, DerivationScope.FULL_CHECK));
+            getDerivedDataService().runNow(tableJob, new DerivedDataRunRequest(speed, DerivationScope.FULL_CHECK));
             Helper.setMessage("derivedData.rebuildQueued");
         }
     }
@@ -449,15 +450,15 @@ public class DerivedDataForm implements Serializable {
      * @param row
      *            the row
      */
-    public void cancel(DerivedDataFormRow row) {
-        if (!isEditable()) {
+    public void cancelJob(DerivedDataFormRow row) {
+        if (!isJobControlAllowed()) {
             return;
         }
-        DerivedDataJob job = getJob(row);
+        DerivedDataJob job = getJobOfRow(row);
         if (Objects.isNull(job)) {
             return;
         }
-        boolean cancelled = getService().cancel(job);
+        boolean cancelled = getDerivedDataService().cancelJob(job);
         if (job instanceof DerivedTableJob tableJob && tableJob.isFullRebuildRequested()) {
             tableJob.cancelFullRebuildRequest();
             cancelled = true;
@@ -476,14 +477,15 @@ public class DerivedDataForm implements Serializable {
      *            the row
      */
     public void toggleSpeed(DerivedDataFormRow row) {
-        if (!isEditable()) {
+        if (!isJobControlAllowed()) {
             return;
         }
-        DerivedDataJob job = getJob(row);
-        if (Objects.nonNull(job) && getService().isRunning(job)) {
-            DerivationSpeed newSpeed = getService().getSpeed() == DerivationSpeed.FAST ? DerivationSpeed.SLOW
+        DerivedDataJob job = getJobOfRow(row);
+        if (Objects.nonNull(job) && getDerivedDataService().isRunning(job)) {
+            DerivationSpeed newSpeed = getDerivedDataService().getCurrentRunSpeed() == DerivationSpeed.FAST
+                    ? DerivationSpeed.SLOW
                     : DerivationSpeed.FAST;
-            if (getService().setSpeed(job, newSpeed)) {
+            if (getDerivedDataService().setJobSpeed(job, newSpeed)) {
                 logger.info("{} switched to {} by {}", job.getName(), newSpeed,
                     ServiceManager.getUserService().getCurrentUser().getFullName());
             }
@@ -497,9 +499,9 @@ public class DerivedDataForm implements Serializable {
      *            the row
      * @return whether it is running
      */
-    public boolean isRunning(DerivedDataFormRow row) {
-        DerivedDataJob job = getJob(row);
-        return Objects.nonNull(job) && getService().isRunning(job);
+    public boolean isJobRunning(DerivedDataFormRow row) {
+        DerivedDataJob job = getJobOfRow(row);
+        return Objects.nonNull(job) && getDerivedDataService().isRunning(job);
     }
 
     /**
@@ -509,7 +511,8 @@ public class DerivedDataForm implements Serializable {
      * @return translated label
      */
     public String getToggleSpeedLabel() {
-        return Helper.getTranslation(getService().getSpeed() == DerivationSpeed.FAST ? "derivedData.switchToSlow"
+        return Helper.getTranslation(getDerivedDataService().getCurrentRunSpeed() == DerivationSpeed.FAST
+                ? "derivedData.switchToSlow"
                 : "derivedData.switchToFast");
     }
 
@@ -522,19 +525,19 @@ public class DerivedDataForm implements Serializable {
      *         schedule
      */
     public String getJobState(DerivedDataFormRow row) {
-        DerivedDataJob job = getJob(row);
+        DerivedDataJob job = getJobOfRow(row);
         if (Objects.isNull(job)) {
             return "";
         }
-        DerivedDataService service = getService();
+        DerivedDataService service = getDerivedDataService();
         if (service.isRunning(job)) {
-            String step = getStepText(service.getStep());
-            String speedText = Helper.getTranslation(service.getSpeed() == DerivationSpeed.FAST
+            String step = getStepText(service.getCurrentStep());
+            String speedText = Helper.getTranslation(service.getCurrentRunSpeed() == DerivationSpeed.FAST
                     ? "derivedData.state.fast"
                     : "derivedData.state.slow");
             /* the counts of the table show how far the other steps are; only the check for changed external
                data has no count of its own, so its progress is shown here */
-            if (CHANGED_EXTERNAL_STEP.equals(service.getStep())) {
+            if (CHANGED_EXTERNAL_STEP.equals(service.getCurrentStep())) {
                 return Helper.getTranslation("derivedData.state.runningChecked", step,
                     formatCount(service.getCheckedCount()), formatCount(service.getStepProcessedCount()), speedText);
             }
@@ -557,8 +560,8 @@ public class DerivedDataForm implements Serializable {
      * @return formatted time, or an empty string
      */
     public String getLastSuccess(DerivedDataFormRow row) {
-        JobStatus status = getStatus(row);
-        return Objects.nonNull(status) ? format(status.lastSuccess()) : "";
+        DerivedDataJobStatus status = getJobStatus(row);
+        return Objects.nonNull(status) ? formatTime(status.lastSuccess()) : "";
     }
 
     /**
@@ -569,8 +572,8 @@ public class DerivedDataForm implements Serializable {
      * @return formatted time, or an empty string
      */
     public String getLastFailure(DerivedDataFormRow row) {
-        JobStatus status = getStatus(row);
-        return Objects.nonNull(status) ? format(status.lastFailure()) : "";
+        DerivedDataJobStatus status = getJobStatus(row);
+        return Objects.nonNull(status) ? formatTime(status.lastFailure()) : "";
     }
 
     /**
@@ -581,7 +584,7 @@ public class DerivedDataForm implements Serializable {
      * @return the error, or an empty string
      */
     public String getLastError(DerivedDataFormRow row) {
-        JobStatus status = getStatus(row);
+        DerivedDataJobStatus status = getJobStatus(row);
         return Objects.nonNull(status) ? Objects.toString(status.lastError(), "") : "";
     }
 
@@ -592,13 +595,13 @@ public class DerivedDataForm implements Serializable {
      * @return translated state
      */
     public String getServiceState() {
-        DerivedDataService service = getService();
-        if (service.getPhase() == DerivedDataService.Phase.RUNNING) {
+        DerivedDataService service = getDerivedDataService();
+        if (service.getPhase() == DerivedDataServicePhase.RUNNING) {
             return Helper.getTranslation("derivedData.service.running");
         }
         Instant nextRun = service.getNextScheduledRun();
-        if (service.getPhase() == DerivedDataService.Phase.IDLE && Objects.nonNull(nextRun)) {
-            return Helper.getTranslation("derivedData.service.idleUntil", format(nextRun));
+        if (service.getPhase() == DerivedDataServicePhase.IDLE && Objects.nonNull(nextRun)) {
+            return Helper.getTranslation("derivedData.service.idleUntil", formatTime(nextRun));
         }
         return Helper.getTranslation("derivedData.service." + service.getPhase().name().toLowerCase());
     }
@@ -610,21 +613,21 @@ public class DerivedDataForm implements Serializable {
         return key.equals(text) ? step : text;
     }
 
-    private DerivedDataJob getJob(DerivedDataFormRow row) {
-        List<DerivedDataJob> jobs = getService().getJobs();
+    private DerivedDataJob getJobOfRow(DerivedDataFormRow row) {
+        List<DerivedDataJob> jobs = getDerivedDataService().getJobs();
         return row.getJobIndex() < jobs.size() ? jobs.get(row.getJobIndex()) : null;
     }
 
-    private JobStatus getStatus(DerivedDataFormRow row) {
-        List<JobStatus> statuses = getService().getJobStatuses();
+    private DerivedDataJobStatus getJobStatus(DerivedDataFormRow row) {
+        List<DerivedDataJobStatus> statuses = getDerivedDataService().getJobStatuses();
         return row.getJobIndex() < statuses.size() ? statuses.get(row.getJobIndex()) : null;
     }
 
-    private static String format(Instant instant) {
+    private static String formatTime(Instant instant) {
         return Objects.nonNull(instant) ? TIME_FORMAT.format(instant) : "";
     }
 
-    private static DerivedDataService getService() {
+    private static DerivedDataService getDerivedDataService() {
         return DerivedDataService.getInstance();
     }
 }

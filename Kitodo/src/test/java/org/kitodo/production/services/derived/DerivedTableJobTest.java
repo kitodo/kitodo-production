@@ -52,8 +52,8 @@ public class DerivedTableJobTest {
         }
 
         @Override
-        public DerivedProcess failed(Integer sourceId, String error) {
-            return DerivedProcess.failed(sourceId, error);
+        public DerivedProcess createFailedRow(Integer sourceId, String error) {
+            return DerivedProcess.createFailed(sourceId, error);
         }
 
         @Override
@@ -73,7 +73,7 @@ public class DerivedTableJobTest {
     public void shouldFindChangedFingerprints() throws InterruptedException {
         ExecutorService executor = Executors.newFixedThreadPool(2);
         try {
-            DerivedTableJob.CheckResult result = DerivedTableJob.findChanged(HANGING_ON_ID_2,
+            FingerprintCheckResult result = DerivedTableJob.findChanged(HANGING_ON_ID_2,
                 List.of(new Object[] {1, "old" }, new Object[] {3, "new" }, new Object[] {4, "old" }), executor, 2, 10);
             assertEquals(List.of(1, 4), result.changed().stream().sorted().toList());
             assertFalse(result.timedOut());
@@ -88,7 +88,7 @@ public class DerivedTableJobTest {
         try {
             long start = System.currentTimeMillis();
             // two parts: [1, 2] hangs on ID 2, [3, 4] finishes
-            DerivedTableJob.CheckResult result = DerivedTableJob.findChanged(HANGING_ON_ID_2,
+            FingerprintCheckResult result = DerivedTableJob.findChanged(HANGING_ON_ID_2,
                 List.of(new Object[] {1, "old" }, new Object[] {2, "old" }, new Object[] {3, "old" },
                     new Object[] {4, "new" }),
                 executor, 2, 1);

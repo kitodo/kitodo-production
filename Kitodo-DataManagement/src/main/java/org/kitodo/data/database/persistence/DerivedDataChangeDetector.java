@@ -106,8 +106,8 @@ final class DerivedDataChangeDetector {
         }
         List<?> list = new ArrayList<>(objects);
         Class<?> entityClass = Hibernate.getClass(list.get(0));
-        DerivedDataChangeDetector detector = create(entityClass, list, getIds(list));
-        detector.readBefore(false);
+        DerivedDataChangeDetector detector = createForEntityClass(entityClass, list, getEntityIds(list));
+        detector.readDependencyValuesBefore(false);
         return detector;
     }
 
@@ -125,15 +125,16 @@ final class DerivedDataChangeDetector {
         if (Objects.isNull(id)) {
             return NONE;
         }
-        DerivedDataChangeDetector detector = create(entityClass, List.of(), List.of(id));
-        detector.readBefore(true);
+        DerivedDataChangeDetector detector = createForEntityClass(entityClass, List.of(), List.of(id));
+        detector.readDependencyValuesBefore(true);
         return detector;
     }
 
-    private static DerivedDataChangeDetector create(Class<?> entityClass, List<?> objects, List<Integer> ids) {
+    private static DerivedDataChangeDetector createForEntityClass(Class<?> entityClass, List<?> objects,
+            List<Integer> ids) {
         List<DerivedDAO<?>> sourceDaos = DerivedDataRegistry.getAllForSource(entityClass);
         Map<DerivationDependency, DerivedDAO<?>> dependencies = new IdentityHashMap<>();
-        for (DerivedDAO<?> dao : DerivedDataRegistry.getAll()) {
+        for (DerivedDAO<?> dao : DerivedDataRegistry.getAllDaos()) {
             for (DerivationDependency dependency : dao.getDerivation().getDependencies()) {
                 if (dependency.entityClass().equals(entityClass)) {
                     dependencies.put(dependency, dao);
@@ -146,17 +147,17 @@ final class DerivedDataChangeDetector {
         return new DerivedDataChangeDetector(entityClass, objects, ids, sourceDaos, dependencies);
     }
 
-    private void readBefore(boolean removal) {
+    private void readDependencyValuesBefore(boolean removal) {
         if (dependencies.isEmpty() || idsBefore.isEmpty()) {
             return;
         }
         try {
             for (DerivationDependency dependency : dependencies.keySet()) {
                 if (!removal) {
-                    valuesBefore.put(dependency, readValues(dependency, idsBefore));
+                    valuesBefore.put(dependency, readDependencyValues(dependency, idsBefore));
                 }
                 if (removal || dependency.linksSavedWithEntity()) {
-                    linksBefore.put(dependency, readLinks(dependency, idsBefore));
+                    linksBefore.put(dependency, readSourceLinks(dependency, idsBefore));
                 }
             }
         } catch (PersistenceException | IllegalArgumentException | IllegalStateException e) {
@@ -175,7 +176,7 @@ final class DerivedDataChangeDetector {
             return;
         }
         try {
-            List<Integer> ids = getIds(objects);
+            List<Integer> ids = getEntityIds(objects);
             for (DerivedDAO<?> dao : sourceDaos) {
                 DerivedDataRegistry.deriveSynchronouslyOrInBackground(dao, ids);
             }
@@ -204,7 +205,7 @@ final class DerivedDataChangeDetector {
         for (DerivedDAO<?> dao : sourceDaos) {
             try {
                 // on MariaDB, the foreign key already removes the rows; this is for H2 in the tests
-                dao.remove(idsBefore);
+                dao.removeRows(idsBefore);
             } catch (DAOException | RuntimeException e) {
                 logger.error("Cannot remove the rows of {} for {} {}", dao.getTableName(),
                     entityClass.getSimpleName(), idsBefore, e);
@@ -224,17 +225,17 @@ final class DerivedDataChangeDetector {
      */
     private Set<Integer> findAffected(DerivationDependency dependency, List<Integer> ids) {
         Map<Integer, List<Object>> before = valuesBefore.getOrDefault(dependency, Map.of());
-        Map<Integer, List<Object>> after = readValues(dependency, ids);
+        Map<Integer, List<Object>> after = readDependencyValues(dependency, ids);
         List<Integer> changed = ids.stream().filter(
             id -> beforeUnknown || !before.containsKey(id) || !Objects.equals(before.get(id), after.get(id))).toList();
         Set<Integer> affected = new LinkedHashSet<>();
         if (!dependency.linksSavedWithEntity()) {
             if (!changed.isEmpty()) {
-                readLinks(dependency, changed).values().forEach(affected::addAll);
+                readSourceLinks(dependency, changed).values().forEach(affected::addAll);
             }
             return affected;
         }
-        Map<Integer, Set<Integer>> linksAfter = readLinks(dependency, ids);
+        Map<Integer, Set<Integer>> linksAfter = readSourceLinks(dependency, ids);
         Map<Integer, Set<Integer>> previousLinks = linksBefore.getOrDefault(dependency, Map.of());
         for (Integer id : ids) {
             Set<Integer> previous = previousLinks.getOrDefault(id, Set.of());
@@ -257,12 +258,12 @@ final class DerivedDataChangeDetector {
     /**
      * Reads the declared attributes of entities, as stored in the database.
      */
-    private static Map<Integer, List<Object>> readValues(DerivationDependency dependency, List<Integer> ids) {
+    private static Map<Integer, List<Object>> readDependencyValues(DerivationDependency dependency, List<Integer> ids) {
         String attributes = String.join(", ", dependency.attributes().stream().map(path -> "x." + path).toList());
         String hql = "SELECT x.id, " + attributes + " FROM " + dependency.entityClass().getSimpleName()
                 + " x WHERE x.id IN (:ids)";
         Map<Integer, List<Object>> values = new HashMap<>();
-        for (Object[] row : query(hql, ids)) {
+        for (Object[] row : queryInChunks(hql, ids)) {
             values.put((Integer) row[0], Arrays.asList(Arrays.copyOfRange(row, 1, row.length)));
         }
         return values;
@@ -271,15 +272,15 @@ final class DerivedDataChangeDetector {
     /**
      * Reads the source rows linked to entities.
      */
-    private static Map<Integer, Set<Integer>> readLinks(DerivationDependency dependency, List<Integer> ids) {
+    private static Map<Integer, Set<Integer>> readSourceLinks(DerivationDependency dependency, List<Integer> ids) {
         Map<Integer, Set<Integer>> links = new HashMap<>();
-        for (Object[] row : query(dependency.sourceIdsQuery(), ids)) {
+        for (Object[] row : queryInChunks(dependency.sourceIdsQuery(), ids)) {
             links.computeIfAbsent((Integer) row[0], id -> new LinkedHashSet<>()).add((Integer) row[1]);
         }
         return links;
     }
 
-    private static List<Object[]> query(String hql, List<Integer> ids) {
+    private static List<Object[]> queryInChunks(String hql, List<Integer> ids) {
         List<Object[]> rows = new ArrayList<>();
         try (StatelessSession session = HibernateUtil.openStatelessSession()) {
             for (List<Integer> chunk : ListUtils.partition(ids, CHUNK_SIZE)) {
@@ -289,7 +290,7 @@ final class DerivedDataChangeDetector {
         return rows;
     }
 
-    private static List<Integer> getIds(List<?> objects) {
+    private static List<Integer> getEntityIds(List<?> objects) {
         List<Integer> ids = new ArrayList<>(objects.size());
         for (Object object : objects) {
             if (object instanceof BaseBean bean && Objects.nonNull(bean.getId())) {

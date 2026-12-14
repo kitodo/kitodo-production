@@ -42,10 +42,10 @@ public interface DerivedDataJob {
 
     /**
      * Runs the job. The job should work in steps and call
-     * {@link DerivedDataJobContext#pauseAfter(long)} after each step, so that other
-     * requests are still served quickly, and so that the job can be stopped. Errors
-     * in a step should be logged; an unexpected exception ends this run of the job,
-     * but not the background service.
+     * {@link DerivedDataJobContext#pauseForLoadLimit(long)} after each step, so
+     * that other requests are still served quickly, and so that the job can be
+     * stopped. Errors in a step should be logged; an unexpected exception ends
+     * this run of the job, but not the background service.
      *
      * @param context
      *            settings, throttling and progress reporting

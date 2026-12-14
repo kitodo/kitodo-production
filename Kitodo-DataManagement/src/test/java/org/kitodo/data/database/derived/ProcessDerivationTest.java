@@ -42,7 +42,7 @@ public class ProcessDerivationTest {
         });
         derivation.setIngestOptions(4, 10);
 
-        List<DerivedProcess> rows = derivation.computeRows(sources(1, 2, 3, 4));
+        List<DerivedProcess> rows = derivation.computeRows(createSources(1, 2, 3, 4));
 
         assertEquals(List.of(1, 2, 3, 4), rows.stream().map(DerivedProcess::getId).toList());
         assertEquals(List.of("word1", "word2", "word3", "word4"), rows.stream().map(DerivedProcess::getTokens)
@@ -67,7 +67,7 @@ public class ProcessDerivationTest {
         derivation.setIngestOptions(2, 1);
 
         long start = System.nanoTime();
-        List<DerivedProcess> rows = derivation.computeRows(sources(1, 2, 3));
+        List<DerivedProcess> rows = derivation.computeRows(createSources(1, 2, 3));
         long seconds = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - start);
         release.countDown();
 
@@ -88,7 +88,7 @@ public class ProcessDerivationTest {
             return new DerivedProcess(source.id(), "word" + source.id(), null);
         });
 
-        List<DerivedProcess> rows = derivation.computeRows(sources(1, 2, 3));
+        List<DerivedProcess> rows = derivation.computeRows(createSources(1, 2, 3));
 
         assertEquals(DerivationStatus.OK, rows.get(0).getDerivedStatus());
         assertEquals(DerivationStatus.FAILED, rows.get(1).getDerivedStatus());
@@ -96,10 +96,10 @@ public class ProcessDerivationTest {
         assertEquals(DerivationStatus.OK, rows.get(2).getDerivedStatus());
     }
 
-    private static List<ProcessTokens.Source> sources(int... ids) {
-        List<ProcessTokens.Source> sources = new ArrayList<>();
+    private static List<ProcessTokenSource> createSources(int... ids) {
+        List<ProcessTokenSource> sources = new ArrayList<>();
         for (int id : ids) {
-            sources.add(new ProcessTokens.Source(id, "Title " + id, null, null, List.of(), List.of(), List.of()));
+            sources.add(new ProcessTokenSource(id, "Title " + id, null, null, List.of(), List.of(), List.of()));
         }
         return sources;
     }

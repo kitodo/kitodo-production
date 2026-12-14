@@ -128,12 +128,12 @@ public class LazyDerivedDataProblemModel extends LazyDataModel<DerivedDataFormPr
 
     private List<DerivedDataFormProblem> loadPage(int first, int pageSize) {
         try {
-            DerivedDAO<?> dao = DerivedDataRegistry.get(beanClass);
+            DerivedDAO<?> dao = DerivedDataRegistry.getDao(beanClass);
             List<? extends DerivedBean> incomplete = dao.getIncompleteRows(first, pageSize);
             Map<Integer, String> titles = Map.of();
             if (dao.getDerivation().getSourceClass().equals(Process.class)) {
                 titles = ServiceManager.getProcessService()
-                        .getTitles(incomplete.stream().map(DerivedBean::getId).toList());
+                        .getTitlesByProcessId(incomplete.stream().map(DerivedBean::getId).toList());
             }
             List<DerivedDataFormProblem> problems = new ArrayList<>(incomplete.size());
             for (DerivedBean bean : incomplete) {

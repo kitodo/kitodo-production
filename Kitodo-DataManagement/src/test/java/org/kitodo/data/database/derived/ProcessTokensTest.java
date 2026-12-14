@@ -46,19 +46,19 @@ public class ProcessTokensTest {
         assertEquals(
             List.of("berlin", "dresden", "tab", "separated", "müller", "lüdenscheid", "zitat", "und", "halb", "urn",
                 "nbn", "bsz", "qucosa", "12345"),
-            ProcessTokens.words("Berlin\nDresden Tab\tseparated Müller–Lüdenscheid „Zitat“ und ‚halb‘ "
+            ProcessTokens.splitLongWords("Berlin\nDresden Tab\tseparated Müller–Lüdenscheid „Zitat“ und ‚halb‘ "
                     + "urn:nbn:de:bsz:14-qucosa-12345"));
     }
 
     @Test
     public void shouldDropWordsShorterThanThreeCharacters() {
-        assertEquals(List.of("abc", "東京大学"), ProcessTokens.words("a ab abc 中文 東京大学"));
+        assertEquals(List.of("abc", "東京大学"), ProcessTokens.splitLongWords("a ab abc 中文 東京大学"));
     }
 
     @Test
     public void shouldNormalizeToComposedCharacters() {
         // "u" followed by a combining diaeresis must give the same word as "ü"
-        assertEquals(List.of("müller"), ProcessTokens.words("Müller"));
+        assertEquals(List.of("müller"), ProcessTokens.splitLongWords("Müller"));
     }
 
     @Test
@@ -88,7 +88,7 @@ public class ProcessTokensTest {
     public void shouldNormalizeKeys() {
         assertEquals("maintitle", ProcessTokens.normalizeKey("Main title"));
         assertEquals("titledocmain_berlin",
-            ProcessTokens.keyValue(ProcessTokens.normalizeKey("TitleDocMain"), "berlin"));
+            ProcessTokens.metadataPseudoword(ProcessTokens.normalizeKey("TitleDocMain"), "berlin"));
     }
 
     @Test
@@ -98,14 +98,14 @@ public class ProcessTokensTest {
         tokens.addWords(longWord);
         String stored = tokens.getTokenSet().iterator().next();
         assertEquals(ProcessTokens.MAX_TOKEN_LENGTH, stored.length());
-        assertEquals(stored, ProcessTokens.truncate(longWord));
+        assertEquals(stored, ProcessTokens.truncateToken(longWord));
     }
 
     @Test
     public void shouldNotSplitSurrogatePairsWhenTruncating() {
         // U+1D400 MATHEMATICAL BOLD CAPITAL A is a letter outside the BMP
         String word = "𝐀".repeat(90);
-        String truncated = ProcessTokens.truncate(word);
+        String truncated = ProcessTokens.truncateToken(word);
         assertEquals(ProcessTokens.MAX_TOKEN_LENGTH, truncated.codePointCount(0, truncated.length()));
         assertFalse(Character.isHighSurrogate(truncated.charAt(truncated.length() - 1)));
     }

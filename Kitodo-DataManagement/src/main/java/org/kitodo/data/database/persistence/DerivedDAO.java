@@ -167,7 +167,7 @@ public class DerivedDAO<T extends DerivedBean> {
             lock.lock();
             try {
                 rows = computeIsolated(chunk);
-                write(rows);
+                writeWithRetry(rows);
             } finally {
                 lock.unlock();
             }
@@ -198,7 +198,7 @@ public class DerivedDAO<T extends DerivedBean> {
                 try {
                     rows.addAll(derivation.derive(List.of(id)));
                 } catch (RuntimeException e) {
-                    rows.add(derivation.failed(id, Derivation.describe(e)));
+                    rows.add(derivation.createFailedRow(id, Derivation.describeException(e)));
                 }
             }
             return rows;
@@ -219,7 +219,7 @@ public class DerivedDAO<T extends DerivedBean> {
             derive(sourceIds);
         } catch (DAOException | RuntimeException e) {
             logger.error("Could not derive {} data for IDs {}", derivation.getName(), sourceIds, e);
-            String error = Derivation.describe(e);
+            String error = Derivation.describeException(e);
             Map<Integer, String> errors = new LinkedHashMap<>();
             sourceIds.stream().filter(Objects::nonNull).forEach(id -> errors.put(id, error));
             try {
@@ -244,10 +244,10 @@ public class DerivedDAO<T extends DerivedBean> {
      */
     public void markFailed(Map<Integer, String> errors) throws DAOException {
         List<T> rows = new ArrayList<>(errors.size());
-        errors.forEach((id, error) -> rows.add(derivation.failed(id, error)));
+        errors.forEach((id, error) -> rows.add(derivation.createFailedRow(id, error)));
         lock.lock();
         try {
-            write(rows);
+            writeWithRetry(rows);
         } finally {
             lock.unlock();
         }
@@ -265,14 +265,14 @@ public class DerivedDAO<T extends DerivedBean> {
     public void save(T row) throws DAOException {
         lock.lock();
         try {
-            write(List.of(row));
+            writeWithRetry(List.of(row));
         } finally {
             lock.unlock();
         }
     }
 
     /**
-     * Writes rows in one transaction with {@link StatelessSession#upsert(Object)},
+     * Writes rows in one transaction with {@link StatelessSession#upsertInTransaction(Object)},
      * which updates an existing row or inserts a new one. Failed rows only mark an
      * existing row as failed, keeping its data. Within Kitodo, the lock prevents
      * concurrent writes of the same table. If something else writes the same rows
@@ -280,13 +280,13 @@ public class DerivedDAO<T extends DerivedBean> {
      * MariaDB with a deadlock, elsewhere with a duplicate key); then the
      * transaction is repeated, up to {@value #WRITE_ATTEMPTS} times in all.
      */
-    private void write(List<T> rows) throws DAOException {
+    private void writeWithRetry(List<T> rows) throws DAOException {
         if (rows.isEmpty()) {
             return;
         }
         for (int attempt = 1;; attempt++) {
             try {
-                upsert(rows);
+                upsertInTransaction(rows);
                 return;
             } catch (LockAcquisitionException | ConstraintViolationException e) {
                 if (attempt >= WRITE_ATTEMPTS) {
@@ -300,7 +300,7 @@ public class DerivedDAO<T extends DerivedBean> {
         }
     }
 
-    private void upsert(List<T> rows) {
+    private void upsertInTransaction(List<T> rows) {
         try (StatelessSession session = HibernateUtil.openStatelessSession()) {
             Transaction transaction = session.beginTransaction();
             try {
@@ -345,7 +345,7 @@ public class DerivedDAO<T extends DerivedBean> {
      * @throws DAOException
      *             if the database cannot be accessed
      */
-    public void remove(Collection<Integer> sourceIds) throws DAOException {
+    public void removeRows(Collection<Integer> sourceIds) throws DAOException {
         List<Integer> ids = sourceIds.stream().filter(Objects::nonNull).distinct().toList();
         if (ids.isEmpty()) {
             return;
@@ -413,7 +413,7 @@ public class DerivedDAO<T extends DerivedBean> {
      *             if the database cannot be accessed
      */
     public long countIncomplete() throws DAOException {
-        return count("SELECT COUNT(*) FROM " + beanEntity + " d WHERE d.derivedStatus <> :ok",
+        return countByQuery("SELECT COUNT(*) FROM " + beanEntity + " d WHERE d.derivedStatus <> :ok",
             Map.of("ok", DerivationStatus.OK));
     }
 
@@ -429,7 +429,7 @@ public class DerivedDAO<T extends DerivedBean> {
      *             if the database cannot be accessed
      */
     public List<Integer> getIdsWithoutRow(int afterId, int max) throws DAOException {
-        return getIds("SELECT s.id FROM " + sourceEntity + " s WHERE s.id > :afterId AND NOT EXISTS "
+        return getIdsByQuery("SELECT s.id FROM " + sourceEntity + " s WHERE s.id > :afterId AND NOT EXISTS "
                 + "(SELECT 1 FROM " + beanEntity + " d WHERE d.id = s.id) ORDER BY s.id",
             Map.of("afterId", afterId), max);
     }
@@ -447,7 +447,7 @@ public class DerivedDAO<T extends DerivedBean> {
      *             if the database cannot be accessed
      */
     public List<Integer> getIdsOfOutdatedRows(int afterId, int max) throws DAOException {
-        return getIds(
+        return getIdsByQuery(
             "SELECT d.id FROM " + beanEntity + " d WHERE d.id > :afterId "
                     + "AND d.derivedVersion < :version ORDER BY d.id",
             Map.of("afterId", afterId, "version", derivation.getCurrentVersion()), max);
@@ -466,7 +466,7 @@ public class DerivedDAO<T extends DerivedBean> {
      *             if the database cannot be accessed
      */
     public List<Integer> getIdsOfStaleRows(int afterId, int max) throws DAOException {
-        return getIds("SELECT d.id FROM " + beanEntity + " d WHERE d.id > :afterId AND d.derivedStale = :stale "
+        return getIdsByQuery("SELECT d.id FROM " + beanEntity + " d WHERE d.id > :afterId AND d.derivedStale = :stale "
                 + "ORDER BY d.id", Map.of("afterId", afterId, "stale", true), max);
     }
 
@@ -482,7 +482,7 @@ public class DerivedDAO<T extends DerivedBean> {
      *             if the database cannot be accessed
      */
     public List<Integer> getIdsOfIncompleteRows(int afterId, int max) throws DAOException {
-        return getIds(
+        return getIdsByQuery(
             "SELECT d.id FROM " + beanEntity + " d WHERE d.id > :afterId "
                     + "AND d.derivedStatus <> :ok ORDER BY d.id",
             Map.of("afterId", afterId, "ok", DerivationStatus.OK), max);
@@ -521,8 +521,8 @@ public class DerivedDAO<T extends DerivedBean> {
      *             if the database cannot be accessed
      */
     public long countWithoutRow() throws DAOException {
-        long sourceRows = count("SELECT COUNT(*) FROM " + sourceEntity, Map.of());
-        return Math.max(0, sourceRows - count());
+        long sourceRows = countByQuery("SELECT COUNT(*) FROM " + sourceEntity, Map.of());
+        return Math.max(0, sourceRows - countRows());
     }
 
     /**
@@ -533,7 +533,7 @@ public class DerivedDAO<T extends DerivedBean> {
      *             if the database cannot be accessed
      */
     public long countOutdated() throws DAOException {
-        return count("SELECT COUNT(*) FROM " + beanEntity + " d WHERE d.derivedVersion < :version",
+        return countByQuery("SELECT COUNT(*) FROM " + beanEntity + " d WHERE d.derivedVersion < :version",
             Map.of("version", derivation.getCurrentVersion()));
     }
 
@@ -546,7 +546,7 @@ public class DerivedDAO<T extends DerivedBean> {
      *             if the database cannot be accessed
      */
     public long countOutdatedOrStale() throws DAOException {
-        return count("SELECT COUNT(*) FROM " + beanEntity + " d WHERE d.derivedVersion < :version "
+        return countByQuery("SELECT COUNT(*) FROM " + beanEntity + " d WHERE d.derivedVersion < :version "
                 + "OR d.derivedStale = :stale", Map.of("version", derivation.getCurrentVersion(), "stale", true));
     }
 
@@ -558,7 +558,7 @@ public class DerivedDAO<T extends DerivedBean> {
      *             if the database cannot be accessed
      */
     public long countStale() throws DAOException {
-        return count("SELECT COUNT(*) FROM " + beanEntity + " d WHERE d.derivedStale = :stale",
+        return countByQuery("SELECT COUNT(*) FROM " + beanEntity + " d WHERE d.derivedStale = :stale",
             Map.of("stale", true));
     }
 
@@ -671,7 +671,7 @@ public class DerivedDAO<T extends DerivedBean> {
      * @throws DAOException
      *             if the database cannot be accessed
      */
-    public long count() throws DAOException {
+    public long countRows() throws DAOException {
         try (Session session = HibernateUtil.getSession()) {
             return session.createQuery("SELECT COUNT(*) FROM " + beanEntity, Long.class).getSingleResult();
         } catch (PersistenceException e) {
@@ -679,7 +679,7 @@ public class DerivedDAO<T extends DerivedBean> {
         }
     }
 
-    private static long count(String hql, Map<String, Object> parameters) throws DAOException {
+    private static long countByQuery(String hql, Map<String, Object> parameters) throws DAOException {
         try (Session session = HibernateUtil.getSession()) {
             var query = session.createQuery(hql, Long.class);
             parameters.forEach(query::setParameter);
@@ -689,7 +689,8 @@ public class DerivedDAO<T extends DerivedBean> {
         }
     }
 
-    private static List<Integer> getIds(String hql, Map<String, Object> parameters, int max) throws DAOException {
+    private static List<Integer> getIdsByQuery(String hql, Map<String, Object> parameters, int max)
+            throws DAOException {
         try (Session session = HibernateUtil.getSession()) {
             var query = session.createQuery(hql, Integer.class);
             parameters.forEach(query::setParameter);

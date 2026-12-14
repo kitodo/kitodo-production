@@ -69,7 +69,7 @@ public class FulltextFunctionContributor implements FunctionContributor {
      *            the fulltext query in boolean mode
      * @return the function call
      */
-    public static String getHQL(String column, String query) {
+    public static String getFulltextMatchHql(String column, String query) {
         return FULLTEXT_MATCH + '(' + column + ", '" + query + "')";
     }
 

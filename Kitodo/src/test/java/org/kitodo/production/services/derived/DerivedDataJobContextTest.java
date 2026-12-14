@@ -20,11 +20,11 @@ public class DerivedDataJobContextTest {
     @Test
     public void shouldCountProcessedRowsPerStepAndPerRun() {
         DerivedDataJobContext context = new DerivedDataJobContext(100, 100, 1, 10);
-        context.setStep("missing");
+        context.setCurrentStep("missing");
         context.addProcessed(5);
         assertEquals(5, context.getStepProcessedCount());
 
-        context.setStep("changedExternal");
+        context.setCurrentStep("changedExternal");
         assertEquals(0, context.getStepProcessedCount(), "A new step must start counting from zero");
         context.addProcessed(2);
         assertEquals(2, context.getStepProcessedCount());

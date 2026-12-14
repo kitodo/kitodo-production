@@ -77,9 +77,9 @@ public class DerivedDataServiceTest {
         List<String> runs = new CopyOnWriteArrayList<>();
         DerivedDataService service = new DerivedDataService();
         try {
-            service.start(List.of(job("first", null, () -> runs.add("first")),
-                job("second", null, () -> runs.add("second"))), 500, 100, 1, 60);
-            waitFor(() -> service.getPhase() == DerivedDataService.Phase.FINISHED);
+            service.scheduleJobs(List.of(createJob("first", null, () -> runs.add("first")),
+                createJob("second", null, () -> runs.add("second"))), 500, 100, 1, 60);
+            waitUntil(() -> service.getPhase() == DerivedDataServicePhase.FINISHED);
             assertEquals(List.of("first", "second"), runs);
             assertNotNull(service.getJobStatuses().get(1).lastSuccess());
         } finally {
@@ -94,12 +94,12 @@ public class DerivedDataServiceTest {
         CronExpression everySecond = CronExpression.parse("* * * * * *");
         DerivedDataService service = new DerivedDataService();
         try {
-            service.start(List.of(job("failing", everySecond, () -> {
+            service.scheduleJobs(List.of(createJob("failing", everySecond, () -> {
                 failingRuns.incrementAndGet();
                 throw new OutOfMemoryError("simulated");
-            }), job("healthy", everySecond, () -> healthyRuns.incrementAndGet())), 500, 100, 1, 60);
-            waitFor(() -> failingRuns.get() >= 3 && healthyRuns.get() >= 3);
-            DerivedDataService.JobStatus failing = service.getJobStatuses().get(0);
+            }), createJob("healthy", everySecond, () -> healthyRuns.incrementAndGet())), 500, 100, 1, 60);
+            waitUntil(() -> failingRuns.get() >= 3 && healthyRuns.get() >= 3);
+            DerivedDataJobStatus failing = service.getJobStatuses().get(0);
             assertEquals("OutOfMemoryError: simulated", failing.lastError());
             assertNotNull(failing.lastFailure());
             assertNotNull(service.getJobStatuses().get(1).lastSuccess());
@@ -113,7 +113,7 @@ public class DerivedDataServiceTest {
         CountDownLatch started = new CountDownLatch(1);
         AtomicBoolean interrupted = new AtomicBoolean();
         DerivedDataService service = new DerivedDataService();
-        service.start(List.of(job("slow", null, () -> {
+        service.scheduleJobs(List.of(createJob("slow", null, () -> {
             started.countDown();
             try {
                 Thread.sleep(60_000);
@@ -124,8 +124,8 @@ public class DerivedDataServiceTest {
         })), 500, 100, 1, 60);
         assertTrue(started.await(5, TimeUnit.SECONDS));
         service.stop();
-        waitFor(interrupted::get);
-        assertEquals(DerivedDataService.Phase.STOPPED, service.getPhase());
+        waitUntil(interrupted::get);
+        assertEquals(DerivedDataServicePhase.STOPPED, service.getPhase());
     }
 
     @Test
@@ -134,13 +134,13 @@ public class DerivedDataServiceTest {
         AtomicInteger secondlyRuns = new AtomicInteger();
         DerivedDataService service = new DerivedDataService();
         try {
-            service.start(List.of(job("yearly", CronExpression.parse("0 0 0 1 1 *"),
-                () -> yearlyRuns.incrementAndGet()), job("secondly", CronExpression.parse("* * * * * *"),
+            service.scheduleJobs(List.of(createJob("yearly", CronExpression.parse("0 0 0 1 1 *"),
+                () -> yearlyRuns.incrementAndGet()), createJob("secondly", CronExpression.parse("* * * * * *"),
                     () -> secondlyRuns.incrementAndGet())), 500, 100, 1, 60, false, true);
-            assertEquals(DerivedDataService.Phase.IDLE, service.getPhase());
-            waitFor(() -> secondlyRuns.get() >= 1);
+            assertEquals(DerivedDataServicePhase.IDLE, service.getPhase());
+            waitUntil(() -> secondlyRuns.get() >= 1);
             assertEquals(0, yearlyRuns.get(), "a job must not run at startup, only on its schedule");
-            assertEquals(DerivedDataService.Phase.IDLE, service.getPhase());
+            assertEquals(DerivedDataServicePhase.IDLE, service.getPhase());
             // the secondly job is due next, the yearly one much later
             Instant nextRun = service.getNextScheduledRun();
             assertNotNull(nextRun);
@@ -155,7 +155,7 @@ public class DerivedDataServiceTest {
         CronExpression yearly = CronExpression.parse("0 0 0 1 1 *");
         DerivedDataService service = new DerivedDataService();
         try {
-            service.start(List.of(job("yearly", yearly, () -> { })), 500, 100, 1, 60, false, true);
+            service.scheduleJobs(List.of(createJob("yearly", yearly, () -> { })), 500, 100, 1, 60, false, true);
             assertEquals(yearly.next(ZonedDateTime.now()).toInstant(), service.getNextScheduledRun());
         } finally {
             service.stop();
@@ -166,17 +166,17 @@ public class DerivedDataServiceTest {
     @Test
     public void shouldRunJobsOnlyOnRequestIfNotStartedForStartup() throws InterruptedException {
         AtomicInteger runs = new AtomicInteger();
-        DerivedDataJob counting = job("counting", null, () -> runs.incrementAndGet());
+        DerivedDataJob counting = createJob("counting", null, () -> runs.incrementAndGet());
         DerivedDataService service = new DerivedDataService();
         try {
-            service.start(List.of(counting), 500, 100, 1, 60, false, false);
-            assertEquals(DerivedDataService.Phase.FINISHED, service.getPhase(),
+            service.scheduleJobs(List.of(counting), 500, 100, 1, 60, false, false);
+            assertEquals(DerivedDataServicePhase.FINISHED, service.getPhase(),
                 "Without a startup run and a schedule, the service only waits for requests");
             Thread.sleep(200);
             assertEquals(0, runs.get());
 
             assertTrue(service.runNow(counting));
-            waitFor(() -> runs.get() == 1 && service.getPhase() != DerivedDataService.Phase.RUNNING);
+            waitUntil(() -> runs.get() == 1 && service.getPhase() != DerivedDataServicePhase.RUNNING);
             assertNotNull(service.getJobStatuses().get(0).lastSuccess());
         } finally {
             service.stop();
@@ -188,14 +188,14 @@ public class DerivedDataServiceTest {
         CountDownLatch release = new CountDownLatch(1);
         CountDownLatch blockingStarted = new CountDownLatch(1);
         AtomicInteger requestedRuns = new AtomicInteger();
-        DerivedDataJob blocking = job("blocking", null, () -> {
+        DerivedDataJob blocking = createJob("blocking", null, () -> {
             blockingStarted.countDown();
             release.await();
         });
-        DerivedDataJob requested = job("requested", null, () -> requestedRuns.incrementAndGet());
+        DerivedDataJob requested = createJob("requested", null, () -> requestedRuns.incrementAndGet());
         DerivedDataService service = new DerivedDataService();
         try {
-            service.start(List.of(blocking, requested), 500, 100, 1, 60, false, false);
+            service.scheduleJobs(List.of(blocking, requested), 500, 100, 1, 60, false, false);
             assertTrue(service.runNow(blocking));
             assertTrue(blockingStarted.await(5, TimeUnit.SECONDS));
             assertTrue(service.isRunning(blocking));
@@ -205,7 +205,7 @@ public class DerivedDataServiceTest {
             assertFalse(service.runNow(requested), "A waiting job must not be queued twice");
 
             release.countDown();
-            waitFor(() -> requestedRuns.get() == 1 && !service.isQueued(requested));
+            waitUntil(() -> requestedRuns.get() == 1 && !service.isQueued(requested));
             Thread.sleep(200);
             assertEquals(1, requestedRuns.get());
         } finally {
@@ -215,10 +215,10 @@ public class DerivedDataServiceTest {
 
     @Test
     public void shouldNotRunJobsAfterStop() {
-        DerivedDataJob job = job("any", null, () -> {
+        DerivedDataJob job = createJob("any", null, () -> {
         });
         DerivedDataService service = new DerivedDataService();
-        service.start(List.of(job), 500, 100, 1, 60, false, false);
+        service.scheduleJobs(List.of(job), 500, 100, 1, 60, false, false);
         service.stop();
         assertFalse(service.runNow(job));
     }
@@ -227,26 +227,26 @@ public class DerivedDataServiceTest {
     public void shouldCancelRunningJobDuringItsPause() throws InterruptedException {
         AtomicReference<DerivedDataJobContext> context = new AtomicReference<>();
         CountDownLatch pausing = new CountDownLatch(1);
-        DerivedDataJob endless = contextJob("endless", context, () -> {
+        DerivedDataJob endless = createContextCapturingJob("endless", context, () -> {
             while (true) {
                 pausing.countDown();
                 // one second of work at a load of 1 % means a pause of 99 seconds
-                context.get().pauseAfter(System.nanoTime() - TimeUnit.SECONDS.toNanos(1));
+                context.get().pauseForLoadLimit(System.nanoTime() - TimeUnit.SECONDS.toNanos(1));
             }
         });
         DerivedDataService service = new DerivedDataService();
         try {
-            service.start(List.of(endless), 500, 1, 1, 60, false, false);
+            service.scheduleJobs(List.of(endless), 500, 1, 1, 60, false, false);
             assertTrue(service.runNow(endless));
             assertTrue(pausing.await(5, TimeUnit.SECONDS));
 
-            assertTrue(service.cancel(endless));
+            assertTrue(service.cancelJob(endless));
 
-            waitFor(() -> !service.isRunning(endless));
-            DerivedDataService.JobStatus status = service.getJobStatuses().get(0);
+            waitUntil(() -> !service.isRunning(endless));
+            DerivedDataJobStatus status = service.getJobStatuses().get(0);
             assertNull(status.lastFailure(), "A cancelled run is not a failure");
             assertNull(status.lastSuccess());
-            assertFalse(service.cancel(endless), "Nothing is left to cancel");
+            assertFalse(service.cancelJob(endless), "Nothing is left to cancel");
         } finally {
             service.stop();
         }
@@ -257,28 +257,28 @@ public class DerivedDataServiceTest {
         CountDownLatch release = new CountDownLatch(1);
         CountDownLatch blockingStarted = new CountDownLatch(1);
         AtomicInteger waitingRuns = new AtomicInteger();
-        DerivedDataJob blocking = job("blocking", null, () -> {
+        DerivedDataJob blocking = createJob("blocking", null, () -> {
             blockingStarted.countDown();
             release.await();
         });
-        DerivedDataJob waiting = job("waiting", null, () -> waitingRuns.incrementAndGet());
+        DerivedDataJob waiting = createJob("waiting", null, () -> waitingRuns.incrementAndGet());
         DerivedDataService service = new DerivedDataService();
         try {
-            service.start(List.of(blocking, waiting), 500, 100, 1, 60, false, false);
+            service.scheduleJobs(List.of(blocking, waiting), 500, 100, 1, 60, false, false);
             assertTrue(service.runNow(blocking));
             assertTrue(blockingStarted.await(5, TimeUnit.SECONDS));
             assertTrue(service.runNow(waiting));
 
-            assertTrue(service.cancel(waiting));
+            assertTrue(service.cancelJob(waiting));
             assertFalse(service.isQueued(waiting));
             release.countDown();
 
-            waitFor(() -> !service.isRunning(blocking));
+            waitUntil(() -> !service.isRunning(blocking));
             Thread.sleep(200);
             assertEquals(0, waitingRuns.get());
             // it can be requested again
             assertTrue(service.runNow(waiting));
-            waitFor(() -> waitingRuns.get() == 1);
+            waitUntil(() -> waitingRuns.get() == 1);
         } finally {
             service.stop();
         }
@@ -288,27 +288,27 @@ public class DerivedDataServiceTest {
     public void shouldSwitchRunningJobToFast() throws InterruptedException {
         AtomicReference<DerivedDataJobContext> context = new AtomicReference<>();
         AtomicInteger steps = new AtomicInteger();
-        DerivedDataJob endless = contextJob("endless", context, () -> {
+        DerivedDataJob endless = createContextCapturingJob("endless", context, () -> {
             while (true) {
                 steps.incrementAndGet();
-                context.get().pauseAfter(System.nanoTime() - TimeUnit.SECONDS.toNanos(1));
+                context.get().pauseForLoadLimit(System.nanoTime() - TimeUnit.SECONDS.toNanos(1));
             }
         });
         DerivedDataService service = new DerivedDataService();
         try {
-            service.start(List.of(endless), 500, 1, 1, 60, false, false);
+            service.scheduleJobs(List.of(endless), 500, 1, 1, 60, false, false);
             assertTrue(service.runNow(endless));
-            waitFor(() -> steps.get() == 1);
+            waitUntil(() -> steps.get() == 1);
             Thread.sleep(200);
             assertEquals(1, steps.get(), "The slow job must still be pausing");
-            assertEquals(DerivationSpeed.SLOW, service.getSpeed());
+            assertEquals(DerivationSpeed.SLOW, service.getCurrentRunSpeed());
 
-            assertTrue(service.setSpeed(endless, DerivationSpeed.FAST));
+            assertTrue(service.setJobSpeed(endless, DerivationSpeed.FAST));
 
-            waitFor(() -> steps.get() > 100);
-            assertEquals(DerivationSpeed.FAST, service.getSpeed());
-            service.cancel(endless);
-            waitFor(() -> !service.isRunning(endless));
+            waitUntil(() -> steps.get() > 100);
+            assertEquals(DerivationSpeed.FAST, service.getCurrentRunSpeed());
+            service.cancelJob(endless);
+            waitUntil(() -> !service.isRunning(endless));
         } finally {
             service.stop();
         }
@@ -318,15 +318,15 @@ public class DerivedDataServiceTest {
     public void shouldCombineRequestsForWaitingJob() throws InterruptedException {
         CountDownLatch release = new CountDownLatch(1);
         CountDownLatch blockingStarted = new CountDownLatch(1);
-        DerivedDataJob blocking = job("blocking", null, () -> {
+        DerivedDataJob blocking = createJob("blocking", null, () -> {
             blockingStarted.countDown();
             release.await();
         });
         AtomicReference<DerivedDataJobContext> context = new AtomicReference<>();
-        DerivedDataJob requested = contextJob("requested", context, () -> { });
+        DerivedDataJob requested = createContextCapturingJob("requested", context, () -> { });
         DerivedDataService service = new DerivedDataService();
         try {
-            service.start(List.of(blocking, requested), 500, 100, 1, 60, false, false);
+            service.scheduleJobs(List.of(blocking, requested), 500, 100, 1, 60, false, false);
             assertTrue(service.runNow(blocking));
             assertTrue(blockingStarted.await(5, TimeUnit.SECONDS));
 
@@ -336,7 +336,7 @@ public class DerivedDataServiceTest {
             assertFalse(service.runNow(requested, DerivedDataRunRequest.PENDING_CHANGES));
             release.countDown();
 
-            waitFor(() -> Objects.nonNull(context.get()) && !service.isRunning(requested));
+            waitUntil(() -> Objects.nonNull(context.get()) && !service.isRunning(requested));
             assertEquals(DerivationSpeed.FAST, context.get().getSpeed());
             assertEquals(DerivationScope.FULL_CHECK, context.get().getScope());
         } finally {
@@ -348,12 +348,12 @@ public class DerivedDataServiceTest {
     public void shouldMergeRunRequests() {
         DerivedDataRunRequest fastPending = new DerivedDataRunRequest(DerivationSpeed.FAST, DerivationScope.PENDING);
         assertEquals(new DerivedDataRunRequest(DerivationSpeed.FAST, DerivationScope.FULL_CHECK),
-            fastPending.merge(DerivedDataRunRequest.SCHEDULED));
+            fastPending.mergeWith(DerivedDataRunRequest.SCHEDULED));
         assertEquals(DerivedDataRunRequest.PENDING_CHANGES,
-            DerivedDataRunRequest.PENDING_CHANGES.merge(DerivedDataRunRequest.PENDING_CHANGES));
+            DerivedDataRunRequest.PENDING_CHANGES.mergeWith(DerivedDataRunRequest.PENDING_CHANGES));
     }
 
-    private static void waitFor(BooleanSupplier condition) throws InterruptedException {
+    private static void waitUntil(BooleanSupplier condition) throws InterruptedException {
         long deadline = System.currentTimeMillis() + 10_000;
         while (!condition.getAsBoolean()) {
             assertTrue(System.currentTimeMillis() < deadline, "Condition not reached in time");
@@ -361,7 +361,7 @@ public class DerivedDataServiceTest {
         }
     }
 
-    private static DerivedDataJob job(String name, CronExpression schedule, JobBody body) {
+    private static DerivedDataJob createJob(String name, CronExpression schedule, TestJobBody body) {
         return new DerivedDataJob() {
             @Override
             public String getName() {
@@ -380,8 +380,8 @@ public class DerivedDataServiceTest {
         };
     }
 
-    private static DerivedDataJob contextJob(String name, AtomicReference<DerivedDataJobContext> context,
-            JobBody body) {
+    private static DerivedDataJob createContextCapturingJob(String name, AtomicReference<DerivedDataJobContext> context,
+            TestJobBody body) {
         return new DerivedDataJob() {
             @Override
             public String getName() {
@@ -399,10 +399,5 @@ public class DerivedDataServiceTest {
                 body.run();
             }
         };
-    }
-
-    @FunctionalInterface
-    private interface JobBody {
-        void run() throws InterruptedException;
     }
 }

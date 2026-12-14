@@ -36,7 +36,7 @@ import org.kitodo.selenium.testframework.Pages;
 
 public class DerivedDataST extends BaseTestSelenium {
 
-    private final DerivedDAO<DerivedProcess> dao = DerivedDataRegistry.get(DerivedProcess.class);
+    private final DerivedDAO<DerivedProcess> dao = DerivedDataRegistry.getDao(DerivedProcess.class);
 
     @BeforeEach
     public void login() throws Exception {

@@ -74,7 +74,7 @@ public final class DerivedDataRegistry {
     private static volatile Consumer<DerivedDAO<?>> backgroundUpdateListener = dao -> { };
 
     static {
-        register(new ProcessDerivation());
+        registerDerivation(new ProcessDerivation());
     }
 
     private DerivedDataRegistry() {
@@ -89,7 +89,7 @@ public final class DerivedDataRegistry {
      *            bean class of the derived table
      * @return the DAO of the derived table
      */
-    public static synchronized <T extends DerivedBean> DerivedDAO<T> register(Derivation<T> derivation) {
+    public static synchronized <T extends DerivedBean> DerivedDAO<T> registerDerivation(Derivation<T> derivation) {
         DerivedDAO<T> dao = new DerivedDAO<>(derivation);
         registered.put(derivation.getBeanClass(), dao);
         return dao;
@@ -100,7 +100,7 @@ public final class DerivedDataRegistry {
      *
      * @return the DAOs
      */
-    public static synchronized List<DerivedDAO<?>> getAll() {
+    public static synchronized List<DerivedDAO<?>> getAllDaos() {
         return new ArrayList<>(registered.values());
     }
 
@@ -116,7 +116,7 @@ public final class DerivedDataRegistry {
      *             if no derivation is registered for the class
      */
     @SuppressWarnings("unchecked")
-    public static synchronized <T extends DerivedBean> DerivedDAO<T> get(Class<T> beanClass) {
+    public static synchronized <T extends DerivedBean> DerivedDAO<T> getDao(Class<T> beanClass) {
         DerivedDAO<?> dao = registered.get(beanClass);
         if (Objects.isNull(dao)) {
             throw new IllegalArgumentException("No derivation registered for " + beanClass.getName());
@@ -257,7 +257,7 @@ public final class DerivedDataRegistry {
      */
     public static void removeSynchronously(Class<?> sourceClass, Collection<Integer> sourceIds) throws DAOException {
         for (DerivedDAO<?> dao : getAllForSource(sourceClass)) {
-            dao.remove(sourceIds);
+            dao.removeRows(sourceIds);
         }
     }
 
@@ -270,6 +270,6 @@ public final class DerivedDataRegistry {
      * @return the DAOs, may be empty
      */
     static List<DerivedDAO<?>> getAllForSource(Class<?> sourceClass) {
-        return getAll().stream().filter(dao -> dao.getDerivation().getSourceClass().equals(sourceClass)).toList();
+        return getAllDaos().stream().filter(dao -> dao.getDerivation().getSourceClass().equals(sourceClass)).toList();
     }
 }

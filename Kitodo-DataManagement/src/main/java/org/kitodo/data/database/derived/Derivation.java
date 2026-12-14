@@ -24,7 +24,7 @@ import org.kitodo.data.database.exceptions.DAOException;
  * {@link org.kitodo.data.database.persistence.DerivedDAO} and the background
  * job, so a new kind of derived data only needs a {@link DerivedBean} subclass,
  * a migration for its table, an implementation of this interface, and a call to
- * {@link org.kitodo.data.database.persistence.DerivedDataRegistry#register(Derivation)}.
+ * {@link org.kitodo.data.database.persistence.DerivedDataRegistry#registerDerivation(Derivation)}.
  *
  * <p>
  * Derived data can also depend on data outside of the database, such as files.
@@ -88,7 +88,7 @@ public interface Derivation<T extends DerivedBean> {
      *            description of the error
      * @return the row
      */
-    T failed(Integer sourceId, String error);
+    T createFailedRow(Integer sourceId, String error);
 
     /**
      * Describes an exception briefly, for the error column.
@@ -97,7 +97,7 @@ public interface Derivation<T extends DerivedBean> {
      *            the exception
      * @return type and message of the exception
      */
-    static String describe(Throwable exception) {
+    static String describeException(Throwable exception) {
         String message = exception.getMessage();
         return exception.getClass().getSimpleName() + (Objects.nonNull(message) ? ": " + message : "");
     }

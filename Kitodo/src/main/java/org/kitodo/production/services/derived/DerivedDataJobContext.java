@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * The speed can be changed and the run can be cancelled while the job runs,
  * from other threads. Both take effect at the next pause: a pause in progress
  * ends early. A cancelled run ends with a {@link CancellationException} from
- * {@link #pauseAfter(long)} or {@link #sleep(long)}.
+ * {@link #pauseForLoadLimit(long)} or {@link #sleepUnlessCancelled(long)}.
  */
 public class DerivedDataJobContext {
 
@@ -143,7 +143,7 @@ public class DerivedDataJobContext {
      * Cancels the run. It ends at the next pause; a pause in progress ends at
      * once. A step in progress is finished first.
      */
-    public synchronized void cancel() {
+    public synchronized void cancelRun() {
         cancelled = true;
         notifyAll();
     }
@@ -170,7 +170,7 @@ public class DerivedDataJobContext {
      * @throws CancellationException
      *             if the run was cancelled
      */
-    public void pauseAfter(long stepStart) throws InterruptedException {
+    public void pauseForLoadLimit(long stepStart) throws InterruptedException {
         long pauseStart = System.nanoTime();
         long workNanos = pauseStart - stepStart;
         synchronized (this) {
@@ -200,7 +200,7 @@ public class DerivedDataJobContext {
      * @throws CancellationException
      *             if the run was cancelled
      */
-    public void sleep(long millis) throws InterruptedException {
+    public void sleepUnlessCancelled(long millis) throws InterruptedException {
         long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(millis);
         synchronized (this) {
             while (true) {
@@ -228,7 +228,7 @@ public class DerivedDataJobContext {
      * @param step
      *            short name of the step, for example "outdated"
      */
-    public void setStep(String step) {
+    public void setCurrentStep(String step) {
         this.processedBeforeStep = processedCount.get();
         this.step = step;
         this.stepSince = Instant.now();
@@ -249,7 +249,7 @@ public class DerivedDataJobContext {
      *
      * @return short name of the step
      */
-    public String getStep() {
+    public String getCurrentStep() {
         return step;
     }
 

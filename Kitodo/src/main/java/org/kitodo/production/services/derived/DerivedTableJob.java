@@ -119,7 +119,7 @@ public class DerivedTableJob implements DerivedDataJob {
      *
      * @return the DAO
      */
-    public DerivedDAO<?> getDao() {
+    public DerivedDAO<?> getDerivedDao() {
         return dao;
     }
 
@@ -149,7 +149,7 @@ public class DerivedTableJob implements DerivedDataJob {
     @Override
     public void run(DerivedDataJobContext context) throws InterruptedException {
         if (fullRebuildRequested.getAndSet(false)) {
-            context.setStep("markStale");
+            context.setCurrentStep("markStale");
             try {
                 long marked = dao.markAllStale();
                 logger.info("Rebuild of {}: {} rows marked as stale", getName(), marked);
@@ -158,19 +158,19 @@ public class DerivedTableJob implements DerivedDataJob {
                 throw new IllegalStateException("cannot mark the rows of " + getName() + " as stale", e);
             }
         }
-        context.setStep("missing");
+        context.setCurrentStep("missing");
         deriveAll(dao::getIdsWithoutRow, dao::derive, context);
-        context.setStep("outdated");
+        context.setCurrentStep("outdated");
         deriveAll(dao::getIdsOfOutdatedRows, dao::derive, context);
-        context.setStep("stale");
+        context.setCurrentStep("stale");
         deriveAll(dao::getIdsOfStaleRows, dao::derive, context);
         if (context.getScope() != DerivationScope.FULL_CHECK) {
             return;
         }
-        context.setStep("incomplete");
+        context.setCurrentStep("incomplete");
         deriveAll(dao::getIdsOfIncompleteRows, dao::deriveIncompleteAgain, context);
         if (Objects.nonNull(dao.getDerivation().getFingerprintAttribute())) {
-            context.setStep("changedExternal");
+            context.setCurrentStep("changedExternal");
             deriveChangedFingerprints(context);
         }
     }
@@ -178,7 +178,7 @@ public class DerivedTableJob implements DerivedDataJob {
     /**
      * Derives all rows returned by the ID source, in steps.
      */
-    private void deriveAll(IdSource idSource, Deriver deriver, DerivedDataJobContext context)
+    private void deriveAll(IdBatchSource idSource, IdBatchDeriver deriver, DerivedDataJobContext context)
             throws InterruptedException {
         int afterId = 0;
         int attempts = 0;
@@ -195,23 +195,23 @@ public class DerivedTableJob implements DerivedDataJob {
             } catch (DAOException | RuntimeException e) {
                 if (++attempts < MAX_ATTEMPTS) {
                     logger.warn("Rebuild of {}: step after ID {} failed, trying again", getName(), afterId, e);
-                    context.sleep(ERROR_DELAY_MILLIS);
+                    context.sleepUnlessCancelled(ERROR_DELAY_MILLIS);
                     continue;
                 }
                 logger.error("Rebuild of {}: skipping {} rows after ID {}", getName(), context.getBatchSize(), afterId,
                     e);
-                ids = skip(idSource, afterId, context.getBatchSize());
+                ids = fetchNextIds(idSource, afterId, context.getBatchSize());
                 if (ids.isEmpty()) {
                     return;
                 }
             }
             attempts = 0;
             afterId = ids.get(ids.size() - 1);
-            context.pauseAfter(start);
+            context.pauseForLoadLimit(start);
         }
     }
 
-    private static List<Integer> skip(IdSource idSource, int afterId, int max) {
+    private static List<Integer> fetchNextIds(IdBatchSource idSource, int afterId, int max) {
         try {
             return idSource.getIds(afterId, max);
         } catch (DAOException e) {
@@ -243,8 +243,8 @@ public class DerivedTableJob implements DerivedDataJob {
                 if (rows.isEmpty()) {
                     return;
                 }
-                CheckResult result = findChanged(dao.getDerivation(), rows, executor, context.getCheckThreads(),
-                    context.getCheckTimeoutSeconds());
+                FingerprintCheckResult result = findChanged(dao.getDerivation(), rows, executor,
+                    context.getCheckThreads(), context.getCheckTimeoutSeconds());
                 if (result.timedOut()) {
                     logger.warn(
                         "Rebuild of {}: reading the fingerprints of {} rows after ID {} took longer than {} s;"
@@ -254,7 +254,7 @@ public class DerivedTableJob implements DerivedDataJob {
                     executor = newCheckExecutor(context.getCheckThreads());
                 }
                 context.addChecked(rows.size() - result.skipped());
-                context.pauseAfter(start);
+                context.pauseForLoadLimit(start);
                 for (List<Integer> chunk : ListUtils.partition(result.changed(), context.getBatchSize())) {
                     final long chunkStart = System.nanoTime();
                     try {
@@ -263,7 +263,7 @@ public class DerivedTableJob implements DerivedDataJob {
                     } catch (DAOException | RuntimeException e) {
                         logger.error("Rebuild of {}: cannot derive IDs {}", getName(), chunk, e);
                     }
-                    context.pauseAfter(chunkStart);
+                    context.pauseForLoadLimit(chunkStart);
                 }
                 afterId = (Integer) rows.get(rows.size() - 1)[0];
             }
@@ -299,8 +299,8 @@ public class DerivedTableJob implements DerivedDataJob {
      *            time limit for all rows
      * @return the changed IDs, and whether and how many rows were skipped
      */
-    static CheckResult findChanged(Derivation<?> derivation, List<Object[]> rows, ExecutorService executor, int threads,
-            int timeoutSeconds) throws InterruptedException {
+    static FingerprintCheckResult findChanged(Derivation<?> derivation, List<Object[]> rows,
+            ExecutorService executor, int threads, int timeoutSeconds) throws InterruptedException {
         List<List<Object[]>> parts = ListUtils.partition(rows, (rows.size() + threads - 1) / threads);
         List<Future<List<Integer>>> futures = new ArrayList<>();
         for (List<Object[]> part : parts) {
@@ -329,30 +329,6 @@ public class DerivedTableJob implements DerivedDataJob {
                 throw new IllegalStateException(e.getCause());
             }
         }
-        return new CheckResult(changed, skipped);
-    }
-
-    /**
-     * Result of a fingerprint check.
-     *
-     * @param changed
-     *            IDs of the rows whose fingerprint has changed
-     * @param skipped
-     *            number of rows that could not be checked in time
-     */
-    record CheckResult(List<Integer> changed, int skipped) {
-        boolean timedOut() {
-            return skipped > 0;
-        }
-    }
-
-    @FunctionalInterface
-    private interface Deriver {
-        void derive(List<Integer> ids) throws DAOException;
-    }
-
-    @FunctionalInterface
-    private interface IdSource {
-        List<Integer> getIds(int afterId, int max) throws DAOException;
+        return new FingerprintCheckResult(changed, skipped);
     }
 }

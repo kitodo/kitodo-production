@@ -72,7 +72,7 @@ public class ProcessDerivation implements Derivation<DerivedProcess> {
     private static final int DEFAULT_INGEST_THREADS = 4;
     private static final int DEFAULT_INGEST_TIMEOUT_SECONDS = 60;
 
-    private final Function<ProcessTokens.Source, DerivedProcess> rowComputer;
+    private final Function<ProcessTokenSource, DerivedProcess> rowComputer;
     private volatile int ingestThreads = DEFAULT_INGEST_THREADS;
     private volatile int ingestTimeoutSeconds = DEFAULT_INGEST_TIMEOUT_SECONDS;
 
@@ -87,7 +87,7 @@ public class ProcessDerivation implements Derivation<DerivedProcess> {
      * Creates the derivation with another way to compute a row, for tests that
      * simulate slow or hanging files.
      */
-    ProcessDerivation(Function<ProcessTokens.Source, DerivedProcess> rowComputer) {
+    ProcessDerivation(Function<ProcessTokenSource, DerivedProcess> rowComputer) {
         this.rowComputer = rowComputer;
     }
 
@@ -136,7 +136,7 @@ public class ProcessDerivation implements Derivation<DerivedProcess> {
      * keep their data and are derived again in the next run, and the waiting
      * threads are abandoned, as blocked file access cannot be interrupted.
      */
-    List<DerivedProcess> computeRows(List<ProcessTokens.Source> sources) {
+    List<DerivedProcess> computeRows(List<ProcessTokenSource> sources) {
         if (sources.isEmpty()) {
             return List.of();
         }
@@ -150,7 +150,7 @@ public class ProcessDerivation implements Derivation<DerivedProcess> {
         Map<Integer, DerivedProcess> rows = new HashMap<>();
         try {
             CompletionService<DerivedProcess> completion = new ExecutorCompletionService<>(executor);
-            for (ProcessTokens.Source source : sources) {
+            for (ProcessTokenSource source : sources) {
                 completion.submit(() -> computeRowSafely(source));
             }
             while (rows.size() < sources.size()) {
@@ -169,19 +169,20 @@ public class ProcessDerivation implements Derivation<DerivedProcess> {
             executor.shutdownNow();
         }
         List<DerivedProcess> result = new ArrayList<>(sources.size());
-        for (ProcessTokens.Source source : sources) {
+        for (ProcessTokenSource source : sources) {
             DerivedProcess row = rows.get(source.id());
             result.add(Objects.nonNull(row) ? row
-                    : failed(source.id(), "reading meta.xml did not finish within " + timeoutSeconds + " seconds"));
+                    : createFailedRow(source.id(),
+                        "reading meta.xml did not finish within " + timeoutSeconds + " seconds"));
         }
         return result;
     }
 
-    private DerivedProcess computeRowSafely(ProcessTokens.Source source) {
+    private DerivedProcess computeRowSafely(ProcessTokenSource source) {
         try {
             return rowComputer.apply(source);
         } catch (RuntimeException e) {
-            return failed(source.id(), Derivation.describe(e));
+            return createFailedRow(source.id(), Derivation.describeException(e));
         }
     }
 
@@ -197,14 +198,14 @@ public class ProcessDerivation implements Derivation<DerivedProcess> {
         }
     }
 
-    private static DerivedProcess computeRow(ProcessTokens.Source source) {
+    private static DerivedProcess computeRow(ProcessTokenSource source) {
         ProcessTokens tokens = ProcessTokens.of(source);
         return new DerivedProcess(source.id(), tokens.getTokens(), tokens.getMetaXmlMtime(), tokens.getProblems());
     }
 
     @Override
-    public DerivedProcess failed(Integer processId, String error) {
-        return DerivedProcess.failed(processId, error);
+    public DerivedProcess createFailedRow(Integer processId, String error) {
+        return DerivedProcess.createFailed(processId, error);
     }
 
     /**
@@ -241,27 +242,27 @@ public class ProcessDerivation implements Derivation<DerivedProcess> {
      * Loads the data the tokens are made of, for up to a few hundred processes,
      * with four queries.
      */
-    private static Collection<ProcessTokens.Source> loadSources(List<Integer> ids) throws DAOException {
+    private static Collection<ProcessTokenSource> loadSources(List<Integer> ids) throws DAOException {
         try (Session session = HibernateUtil.getSession()) {
-            Map<Integer, ProcessTokens.Source> sources = new LinkedHashMap<>();
+            Map<Integer, ProcessTokenSource> sources = new LinkedHashMap<>();
             for (Object[] row : session.createQuery("SELECT p.id, p.title, project.title, ruleset.file "
                     + "FROM Process p LEFT JOIN p.project project LEFT JOIN p.ruleset ruleset "
                     + "WHERE p.id IN (:ids) ORDER BY p.id",
                 Object[].class).setParameter("ids", ids).list()) {
                 Integer id = (Integer) row[0];
-                sources.put(id, new ProcessTokens.Source(id, (String) row[1], (String) row[2], (String) row[3],
+                sources.put(id, new ProcessTokenSource(id, (String) row[1], (String) row[2], (String) row[3],
                         new ArrayList<>(), new ArrayList<>(), new ArrayList<>()));
             }
             if (sources.isEmpty()) {
                 return sources.values();
             }
             addTexts(session, "SELECT p.id, b.title FROM Batch b JOIN b.processes p WHERE p.id IN (:ids) ORDER BY b.id",
-                ids, sources, ProcessTokens.Source::batchTitles);
+                ids, sources, ProcessTokenSource::batchTitles);
             addTexts(session, "SELECT t.process.id, t.title FROM Task t WHERE t.process.id IN (:ids) ORDER BY t.id",
-                ids, sources, ProcessTokens.Source::taskTitles);
+                ids, sources, ProcessTokenSource::taskTitles);
             addTexts(session,
                 "SELECT c.process.id, c.message FROM Comment c WHERE c.process.id IN (:ids) ORDER BY c.id", ids,
-                sources, ProcessTokens.Source::comments);
+                sources, ProcessTokenSource::comments);
             return sources.values();
         } catch (PersistenceException e) {
             throw new DAOException(e);
@@ -269,9 +270,9 @@ public class ProcessDerivation implements Derivation<DerivedProcess> {
     }
 
     private static void addTexts(Session session, String hql, List<Integer> ids,
-            Map<Integer, ProcessTokens.Source> sources, Function<ProcessTokens.Source, List<String>> list) {
+            Map<Integer, ProcessTokenSource> sources, Function<ProcessTokenSource, List<String>> list) {
         for (Object[] row : session.createQuery(hql, Object[].class).setParameter("ids", ids).list()) {
-            ProcessTokens.Source source = sources.get((Integer) row[0]);
+            ProcessTokenSource source = sources.get((Integer) row[0]);
             if (Objects.nonNull(source) && Objects.nonNull(row[1])) {
                 list.apply(source).add((String) row[1]);
             }

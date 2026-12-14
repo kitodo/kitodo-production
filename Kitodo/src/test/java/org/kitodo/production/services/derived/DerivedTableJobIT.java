@@ -30,7 +30,7 @@ import org.kitodo.production.services.ServiceManager;
 
 public class DerivedTableJobIT {
 
-    private final DerivedDAO<DerivedProcess> dao = DerivedDataRegistry.get(DerivedProcess.class);
+    private final DerivedDAO<DerivedProcess> dao = DerivedDataRegistry.getDao(DerivedProcess.class);
 
     @BeforeAll
     public static void prepareDatabase() throws Exception {
@@ -53,13 +53,13 @@ public class DerivedTableJobIT {
     public void shouldCreateMissingRowsAndRebuildAllRowsOnRequest() throws Exception {
         List<Integer> processIds = ServiceManager.getProcessService().getAll().stream().map(Process::getId).toList();
         assertFalse(processIds.isEmpty());
-        dao.remove(processIds);
+        dao.removeRows(processIds);
         assertEquals(processIds.size(), dao.countWithoutRow());
 
         DerivedTableJob job = new DerivedTableJob(dao, null);
         job.run(new DerivedDataJobContext(500, 100, 1, 60));
         assertEquals(0, dao.countWithoutRow());
-        assertEquals(processIds.size(), dao.count());
+        assertEquals(processIds.size(), dao.countRows());
 
         job.requestFullRebuild();
         assertTrue(job.isFullRebuildRequested());
@@ -79,7 +79,7 @@ public class DerivedTableJobIT {
         int failedId = processIds.get(1);
         // as if a file could not be read for a moment
         dao.save(new DerivedProcess(degradedId, "stale", null, List.of("cannot read meta.xml for a moment")));
-        dao.save(DerivedProcess.failed(failedId, "IllegalStateException: temporary"));
+        dao.save(DerivedProcess.createFailed(failedId, "IllegalStateException: temporary"));
         assertEquals(List.of(degradedId, failedId), dao.getIdsOfIncompleteRows(0, Integer.MAX_VALUE).stream()
                 .filter(id -> id == degradedId || id == failedId).toList());
 

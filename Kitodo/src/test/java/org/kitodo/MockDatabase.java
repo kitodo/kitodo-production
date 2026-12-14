@@ -144,7 +144,7 @@ public class MockDatabase {
      *             if the database cannot be accessed
      */
     public static void deriveAllData() throws DAOException {
-        for (DerivedDAO<?> dao : DerivedDataRegistry.getAll()) {
+        for (DerivedDAO<?> dao : DerivedDataRegistry.getAllDaos()) {
             dao.markAllStale();
             deriveAll(dao, true);
             deriveAll(dao, false);

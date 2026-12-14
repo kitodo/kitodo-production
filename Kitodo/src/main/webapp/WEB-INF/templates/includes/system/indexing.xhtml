@@ -41,12 +41,12 @@
                     <tr>
                         <td>#{row.label}</td>
                         <td>
-                            <h:panelGroup rendered="#{DerivedDataForm.editable}">
+                            <h:panelGroup rendered="#{DerivedDataForm.jobControlAllowed}">
                                 <!-- the button works fast; its menu offers fast and slow, scheduled runs are always slow -->
                                 <p:splitButton id="checkNow"
                                                value="#{msgs['derivedData.checkNow']}"
                                                action="#{DerivedDataForm.checkNow(row, 'FAST')}"
-                                               rendered="#{not DerivedDataForm.isBusy(row)}"
+                                               rendered="#{not DerivedDataForm.isJobBusy(row)}"
                                                update="@form :notifications"
                                                styleClass="indexing-button">
                                     <p:menuitem value="#{msgs['derivedData.speed.fast']}"
@@ -59,7 +59,7 @@
                                 <p:splitButton id="rebuildAll"
                                                value="#{msgs['derivedData.rebuildAll']}"
                                                action="#{DerivedDataForm.rebuildAll(row, 'FAST')}"
-                                               rendered="#{row.table and not DerivedDataForm.isBusy(row)}"
+                                               rendered="#{row.table and not DerivedDataForm.isJobBusy(row)}"
                                                update="@form :notifications"
                                                styleClass="indexing-button secondary">
                                     <p:confirm header="#{msgs['derivedData.rebuildAll']}"
@@ -83,13 +83,13 @@
                                 <p:commandButton id="toggleSpeed"
                                                  value="#{DerivedDataForm.toggleSpeedLabel}"
                                                  action="#{DerivedDataForm.toggleSpeed(row)}"
-                                                 rendered="#{DerivedDataForm.isRunning(row)}"
+                                                 rendered="#{DerivedDataForm.isJobRunning(row)}"
                                                  update="@form"
                                                  styleClass="indexing-button secondary"/>
                                 <p:commandButton id="cancel"
                                                  value="#{msgs['derivedData.cancel']}"
-                                                 action="#{DerivedDataForm.cancel(row)}"
-                                                 rendered="#{DerivedDataForm.isBusy(row)}"
+                                                 action="#{DerivedDataForm.cancelJob(row)}"
+                                                 rendered="#{DerivedDataForm.isJobBusy(row)}"
                                                  update="@form :notifications"
                                                  styleClass="indexing-button secondary"/>
                             </h:panelGroup>
@@ -104,22 +104,22 @@
                             <h:outputText value="#{DerivedDataForm.getCountText(row)}"/>
                         </td>
                         <td>
-                            <h:outputText value="#{DerivedDataForm.getDetails(row)}"/>
+                            <h:outputText value="#{DerivedDataForm.getCountDetails(row)}"/>
                         </td>
                         <td>
                             <h:panelGroup styleClass="derived-data-state" title="#{DerivedDataForm.getRunHistory(row)}">
                                 <p:graphicImage alt="in progress"
                                                 value="/pages/images/ajax-loader.gif"
                                                 style="max-height: 20px;"
-                                                rendered="#{DerivedDataForm.isBusy(row)}"/>
+                                                rendered="#{DerivedDataForm.isJobBusy(row)}"/>
                                 <p:graphicImage alt="failed"
                                                 value="/pages/images/fail.svg"
                                                 style="max-height: 20px;"
-                                                rendered="#{not DerivedDataForm.isBusy(row) and DerivedDataForm.isProblem(row)}"/>
+                                                rendered="#{not DerivedDataForm.isJobBusy(row) and DerivedDataForm.hasProblems(row)}"/>
                                 <p:graphicImage alt="success"
                                                 value="/pages/images/success.svg"
                                                 style="max-height: 20px;"
-                                                rendered="#{DerivedDataForm.isSuccess(row)}"/>
+                                                rendered="#{DerivedDataForm.isUpToDateAndIdle(row)}"/>
                                 <h:outputText value="#{DerivedDataForm.getJobState(row)}"/>
                             </h:panelGroup>
                         </td>
@@ -173,7 +173,7 @@
 
         <!-- the counts are read again only while a job runs, at most every 10 seconds; no update while a menu
              or the confirmation is open, as the update would close it -->
-        <p:poll interval="3" listener="#{DerivedDataForm.poll()}" update="indexingTable"
+        <p:poll interval="3" listener="#{DerivedDataForm.pollJobStatus()}" update="indexingTable"
                 onstart="return $('.ui-splitbuttonmenu:visible, .ui-confirm-dialog:visible').length === 0;"/>
     </h:form>
 

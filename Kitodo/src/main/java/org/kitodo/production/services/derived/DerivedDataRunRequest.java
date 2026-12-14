@@ -44,7 +44,7 @@ public record DerivedDataRunRequest(DerivationSpeed speed, DerivationScope scope
      *            the other request
      * @return the combined request
      */
-    public DerivedDataRunRequest merge(DerivedDataRunRequest other) {
+    public DerivedDataRunRequest mergeWith(DerivedDataRunRequest other) {
         DerivationSpeed mergedSpeed = speed == DerivationSpeed.FAST || other.speed == DerivationSpeed.FAST
                 ? DerivationSpeed.FAST
                 : DerivationSpeed.SLOW;
