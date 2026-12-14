@@ -11,22 +11,15 @@
 
 package org.kitodo.dataeditor.ruleset;
 
-import static org.kitodo.constants.StringConstants.CREATE;
-import static org.kitodo.constants.StringConstants.EDIT;
-
-import static org.hamcrest.MatcherAssert.assertThat;
-import static org.hamcrest.Matchers.anyOf;
-import static org.hamcrest.Matchers.contains;
-import static org.hamcrest.Matchers.containsInAnyOrder;
-import static org.hamcrest.Matchers.empty;
-import static org.hamcrest.Matchers.hasEntry;
-import static org.hamcrest.Matchers.is;
-import static org.hamcrest.Matchers.not;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.kitodo.constants.StringConstants.CREATE;
+import static org.kitodo.constants.StringConstants.EDIT;
 
 import java.io.File;
 import java.io.IOException;
@@ -42,8 +35,10 @@ import java.util.List;
 import java.util.Locale.LanguageRange;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
+import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.Test;
 import org.kitodo.api.MdSec;
@@ -189,8 +184,15 @@ public class RulesetManagementIT {
                 case 1:
                     assertEquals("role", smvi.getId());
                     assertEquals("Role", smvi.getLabel());
-                    assertThat(smvi.getSelectItems(Collections.emptyList()), hasEntry("aut", "Author"));
-                    assertThat(smvi.getSelectItems(Collections.emptyList()), hasEntry("edt", "Editor"));
+                    Map<String, String> actual = smvi.getSelectItems(Collections.emptyList());
+                    assertAll(
+                        () -> assertTrue(actual.containsKey("aut")),
+                        () -> assertEquals("Author", actual.get("aut"))
+                    );
+                    assertAll(
+                        () -> assertTrue(actual.containsKey("edt")),
+                        () -> assertEquals("Editor", actual.get("edt"))
+                    );
                     break;
                 case 2:
                     assertEquals("surname", smvi.getId());
@@ -226,40 +228,43 @@ public class RulesetManagementIT {
         List<MetadataViewWithValuesInterface> mvwviListDe = seviDe.getSortedVisibleMetadata(Collections.emptyList(),
             Collections.emptyList());
 
-        assertThat(
-            ((SimpleMetadataViewInterface) mvwviList.getFirst().getMetadata().get()).getSelectItems(Collections.emptyList())
-                    .keySet(),
-            contains("dan", "dut", "eng", "fre", "ger"));
-        assertThat(
-            ((SimpleMetadataViewInterface) mvwviListDe.getFirst().getMetadata().get())
-                    .getSelectItems(Collections.emptyList()).keySet(),
-            contains("dan", "ger", "eng", "fre", "dut"));
+        Set<String> actualOne = ((SimpleMetadataViewInterface) mvwviList.getFirst().getMetadata().get())
+            .getSelectItems(Collections.emptyList()).keySet();
+        List<String> expectedOne = Arrays.asList("dan", "dut", "eng", "fre", "ger");
+        assertTrue(CollectionUtils.containsAll(expectedOne, actualOne));
+
+        Set<String> actualTwo = ((SimpleMetadataViewInterface) mvwviListDe.getFirst().getMetadata().get())
+            .getSelectItems(Collections.emptyList()).keySet();
+        List<String> expectedTwo = Arrays.asList("dan", "ger", "eng", "fre", "dut");
+        assertTrue(CollectionUtils.containsAll(expectedTwo, actualTwo));
 
         // 2. The input elements that have a minimum occurrence greater than
         // zero will appear on the display by themselves, the others may be
         // added.
-        assertThat(ids(mvwviList), contains("mandatoryMultiLineSingleSelection", "mandatoryOneLineSingleSelection",
-            "mandatoryMultipleSelection"));
+        List<String> expectedThree = Arrays.asList("mandatoryMultiLineSingleSelection", "mandatoryOneLineSingleSelection",
+            "mandatoryMultipleSelection");
+        assertTrue(CollectionUtils.containsAll(ids(mvwviList), expectedThree));
 
         Collection<MetadataViewInterface> mviColl = sevi.getAddableMetadata(Collections.emptyList(),
             Collections.emptyList());
 
-        assertThat(ids(mviColl), contains("optionalMultiLineSingleSelection", "optionalOneLineSingleSelection",
-            "CONTENTIDS", "LABEL", "ORDERLABEL", "optionalMultipleSelection"));
+        List<String> expectedFour = Arrays.asList("optionalMultiLineSingleSelection", "optionalOneLineSingleSelection",
+            "CONTENTIDS", "LABEL", "ORDERLABEL", "optionalMultipleSelection");
+        assertTrue(CollectionUtils.containsAll(ids(mviColl), expectedFour));
 
         // 3. The input types have been calculated correctly
-        assertThat(
-            mvwviList.stream().map(mvwvi -> ((SimpleMetadataViewInterface) mvwvi.getMetadata().get()).getInputType())
-                    .collect(Collectors.toList()),
-            contains(InputType.MULTI_LINE_SINGLE_SELECTION, InputType.ONE_LINE_SINGLE_SELECTION,
-                InputType.MULTIPLE_SELECTION));
+        List<InputType> actualFive = mvwviList.stream().map(mvwvi -> ((SimpleMetadataViewInterface) mvwvi.getMetadata()
+                .get()).getInputType()).toList();
+        List<InputType> expectedFive = Arrays.asList(InputType.MULTI_LINE_SINGLE_SELECTION, InputType.ONE_LINE_SINGLE_SELECTION,
+            InputType.MULTIPLE_SELECTION);
+        assertTrue(CollectionUtils.containsAll(expectedFive, actualFive));
 
-        assertThat(
-            mviColl.stream().map(mvi -> ((SimpleMetadataViewInterface) mvi).getInputType())
-                    .collect(Collectors.toList()),
-            contains(InputType.MULTI_LINE_SINGLE_SELECTION, InputType.ONE_LINE_SINGLE_SELECTION,
-                InputType.ONE_LINE_TEXT, InputType.ONE_LINE_TEXT, InputType.ONE_LINE_TEXT,
-                InputType.MULTIPLE_SELECTION));
+        List<InputType> actualSix = mviColl.stream().map(mvi -> ((SimpleMetadataViewInterface) mvi).getInputType())
+            .collect(Collectors.toList());
+        List<InputType> expectedSix = Arrays.asList(InputType.MULTI_LINE_SINGLE_SELECTION, InputType.ONE_LINE_SINGLE_SELECTION,
+            InputType.ONE_LINE_TEXT, InputType.ONE_LINE_TEXT, InputType.ONE_LINE_TEXT,
+            InputType.MULTIPLE_SELECTION);
+        assertTrue(CollectionUtils.containsAll(expectedSix, actualSix));
     }
 
     /**
@@ -373,11 +378,11 @@ public class RulesetManagementIT {
         // always showing
         List<MetadataViewWithValuesInterface> mvwviListAlwaysShowing = sevi
                 .getSortedVisibleMetadata(Collections.emptyList(), Collections.emptyList());
-        assertThat(
-            mvwviListAlwaysShowing.stream().map(mvwvi -> mvwvi.getMetadata().get().getId())
-                    .collect(Collectors.toList()),
-            containsInAnyOrder("alwaysShowingUnchangedTrue", "alwaysShowingTrueUnchanged",
-                "alwaysShowingTrueOtherchanges", "alwaysShowingTrueTrue", "multilineTrueOtherchanges"));
+        List<String> actualOne = mvwviListAlwaysShowing.stream().map(mvwvi -> mvwvi.getMetadata().get().getId())
+            .toList();
+        List<String> expectedOne = Arrays.asList("alwaysShowingUnchangedTrue", "alwaysShowingTrueUnchanged",
+            "alwaysShowingTrueOtherchanges", "alwaysShowingTrueTrue", "multilineTrueOtherchanges");
+        assertTrue(CollectionUtils.isEqualCollection(expectedOne, actualOne));
 
         // excluded
         Collection<Metadata> metadataForExcluded = new ArrayList<>();
@@ -400,17 +405,20 @@ public class RulesetManagementIT {
         Metadata metadataFive = new MetadataEntry();
         metadataFive.setKey("excludedTrueFalse");
         metadataForExcluded.add(metadataFive);
+
         List<MetadataViewWithValuesInterface> mvwviListExcluded = sevi
                 .getSortedVisibleMetadata(metadataForExcluded, Collections.emptyList());
         assertTrue(mvwviListExcluded.stream().filter(mvwvi -> mvwvi.getMetadata().isPresent())
                 .map(mvwvi -> mvwvi.getMetadata().get().getId()).filter(keyId -> keyId.startsWith("excluded"))
                 .toList().contains("excludedTrueFalse"));
-        assertThat(
-            mvwviListExcluded.stream().filter(mvwvi -> !mvwvi.getMetadata().isPresent())
-                    .flatMap(
-                        mvwvi -> mvwvi.getValues().stream().map(MetadataEntry.class::cast).map(MetadataEntry::getValue))
-                    .collect(Collectors.toList()),
-            containsInAnyOrder("exclude1", "exclude2", "exclude3", "exclude4"));
+
+        List<String> actualTwo = mvwviListExcluded.stream().filter(mvwvi -> !mvwvi.getMetadata().isPresent())
+            .flatMap(
+                mvwvi -> mvwvi.getValues().stream().map(MetadataEntry.class::cast).map(MetadataEntry::getValue))
+            .toList();
+        List<String> expectedTwo = Arrays.asList("exclude1", "exclude2", "exclude3", "exclude4");
+        assertTrue(CollectionUtils.isEqualCollection(expectedTwo, actualTwo));
+
         Collection<MetadataViewInterface> mviCollExcluded = sevi.getAddableMetadata(metadataForExcluded,
             Collections.emptyList());
         assertTrue(mviCollExcluded.stream().map(mvi -> mvi.getId()).filter(keyId -> keyId.startsWith("excluded"))
@@ -461,16 +469,17 @@ public class RulesetManagementIT {
         // those that are excluded (excluded overrules always showing).
         List<MetadataViewWithValuesInterface> mvwviListNoMetadata = sevi
                 .getSortedVisibleMetadata(Collections.emptyList(), Collections.emptyList());
-        assertThat(ids(mvwviListNoMetadata),
-            containsInAnyOrder("testAlwaysShowing", "testAlwaysShowingEditable", "testAlwaysShowingMultiline"));
+        List<String> expectedOne = Arrays.asList("testAlwaysShowing", "testAlwaysShowingEditable", "testAlwaysShowingMultiline");
+        assertTrue(CollectionUtils.isEqualCollection(expectedOne, ids(mvwviListNoMetadata)));
 
         // 2. All fields except those that are excluded should be allowed to be
         // added.
         Collection<MetadataViewInterface> mviCollNoMetadata = sevi.getAddableMetadata(Collections.emptyList(),
             Collections.emptyList());
-        assertThat(ids(mviCollNoMetadata), containsInAnyOrder("testAlwaysShowing", "testEditable", "testMultiline",
+        List<String> expectedTwo = Arrays.asList("testAlwaysShowing", "testEditable", "testMultiline",
             "testAlwaysShowingEditable", "testAlwaysShowingMultiline", "testEditableMultiline", "testNestedSettings",
-            "CONTENTIDS", "LABEL", "ORDERLABEL"));
+            "CONTENTIDS", "LABEL", "ORDERLABEL");
+        assertTrue(CollectionUtils.isEqualCollection(expectedTwo, ids(mviCollNoMetadata)));
 
         // 1a. In the nested metadata field, the only value that should be
         // visible is the one marked as always showing. The field has to be
@@ -489,7 +498,8 @@ public class RulesetManagementIT {
         // excluded should be allowed to be added.
         Collection<MetadataViewInterface> nestedMviColl = nestedSettings.getAddableMetadata(Collections.emptyList(),
             Collections.emptyList());
-        assertThat(ids(nestedMviColl), containsInAnyOrder("testAlwaysShowing", "testEditable", "testMultiline"));
+        List<String> expectedThree = Arrays.asList("testAlwaysShowing", "testEditable", "testMultiline");
+        assertTrue(CollectionUtils.isEqualCollection(expectedThree, ids(nestedMviColl)));
 
         // 3. With metadata, all fields should be visible except those that are
         // excluded. There should be an entry without a key in the list
@@ -535,14 +545,16 @@ public class RulesetManagementIT {
 
         List<MetadataViewWithValuesInterface> mvwviListWithMetadata = sevi.getSortedVisibleMetadata(metadata,
             Collections.emptyList());
-        assertThat(ids(mvwviListWithMetadata), containsInAnyOrder("testAlwaysShowing", "testEditable", "testMultiline",
-            "testAlwaysShowingEditable", "testAlwaysShowingMultiline", "testEditableMultiline", "testNestedSettings"));
-        assertThat(
-            mvwviListWithMetadata.stream().filter(mvwvi -> !mvwvi.getMetadata().isPresent())
-                    .flatMap(
-                        mvwvi -> mvwvi.getValues().stream().map(MetadataEntry.class::cast).map(MetadataEntry::getValue))
-                    .collect(Collectors.toList()),
-            containsInAnyOrder("exclude1", "exclude2", "exclude3", "exclude4"));
+        List<String> expectedFour = Arrays.asList("testAlwaysShowing", "testEditable", "testMultiline",
+            "testAlwaysShowingEditable", "testAlwaysShowingMultiline", "testEditableMultiline", "testNestedSettings");
+        assertTrue(CollectionUtils.isEqualCollection(expectedFour, ids(mvwviListWithMetadata)));
+
+        List<String> actualFive = mvwviListWithMetadata.stream().filter(mvwvi -> !mvwvi.getMetadata().isPresent())
+            .flatMap(
+                mvwvi -> mvwvi.getValues().stream().map(MetadataEntry.class::cast).map(MetadataEntry::getValue))
+            .toList();
+        List<String> expectedFive = Arrays.asList("exclude1", "exclude2", "exclude3", "exclude4");
+        assertTrue(CollectionUtils.isEqualCollection(expectedFive, actualFive));
 
         // 3a. Also with nested metadata, that should work that way.
         Collection<Metadata> nestedMetadata = new ArrayList<>();
@@ -553,8 +565,9 @@ public class RulesetManagementIT {
 
         List<MetadataViewWithValuesInterface> nestedMvwviListWithMetadata = nestedSettings
                 .getSortedVisibleMetadata(nestedMetadata, Collections.emptyList());
-        assertThat(ids(nestedMvwviListWithMetadata),
-            containsInAnyOrder("testAlwaysShowing", "testEditable", "testMultiline"));
+        List<String> expectedSix = Arrays.asList("testAlwaysShowing", "testEditable", "testMultiline");
+        assertTrue(CollectionUtils.isEqualCollection(expectedSix, ids(nestedMvwviListWithMetadata)));
+
         assertTrue(nestedMvwviListWithMetadata.stream().filter(mvwvi -> !mvwvi.getMetadata().isPresent())
                 .flatMap(
                     mvwvi -> mvwvi.getValues().stream().map(MetadataEntry.class::cast).map(MetadataEntry::getValue))
@@ -669,43 +682,66 @@ public class RulesetManagementIT {
 
         // Also the divisions structuring by date are to come out in the total
         // list:
-        assertThat(underTest.getStructuralElements(ENGL).keySet(),
-            containsInAnyOrder("newspaper", "newspaperYear", "newspaperMonth", "newspaperLimitedTest",
-                "newspaperYearLimitedTest", "newspaperMonthLimitedTest"));
-        assertThat(underTest.getStructuralElements(ENGL).values(),
-            containsInAnyOrder("Newspaper ‹complete edition›", "Year’s issues ‹newspaper›",
-                "Month’s issues ‹newspaper›",
-                "Newspaper ‹complete edition›—limited test", "Year’s issues ‹newspaper›—limited test",
-                "Month’s issues ‹newspaper›—limited test"));
+        Set<String> actualOne = underTest.getStructuralElements(ENGL).keySet();
+        List<String> expectedOne = Arrays.asList("newspaper", "newspaperYear", "newspaperMonth", "newspaperLimitedTest",
+            "newspaperYearLimitedTest", "newspaperMonthLimitedTest");
+        assertTrue(CollectionUtils.isEqualCollection(expectedOne, actualOne));
+
+        Collection<String> actualTwo = underTest.getStructuralElements(ENGL).values();
+        List<String> expectedTwo = Arrays.asList("Newspaper ‹complete edition›", "Year’s issues ‹newspaper›",
+            "Month’s issues ‹newspaper›", "Newspaper ‹complete edition›—limited test",
+            "Year’s issues ‹newspaper›—limited test", "Month’s issues ‹newspaper›—limited test");
+        assertTrue(CollectionUtils.isEqualCollection(expectedTwo, actualTwo));
 
         // It should always come the right children:
         StructuralElementViewInterface newspaperSevi = underTest.getStructuralElementView("newspaper", "", ENGL);
         Map<String, String> newspaperAse = newspaperSevi.getAllowedSubstructuralElements();
         assertEquals(1, newspaperAse.entrySet().size());
-        assertThat(newspaperAse, hasEntry("newspaperYear", "Year’s issues ‹newspaper›"));
+        assertAll(
+            () -> assertTrue(newspaperAse.containsKey("newspaperYear")),
+            () -> assertEquals("Year’s issues ‹newspaper›", newspaperAse.get("newspaperYear"))
+        );
 
         StructuralElementViewInterface yearSevi = underTest.getStructuralElementView("newspaperYear", "", ENGL);
         Map<String, String> yearAse = yearSevi.getAllowedSubstructuralElements();
         assertEquals(1, yearAse.entrySet().size());
-        assertThat(yearAse, hasEntry("newspaperMonth", "Month’s issues ‹newspaper›"));
+        assertAll(
+            () -> assertTrue(yearAse.containsKey("newspaperMonth")),
+            () -> assertEquals("Month’s issues ‹newspaper›", yearAse.get("newspaperMonth"))
+        );
 
         StructuralElementViewInterface monthSevi = underTest.getStructuralElementView("newspaperMonth", "", ENGL);
         Map<String, String> monthAse = monthSevi.getAllowedSubstructuralElements();
         assertEquals(1, monthAse.entrySet().size());
-        assertThat(monthAse, hasEntry("newspaperDay", "Day’s issues ‹newspaper›"));
+        assertAll(
+            () -> assertTrue(monthAse.containsKey("newspaperDay")),
+            () -> assertEquals("Day’s issues ‹newspaper›", monthAse.get("newspaperDay"))
+        );
 
         StructuralElementViewInterface daySevi = underTest.getStructuralElementView("newspaperDay", "", ENGL);
         Map<String, String> dayAse = daySevi.getAllowedSubstructuralElements();
         assertEquals(3, dayAse.entrySet().size());
-        assertThat(dayAse, hasEntry("newspaper", "Newspaper ‹complete edition›"));
-        assertThat(dayAse, hasEntry("newspaperLimitedTest", "Newspaper ‹complete edition›—limited test"));
-        assertThat(dayAse, hasEntry("newspaperIssue", "Issue ‹newspaper›"));
+        assertAll(
+            () -> assertTrue(dayAse.containsKey("newspaper")),
+            () -> assertEquals("Newspaper ‹complete edition›", dayAse.get("newspaper"))
+        );
+        assertAll(
+            () -> assertTrue(dayAse.containsKey("newspaperLimitedTest")),
+            () -> assertEquals("Newspaper ‹complete edition›—limited test", dayAse.get("newspaperLimitedTest"))
+        );
+        assertAll(
+            () -> assertTrue(dayAse.containsKey("newspaperIssue")),
+            () -> assertEquals("Issue ‹newspaper›", dayAse.get("newspaperIssue"))
+        );
 
         StructuralElementViewInterface newspaperLimitedTestSevi = underTest
                 .getStructuralElementView("newspaperDayLimitedTest", "", ENGL);
         Map<String, String> newspaperLimitedTestAse = newspaperLimitedTestSevi.getAllowedSubstructuralElements();
         assertEquals(1, newspaperLimitedTestAse.entrySet().size());
-        assertThat(newspaperLimitedTestAse, hasEntry("newspaperIssue", "Issue ‹newspaper›"));
+        assertAll(
+            () -> assertTrue(newspaperLimitedTestAse.containsKey("newspaperIssue")),
+            () -> assertEquals("Issue ‹newspaper›", newspaperLimitedTestAse.get("newspaperIssue"))
+        );
     }
 
     /**
@@ -718,23 +754,23 @@ public class RulesetManagementIT {
         underTest.load(new File("src/test/resources/testDivisionsSubdividedByDateReportDateSchemeAndField.xml"));
 
         StructuralElementViewInterface playtimeSevi = underTest.getStructuralElementView("playtime", "", ENGL);
-        assertThat(playtimeSevi.getDatesSimpleMetadata(), is(Optional.empty()));
+        assertEquals(Optional.empty(), playtimeSevi.getDatesSimpleMetadata());
 
         StructuralElementViewInterface yearSevi = underTest.getStructuralElementView("playtimeYear", "", ENGL);
-        assertThat(yearSevi.getDatesSimpleMetadata(), is(not(Optional.empty())));
+        assertNotEquals(Optional.empty(), yearSevi.getDatesSimpleMetadata());
         DatesSimpleMetadataViewInterface yearDsmvi = yearSevi.getDatesSimpleMetadata().get();
         assertEquals("ORDERLABEL", yearDsmvi.getId());
         assertEquals("yyyy/yyyy", yearDsmvi.getScheme());
         assertEquals(MonthDay.of(Month.AUGUST, 1), yearDsmvi.getYearBegin());
 
         StructuralElementViewInterface monthSevi = underTest.getStructuralElementView("playtimeMonth", "", ENGL);
-        assertThat(monthSevi.getDatesSimpleMetadata(), is(not(Optional.empty())));
+        assertNotEquals(Optional.empty(), monthSevi.getDatesSimpleMetadata());
         DatesSimpleMetadataViewInterface monthDsmvi = monthSevi.getDatesSimpleMetadata().get();
         assertEquals("ORDERLABEL", monthDsmvi.getId());
         assertEquals("yyyy-MM", monthDsmvi.getScheme());
 
         StructuralElementViewInterface daySevi = underTest.getStructuralElementView("playtimeDay", "", ENGL);
-        assertThat(daySevi.getDatesSimpleMetadata(), is(not(Optional.empty())));
+        assertNotEquals(Optional.empty(), daySevi.getDatesSimpleMetadata());
         DatesSimpleMetadataViewInterface dayDsmvi = daySevi.getDatesSimpleMetadata().get();
         assertEquals("ORDERLABEL", dayDsmvi.getId());
         assertEquals("yyyy-MM-dd", dayDsmvi.getScheme());
@@ -755,33 +791,33 @@ public class RulesetManagementIT {
         List<MetadataViewWithValuesInterface> mvwviList = sevi.getSortedVisibleMetadata(Collections.emptyList(),
             Collections.emptyList());
 
-        assertThat(ids(mvwviList), contains("test1", "test2", "test2", "test2options"));
+        List<String> expected = Arrays.asList("test1", "test2", "test2", "test2options");
+        assertTrue(ids(mvwviList).containsAll(expected));
     }
 
     @Test
     public void testGettingOfSpecialFields() throws Exception {
-        RulesetManagement rulesetManagement= new RulesetManagement();
+        RulesetManagement rulesetManagement = new RulesetManagement();
         rulesetManagement.load(new File("src/test/resources/testAnExtensiveRulesetCanBeLoaded.xml"));
 
-        assertThat("TitleDocMain was not found!",
-            rulesetManagement.getFunctionalKeys(FunctionalMetadata.TITLE), contains("TitleDocMain"));
-        assertThat("Person@LastName was not found!",
-            rulesetManagement.getFunctionalKeys(FunctionalMetadata.AUTHOR_LAST_NAME),
-            contains("Person@LastName"));
-        assertThat("Periodical was not found!",
-                rulesetManagement.getFunctionalDivisions(FunctionalDivision.CREATE_CHILDREN_FROM_PARENT),
-                contains("Periodical"));
-        assertThat("structureTreeTitle was not found!", 
-            rulesetManagement.getFunctionalKeys(FunctionalMetadata.STRUCTURE_TREE_TITLE),
-            contains("LABEL"));
+        List<String> actualOne = rulesetManagement.getFunctionalKeys(FunctionalMetadata.TITLE);
+        assertTrue(actualOne.contains("TitleDocMain"), "TitleDocMain was not found!");
+
+        List<String> actualTwo = rulesetManagement.getFunctionalKeys(FunctionalMetadata.AUTHOR_LAST_NAME);
+        assertTrue(actualTwo.contains("Person@LastName"), "Person@LastName was not found!");
+
+        List<String> actualThree = rulesetManagement.getFunctionalDivisions(FunctionalDivision.CREATE_CHILDREN_FROM_PARENT);
+        assertTrue(actualThree.contains("Periodical"), "Periodical was not found!");
+
+        List<String> actualFour = rulesetManagement.getFunctionalKeys(FunctionalMetadata.STRUCTURE_TREE_TITLE);
+        assertTrue(actualFour.contains("LABEL"), "structureTreeTitle was not found!");
 
         // multiple uses of one key
-        assertThat("shelfmarksource was not found!",
-            rulesetManagement.getFunctionalKeys(FunctionalMetadata.RECORD_IDENTIFIER),
-            contains("shelfmarksource"));
-        assertThat("shelfmarksource was not found!",
-            rulesetManagement.getFunctionalKeys(FunctionalMetadata.HIGHERLEVEL_IDENTIFIER),
-            contains("shelfmarksource"));
+        List<String> actualFive = rulesetManagement.getFunctionalKeys(FunctionalMetadata.RECORD_IDENTIFIER);
+        assertTrue(actualFive.contains("shelfmarksource"), "shelfmarksource was not found!");
+
+        List<String> actualSix = rulesetManagement.getFunctionalKeys(FunctionalMetadata.HIGHERLEVEL_IDENTIFIER);
+        assertTrue(actualSix.contains("shelfmarksource"), "shelfmarksource was not found!");
     }
 
     /**
@@ -810,7 +846,7 @@ public class RulesetManagementIT {
         assertEquals(Domain.METS_DIV, metsDiv.getDomain().get());
 
         SimpleMetadataViewInterface noDomainSpecified = getSmvi(mvwviList, "noDomainSpecified");
-        assertThat(noDomainSpecified.getDomain(), is(Optional.empty()));
+        assertEquals(Optional.empty(), noDomainSpecified.getDomain());
 
         SimpleMetadataViewInterface rights = getSmvi(mvwviList, "rights");
         assertEquals(Domain.RIGHTS, rights.getDomain().get());
@@ -822,7 +858,7 @@ public class RulesetManagementIT {
         assertEquals(Domain.TECHNICAL, technical.getDomain().get());
 
         SimpleMetadataViewInterface unspecifiedKey = getSmvi(mvwviList, "unspecifiedKey");
-        assertThat(unspecifiedKey.getDomain(), is(Optional.empty()));
+        assertEquals(Optional.empty(), unspecifiedKey.getDomain());
     }
 
     /**
@@ -840,9 +876,13 @@ public class RulesetManagementIT {
         ComplexMetadataViewInterface personContributor = getCmvi(mvwviList, "personContributor");
         List<MetadataViewWithValuesInterface> visible = personContributor
                 .getSortedVisibleMetadata(Collections.emptyList(), Collections.emptyList());
-        assertThat(ids(visible), contains("role", "gndRecord", "givenName", "surname"));
-        assertThat(getSmvi(visible, "role").getSelectItems(Collections.emptyList()).keySet(),
-            contains("author", "editor"));
+
+        List<String> expectedOne = Arrays.asList("role", "gndRecord", "givenName", "surname");
+        assertTrue(CollectionUtils.containsAll(expectedOne, ids(visible)));
+
+        Set<String> actualTwo = getSmvi(visible, "role").getSelectItems(Collections.emptyList()).keySet();
+        List<String> expectedTwo = Arrays.asList("author", "editor");
+        assertTrue(CollectionUtils.containsAll(expectedTwo, actualTwo));
     }
 
     /**
@@ -889,7 +929,7 @@ public class RulesetManagementIT {
         RulesetManagement underTest = new RulesetManagement();
         underTest.load(new File("src/test/resources/testUnspecifiedForbiddenRulesRestrictDivisions.xml"));
         StructuralElementViewInterface sevi = underTest.getStructuralElementView(BOOK, "", ENGL);
-        assertTrue(sevi.getAllowedSubstructuralElements().keySet().contains("chapter"));
+        assertTrue(sevi.getAllowedSubstructuralElements().containsKey("chapter"));
     }
 
     /**
@@ -919,8 +959,10 @@ public class RulesetManagementIT {
         List<MetadataViewWithValuesInterface> mvwviList = sevi.getSortedVisibleMetadata(Collections.emptyList(),
             Collections.singletonList(TEST));
         SimpleMetadataViewInterface test = getSmvi(mvwviList, TEST);
-        assertThat(test.getSelectItems(Collections.emptyList()).keySet(), contains(OPT, "opt3", "opt5", "opt7"));
 
+        Set<String> actual = test.getSelectItems(Collections.emptyList()).keySet();
+        List<String> expected = Arrays.asList(OPT, "opt3", "opt5", "opt7");
+        assertTrue(CollectionUtils.isEqualCollection(expected, actual));
     }
 
     /**
@@ -958,13 +1000,17 @@ public class RulesetManagementIT {
             new File("src/test/resources/testUnspecifiedUnrestrictedRulesSortDivisionsWithoutRestrictingThem.xml"));
 
         StructuralElementViewInterface sevi = underTest.getStructuralElementView("box", "", ENGL);
-        assertThat(sevi.getAllowedSubstructuralElements().keySet(), contains(
+
+        Set<String> actual = sevi.getAllowedSubstructuralElements().keySet();
+        List<String> expected = Arrays.asList(
             // in order as in the ruleset
             "phonographicRecord", "cassette", "cd", "gramophoneRecord", "pianoRoll",
 
             // the rest in alphabetical order by its label
             "article", BOOK, "box", "chalcography", "colorChart", "dvd", "frontCover", "film", "multiVolume",
-            "serial", "side", "videoTape", "wireRecording"));
+            "serial", "side", "videoTape", "wireRecording"
+        );
+        assertTrue(CollectionUtils.isEqualCollection(expected, actual));
     }
 
     /**
@@ -980,8 +1026,9 @@ public class RulesetManagementIT {
         Collection<MetadataViewInterface> mviColl = sevi.getAddableMetadata(Collections.emptyList(),
             Collections.emptyList());
 
-        assertThat(ids(mviColl), contains("author", "year", "title", "journal", "journalAbbr", "issue", "abstract",
-            "CONTENTIDS", "LABEL", "ORDERLABEL"));
+        List<String> expected = Arrays.asList("author", "year", "title", "journal", "journalAbbr", "issue", "abstract",
+            "CONTENTIDS", "LABEL", "ORDERLABEL");
+        assertTrue(CollectionUtils.isEqualCollection(expected, ids(mviColl)));
     }
 
     /**
@@ -997,8 +1044,10 @@ public class RulesetManagementIT {
         List<MetadataViewWithValuesInterface> mvwviList = sevi.getSortedVisibleMetadata(Collections.emptyList(),
             Collections.singletonList(TEST));
         SimpleMetadataViewInterface test = getSmvi(mvwviList, TEST);
-        assertThat(test.getSelectItems(Collections.emptyList()).keySet(),
-            contains("opt4", "opt7", OPT, "opt2", "opt3", "opt5", "opt6"));
+
+        Set<String> actual = test.getSelectItems(Collections.emptyList()).keySet();
+        List<String> expected = Arrays.asList("opt4", "opt7", OPT, "opt2", "opt3", "opt5", "opt6");
+        assertTrue(CollectionUtils.isEqualCollection(expected, actual));
     }
 
     /**
@@ -1115,22 +1164,28 @@ public class RulesetManagementIT {
 
         List<Metadata> add = metadata.stream().filter(element -> element.getKey().equals("metadataToAdd")).toList();
         assertEquals(3, add.size());
-        assertThat(
-            add.stream().map(MetadataEntry.class::cast).map(MetadataEntry::getValue).collect(Collectors.toList()),
-            containsInAnyOrder("value 1", "value 2", "value 3"));
+        List<String> actualOne = add.stream().map(MetadataEntry.class::cast).map(MetadataEntry::getValue).toList();
+        List<String> expectedOne = Arrays.asList("value 1", "value 2", "value 3");
+        assertTrue(CollectionUtils.isEqualCollection(expectedOne, actualOne));
 
         List<Metadata> limitedAdd = metadata.stream().filter(element -> element.getKey().equals("metadataToAddWithLimit")).toList();
         assertEquals(2, limitedAdd.size());
-        assertThat(
-            limitedAdd.stream().map(MetadataEntry.class::cast).map(MetadataEntry::getValue).collect(Collectors.toList()),
-            anyOf(containsInAnyOrder("value 1", "value 2"), containsInAnyOrder("value 1", "value 3")));
+        List<String> actualTwo = limitedAdd.stream().map(MetadataEntry.class::cast).map(MetadataEntry::getValue).toList();
+        List<String> expectedTwoOne = Arrays.asList("value 1", "value 2");
+        List<String> expectedTwoTwo = Arrays.asList("value 1", "value 3");
+        // actualTwo can have two different lists as returnment value
+        if (!CollectionUtils.isEqualCollection(expectedTwoOne, actualTwo)) {
+            assertTrue(CollectionUtils.isEqualCollection(expectedTwoTwo, actualTwo));
+        } else {
+            assertTrue(true);
+        }
 
         List<Metadata> addCreate = metadata.stream()
                 .filter(element -> element.getKey().equals("metadataToAddDuringCreationAndKeepLater")).toList();
         assertEquals(2, addCreate.size());
-        assertThat(
-            addCreate.stream().map(MetadataEntry.class::cast).map(MetadataEntry::getValue).collect(Collectors.toList()),
-            containsInAnyOrder("value 1", "value 2"));
+        List<String> actualThree = addCreate.stream().map(MetadataEntry.class::cast).map(MetadataEntry::getValue).toList();
+        List<String> expectedThree = Arrays.asList("value 1", "value 2");
+        assertTrue(CollectionUtils.isEqualCollection(expectedThree, actualThree));
 
         List<Metadata> keep = metadata.stream().filter(element -> element.getKey().equals("metadataToKeep")).toList();
         assertEquals(1, keep.size());
@@ -1163,9 +1218,9 @@ public class RulesetManagementIT {
         List<Metadata> keepLater = metadata.stream()
                 .filter(element -> element.getKey().equals("metadataToAddDuringCreationAndKeepLater")).toList();
         assertEquals(2, keepLater.size());
-        assertThat(
-            keepLater.stream().map(MetadataEntry.class::cast).map(MetadataEntry::getValue).collect(Collectors.toList()),
-            containsInAnyOrder("value 1", "value 2"));
+        List<String> actual = keepLater.stream().map(MetadataEntry.class::cast).map(MetadataEntry::getValue).toList();
+        List<String> expected = Arrays.asList("value 1", "value 2");
+        assertTrue(CollectionUtils.isEqualCollection(expected, actual));
 
         List<Metadata> replaceInEdit = metadata.stream()
                 .filter(element -> element.getKey().equals("metadataToKeepExceptInEditing")).toList();

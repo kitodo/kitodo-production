@@ -11,10 +11,9 @@
 
 package org.kitodo.xmlschemaconverter;
 
-import static org.hamcrest.CoreMatchers.instanceOf;
-import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -79,7 +78,7 @@ public class XmlSchemaConverterTest {
         assertNotNull(internalFormatRecord, "Conversion result is empty!");
         assertEquals(MetadataFormat.KITODO, internalFormatRecord.getMetadataFormat(), "Conversion result has wrong MetadataFormat!");
         assertEquals(FileFormat.XML, internalFormatRecord.getFileFormat(), "Conversion result has wrong FileFormat!");
-        assertThat("Wrong class of original data object!", internalFormatRecord.getOriginalData(), instanceOf(String.class));
+        assertInstanceOf(String.class, internalFormatRecord.getOriginalData(), "Wrong class of original data object!");
         Document resultDocument = parseInputStreamToDocument((String) internalFormatRecord.getOriginalData());
         NodeList metadataNodes = resultDocument.getElementsByTagName("kitodo:metadata");
 
@@ -127,7 +126,7 @@ public class XmlSchemaConverterTest {
         assertNotNull(internalFormatRecord, "Conversion result is empty!");
         assertEquals(MetadataFormat.KITODO, internalFormatRecord.getMetadataFormat(), "Conversion result has wrong MetadataFormat!");
         assertEquals(FileFormat.XML, internalFormatRecord.getFileFormat(), "Conversion result has wrong FileFormat!");
-        assertThat("Wrong class of original data object!", internalFormatRecord.getOriginalData(), instanceOf(String.class));
+        assertInstanceOf(String.class, internalFormatRecord.getOriginalData(), "Wrong class of original data object!");
         Document resultDocument = parseInputStreamToDocument((String) internalFormatRecord.getOriginalData());
         NodeList metadataNodes = resultDocument.getElementsByTagName("kitodo:metadata");
 
