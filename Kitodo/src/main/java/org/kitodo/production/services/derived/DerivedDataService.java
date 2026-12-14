@@ -226,19 +226,41 @@ public class DerivedDataService {
     }
 
     /**
-     * Returns whether a derived table has fewer rows than its source table, for
-     * example if the derived data has not been built yet after an update. Then
-     * searches do not find all objects.
+     * Returns whether a derived table lacks more rows than users may log in
+     * with, for example if the derived data has not been built yet after an
+     * update. Then searches miss a large part of the objects. The share of the
+     * source rows that may have no derived row is set with
+     * {@code derivedData.login.maxMissingPercent}. A few missing rows are normal,
+     * as rows are derived after their source row has been saved.
      *
-     * @return whether source rows have no derived row
+     * @return whether more rows are missing than allowed at login
      * @throws DAOException
      *             if the database cannot be accessed
      */
-    public boolean hasMissingRows() throws DAOException {
+    public boolean hasMoreMissingRowsThanAllowedAtLogin() throws DAOException {
+        return hasMoreMissingRowsThanPercent(ConfigCore.getIntParameterOrDefaultValue(
+            ParameterCore.DERIVED_DATA_LOGIN_MAX_MISSING_PERCENT));
+    }
+
+    /**
+     * Returns whether a derived table lacks rows for more than the given share
+     * of its source rows.
+     *
+     * @param maxMissingPercent
+     *            share of the source rows that may have no derived row, in
+     *            percent; values below 0 count as 0, values above 100 as 100
+     * @return whether more rows are missing
+     * @throws DAOException
+     *             if the database cannot be accessed
+     */
+    public boolean hasMoreMissingRowsThanPercent(int maxMissingPercent) throws DAOException {
+        int allowedPercent = Math.max(0, Math.min(100, maxMissingPercent));
         for (DerivedDAO<?> dao : DerivedDataRegistry.getAllDaos()) {
-            long missing = dao.countWithoutRow();
-            if (missing > 0) {
-                logger.warn("{} rows of {} are missing", missing, dao.getTableName());
+            long sourceRows = dao.countSourceRows();
+            long missing = Math.max(0, sourceRows - dao.countRows());
+            if (missing * 100 > sourceRows * allowedPercent) {
+                logger.warn("{} of {} rows of {} are missing, more than the allowed {} percent", missing,
+                    sourceRows, dao.getTableName(), allowedPercent);
                 return true;
             }
         }

@@ -22,7 +22,6 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.kitodo.data.database.exceptions.DAOException;
 import org.kitodo.production.controller.SessionClientController;
-import org.kitodo.production.services.ServiceManager;
 import org.kitodo.production.services.derived.DerivedDataService;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.web.DefaultRedirectStrategy;
@@ -46,9 +45,9 @@ public class CustomLoginSuccessHandler implements AuthenticationSuccessHandler {
                                         Authentication authentication) throws IOException {
 
         SessionClientController controller = new SessionClientController();
-        if (isDerivedDataIncompleteForEditor() || (controller.getAvailableClientsOfCurrentUser().size() > 1
+        if (isDerivedDataIncomplete() || (controller.getAvailableClientsOfCurrentUser().size() > 1
                 && Objects.isNull(controller.getDefaultClientOfCurrentUser()))) {
-            // redirect to empty landing page, where the client selection dialog is displayed,
+            // redirect to empty landing page, where dialogs are displayed depending on both checks,
             // or from where users who can edit the derived data are sent to the system page
             redirectStrategy.sendRedirect(httpServletRequest, httpServletResponse, EMPTY_LANDING_PAGE);
         } else {
@@ -62,18 +61,17 @@ public class CustomLoginSuccessHandler implements AuthenticationSuccessHandler {
     }
 
     /**
-     * Returns whether the current user can edit the derived data, and derived rows
-     * are missing. Then the user is sent to the derived data tab of the system
-     * page after login.
+     * Returns whether more derived rows are missing than allowed at login, see
+     * {@link DerivedDataService#hasMoreMissingRowsThanAllowedAtLogin()}. Then
+     * users who can edit the derived data are sent to the derived data tab of the
+     * system page after login, and all others cannot continue until the rows have
+     * been built. If the check fails, nobody is held up.
      *
-     * @return whether derived rows are missing for a user who can rebuild them
+     * @return whether more derived rows are missing than allowed at login
      */
-    public static boolean isDerivedDataIncompleteForEditor() {
-        if (!ServiceManager.getSecurityAccessService().hasAuthorityToEditIndex()) {
-            return false;
-        }
+    public static boolean isDerivedDataIncomplete() {
         try {
-            return DerivedDataService.getInstance().hasMissingRows();
+            return DerivedDataService.getInstance().hasMoreMissingRowsThanAllowedAtLogin();
         } catch (DAOException | RuntimeException e) {
             logger.warn("Cannot check whether derived data is missing: {}", e.getMessage());
             return false;

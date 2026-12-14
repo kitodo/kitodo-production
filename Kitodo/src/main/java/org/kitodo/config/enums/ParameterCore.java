@@ -790,7 +790,16 @@ public enum ParameterCore implements ParameterInterface {
      * defaults to {@code true}.
      */
     DERIVED_DATA_CHANGES_START_BACKGROUND_IMMEDIATELY(
-        new Parameter<>("derivedData.changes.startBackgroundImmediately", true));
+        new Parameter<>("derivedData.changes.startBackgroundImmediately", true)),
+
+    /**
+     * Share of the source rows, such as processes, in percent, that may have no
+     * derived row without holding up users at login. If more are missing, for
+     * example while the derived data is built for the first time, users cannot
+     * log in, except those who can edit the derived data. Integer from 0 to 100,
+     * defaults to 1; 0 holds up users if any row is missing, 100 never.
+     */
+    DERIVED_DATA_LOGIN_MAX_MISSING_PERCENT(new Parameter<>("derivedData.login.maxMissingPercent", 1));
 
     private final Parameter<?> parameter;
 

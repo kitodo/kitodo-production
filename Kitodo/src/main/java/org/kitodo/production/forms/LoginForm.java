@@ -28,7 +28,10 @@ import org.kitodo.production.controller.SessionClientController;
 import org.kitodo.production.helper.Helper;
 import org.kitodo.production.security.CustomLoginSuccessHandler;
 import org.kitodo.production.services.ServiceManager;
+import org.kitodo.production.services.derived.DerivedDataService;
+import org.kitodo.production.services.derived.DerivedDataServicePhase;
 import org.kitodo.production.services.security.SecurityAccessService;
+import org.primefaces.PrimeFaces;
 
 @Named("LoginForm")
 @SessionScoped
@@ -94,22 +97,44 @@ public class LoginForm implements Serializable {
     }
 
     /**
-     * Displays the client selection dialog, if the user has to choose a client.
-     * Otherwise, redirects users who can edit the derived data to the derived
-     * data tab of the system page if derived rows are missing, and all others to
-     * the requested page.
+     * Checks if too many derived rows are missing and if the user has multiple clients, and displays the
+     * corresponding dialogs. While more derived rows are missing than allowed at login, users who can edit the
+     * derived data are redirected to the derived data tab of the system page, and all other users cannot continue.
      */
     public void performPostLoginChecks() throws DAOException, IOException {
         ExternalContext context = FacesContext.getCurrentInstance().getExternalContext();
         SessionClientController controller = new SessionClientController();
-        if (controller.getAvailableClientsOfCurrentUser().size() > 1
-                && Objects.isNull(controller.getCurrentSessionClient())) {
-            controller.showClientSelectDialog();
-        } else if (CustomLoginSuccessHandler.isDerivedDataIncompleteForEditor()) {
-            context.redirect(SYSTEM_PAGE_TAB + determineDerivedDataTab());
+        PrimeFaces.current().executeScript("PF('indexWarningDialog').hide();");
+
+        if (ServiceManager.getSecurityAccessService().hasAuthorityToEditIndex()) {
+            if (controller.getAvailableClientsOfCurrentUser().size() > 1
+                    && Objects.isNull(controller.getCurrentSessionClient())) {
+                controller.showClientSelectDialog();
+            } else if (CustomLoginSuccessHandler.isDerivedDataIncomplete()) {
+                context.redirect(SYSTEM_PAGE_TAB + determineDerivedDataTab());
+            } else {
+                redirect(context);
+            }
         } else {
-            redirect(context);
+            if (CustomLoginSuccessHandler.isDerivedDataIncomplete()) {
+                PrimeFaces.current().executeScript("PF('indexWarningDialog').show();");
+            } else if (controller.getAvailableClientsOfCurrentUser().size() > 1
+                    && Objects.isNull(controller.getCurrentSessionClient())) {
+                controller.showClientSelectDialog();
+            } else {
+                redirect(context);
+            }
         }
+    }
+
+    /**
+     * Returns whether the background service is building derived data right now. Then the dialog that holds up
+     * users while too many derived rows are missing tells them to come back later, otherwise to inform an administrator.
+     *
+     * @return whether a job for derived data is running
+     */
+    public boolean isDerivedDataJobRunning() {
+        return DerivedDataService.getInstance().getPhase() == DerivedDataServicePhase.RUNNING;
     }
 
     /**
