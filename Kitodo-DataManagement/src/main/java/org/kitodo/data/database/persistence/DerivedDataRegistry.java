@@ -74,6 +74,8 @@ public final class DerivedDataRegistry {
 
     private static volatile Consumer<DerivedDAO<?>> backgroundUpdateListener = dao -> { };
 
+    private static volatile Consumer<DerivedDAO<?>> rowsChangedListener = dao -> { };
+
     static {
         registerDerivation(new ProcessDerivation());
     }
@@ -163,6 +165,33 @@ public final class DerivedDataRegistry {
      */
     public static void setBackgroundUpdateListener(Consumer<DerivedDAO<?>> listener) {
         backgroundUpdateListener = Objects.nonNull(listener) ? listener : dao -> { };
+    }
+
+    /**
+     * Sets what happens after rows of a derived table were written, removed or
+     * marked as stale, for example that the rows are counted again. The listener
+     * runs on the thread that changed the rows, so it must return quickly.
+     *
+     * @param listener
+     *            called after each change with the DAO of the changed table
+     */
+    public static void setRowsChangedListener(Consumer<DerivedDAO<?>> listener) {
+        rowsChangedListener = Objects.nonNull(listener) ? listener : dao -> { };
+    }
+
+    /**
+     * Tells the listener that rows of a derived table were changed. An error of
+     * the listener never fails the change.
+     *
+     * @param dao
+     *            the DAO of the changed table
+     */
+    static void notifyRowsChanged(DerivedDAO<?> dao) {
+        try {
+            rowsChangedListener.accept(dao);
+        } catch (RuntimeException e) {
+            logger.warn("Could not report changed rows of derived data", e);
+        }
     }
 
     /**

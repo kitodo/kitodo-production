@@ -203,9 +203,10 @@ public class DerivedDAO<T extends DerivedBean> {
      * @return the rows written
      */
     private List<T> writeUnlessSuperseded(List<T> rows, long readSequence) throws DAOException {
+        List<T> current;
         writeOrder.lock();
         try {
-            List<T> current = rows.stream().filter(row -> !writeOrder.isSuperseded(row.getId(), readSequence))
+            current = rows.stream().filter(row -> !writeOrder.isSuperseded(row.getId(), readSequence))
                     .toList();
             if (current.size() < rows.size()) {
                 logger.debug("Dropped {} of {} rows of {} data, as they were changed while being derived",
@@ -215,10 +216,13 @@ public class DerivedDAO<T extends DerivedBean> {
             for (T row : current) {
                 writeOrder.recordWrite(row.getId(), readSequence);
             }
-            return current;
         } finally {
             writeOrder.unlock();
         }
+        if (!current.isEmpty()) {
+            DerivedDataRegistry.notifyRowsChanged(this);
+        }
+        return current;
     }
 
     /**
@@ -430,6 +434,7 @@ public class DerivedDAO<T extends DerivedBean> {
         } finally {
             writeOrder.unlock();
         }
+        DerivedDataRegistry.notifyRowsChanged(this);
     }
 
     /**
@@ -618,8 +623,18 @@ public class DerivedDAO<T extends DerivedBean> {
      *             if the database cannot be accessed
      */
     public long countWithoutRow() throws DAOException {
-        long sourceRows = countByQuery("SELECT COUNT(*) FROM " + sourceEntityName, Map.of());
-        return Math.max(0, sourceRows - countRows());
+        return Math.max(0, countSourceRows() - countRows());
+    }
+
+    /**
+     * Counts the rows of the source table, for example all processes.
+     *
+     * @return number of source rows
+     * @throws DAOException
+     *             if the database cannot be accessed
+     */
+    public long countSourceRows() throws DAOException {
+        return countByQuery("SELECT COUNT(*) FROM " + sourceEntityName, Map.of());
     }
 
     /**
@@ -690,6 +705,10 @@ public class DerivedDAO<T extends DerivedBean> {
                 writeOrder.unlock();
             }
         }
+        if (!ids.isEmpty()) {
+            // also if no row was marked: then new source rows are waiting for their first row
+            DerivedDataRegistry.notifyRowsChanged(this);
+        }
         return marked;
     }
 
@@ -725,6 +744,7 @@ public class DerivedDAO<T extends DerivedBean> {
             marked += updateStale("d.id > :fromId AND d.id <= :toId",
                 Map.of("fromId", fromId, "toId", fromId + MARK_CHUNK_SIZE));
         }
+        DerivedDataRegistry.notifyRowsChanged(this);
         return marked;
     }
 

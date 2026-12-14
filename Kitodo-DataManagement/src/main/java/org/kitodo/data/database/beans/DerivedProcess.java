@@ -38,6 +38,7 @@ import org.kitodo.data.database.enums.DerivationStatus;
 @Table(name = "derived_process", indexes = {
     @Index(name = "idx_derived_process_status_version", columnList = "derived_status, derived_version"),
     @Index(name = "idx_derived_process_stale", columnList = "derived_stale"),
+    @Index(name = "idx_derived_process_version", columnList = "derived_version"),
     @Index(name = "idx_derived_process_warning", columnList = "derived_warning") })
 @AttributeOverride(name = "id", column = @Column(name = "process_id", nullable = false))
 public class DerivedProcess extends DerivedBean {

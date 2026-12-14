@@ -147,10 +147,11 @@ public class DerivedDataService {
 
     /**
      * Starts the background service as configured at application startup, and
-     * logs warnings about the database configuration, such as a too small
-     * buffer pool.
+     * the counts for the search index notice shown to users, and logs warnings
+     * about the database configuration, such as a too small buffer pool.
      */
     public static void initialize() {
+        SearchIndexHealthMonitor.getInstance().start();
         instance.startFromConfiguration();
         CompletableFuture.runAsync(() -> {
             instance.warnIfBufferPoolTooSmall();
@@ -636,6 +637,7 @@ public class DerivedDataService {
      * short time.
      */
     public synchronized void stop() {
+        SearchIndexHealthMonitor.getInstance().stop();
         if (Objects.isNull(scheduler)) {
             return;
         }

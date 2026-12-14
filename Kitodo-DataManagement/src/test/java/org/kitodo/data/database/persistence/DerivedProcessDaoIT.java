@@ -27,6 +27,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.hibernate.Session;
 import org.junit.jupiter.api.BeforeEach;
@@ -53,6 +54,26 @@ public class DerivedProcessDaoIT {
         derivedProcessDAO.save(new DerivedProcess(101, "_pineseve __evesenip berlin titledocmain_berlin", null));
         derivedProcessDAO.save(new DerivedProcess(102, "xpineseve berlinx dresden", 1234L));
         derivedProcessDAO.save(new DerivedProcess(103, "", null));
+    }
+
+    @Test
+    public void shouldReportEveryChangeOfRows() throws DAOException {
+        AtomicInteger changes = new AtomicInteger();
+        DerivedDataRegistry.setRowsChangedListener(dao -> changes.incrementAndGet());
+        try {
+            derivedProcessDAO.save(new DerivedProcess(104, "hamburg", null));
+            assertEquals(1, changes.get(), "writing a row must be reported");
+            derivedProcessDAO.markStale(List.of(101));
+            assertEquals(2, changes.get(), "marking rows as stale must be reported");
+            derivedProcessDAO.markStale(List.of());
+            assertEquals(2, changes.get(), "marking no rows changes nothing");
+            derivedProcessDAO.removeRows(List.of(104));
+            assertEquals(3, changes.get(), "removing rows must be reported");
+            derivedProcessDAO.markAllStale();
+            assertEquals(4, changes.get(), "marking all rows as stale must be reported");
+        } finally {
+            DerivedDataRegistry.setRowsChangedListener(null);
+        }
     }
 
     @Test
