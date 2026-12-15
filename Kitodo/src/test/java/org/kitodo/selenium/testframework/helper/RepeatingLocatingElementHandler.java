@@ -102,7 +102,7 @@ public class RepeatingLocatingElementHandler  implements InvocationHandler {
         try {
             return method.invoke(element, objects);
         } catch (InvocationTargetException e) {
-            // pass on the exception of the WebElement method itself
+            // raise the exception of the WebElement again
             if (e.getCause() instanceof Error error) {
                 throw error;
             }
