@@ -246,11 +246,12 @@ public class DerivationEngine<O> {
      * stored. Such a source is stored as failed, with the error of the storage,
      * and keeps the output of its last successful derivation.
      *
-     * @return the results as stored, meaning the provided results, with a failed 
-     *         result in place of each one that could not be stored
+     * @return the results as stored, meaning the provided results, with a failed
+     *         result in place of each one that could not be stored, and without
+     *         those of removed sources
      * @throws DAOException
-     *             if a source cannot even be stored as failed. Then the storage
-     *             does not work at all, and nothing more is tried.
+     *             if an existing source cannot even be stored as failed. Then the
+     *             storage does not work at all, and nothing more is tried.
      */
     private List<DerivationResult<O>> storeIsolated(List<DerivationResult<O>> results) throws DAOException {
         try {
@@ -266,6 +267,10 @@ public class DerivationEngine<O> {
                 storeInOneTransaction(List.of(result));
                 stored.add(result);
             } catch (DAOException | RuntimeException e) {
+                if (!existsSource(result.getKey())) {
+                    logger.debug("Skip {} data for key {} since it was removed while it was derived", getName(), result.getKey());
+                    continue;
+                }
                 if (result.isFailed()) {
                     throw e;
                 }
@@ -911,6 +916,16 @@ public class DerivationEngine<O> {
             parameters.forEach(query::setParameter);
             return query.getSingleResult();
         });
+    }
+
+    /**
+     * Returns whether the source with the given key exists.
+     */
+    private boolean existsSource(Integer key) throws DAOException {
+        // name of a mapped class, not user input
+        return read(session -> !session
+                .createQuery("SELECT x.id FROM " + getSourceName() + " x WHERE x.id = :key", Integer.class)
+                .setParameter("key", key).list().isEmpty());
     }
 
     private static long countRows(Class<?> entityClass) throws DAOException {

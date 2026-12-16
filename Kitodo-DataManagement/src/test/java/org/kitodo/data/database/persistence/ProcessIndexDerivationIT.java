@@ -424,6 +424,60 @@ public class ProcessIndexDerivationIT {
     }
 
     @Test
+    public void shouldSkipProcessRemovedWhileItWasDerived() throws Exception {
+        ProcessDAO processDAO = new ProcessDAO();
+        List<Process> processes = new ArrayList<>();
+        for (String title : List.of("First_Process", "Removed_Process", "Third_Process")) {
+            Process process = new Process();
+            process.setTitle(title);
+            processDAO.save(process);
+            processes.add(process);
+        }
+        List<Integer> processIds = processes.stream().map(Process::getId).toList();
+        Integer removedId = processIds.get(1);
+        engine.removeDerivationData(processIds);
+        // removes one process after the processes have been read, and rejects rows of processes that
+        // do not exist, like the foreign key of the table does
+        DerivationEngine<DerivationProcess> racing = createEngine(new ProcessIndexDerivation() {
+            @Override
+            public List<DerivationResult<DerivationProcess>> derive(List<Integer> keys)
+                    throws DAOException, InterruptedException {
+                List<DerivationResult<DerivationProcess>> results = super.derive(keys);
+                if (keys.size() > 1) {
+                    processDAO.remove(processes.get(1));
+                }
+                return results;
+            }
+
+            @Override
+            public void storeOutputs(List<DerivationResult<DerivationProcess>> results, StatelessSession session) {
+                for (DerivationResult<DerivationProcess> result : results) {
+                    if (session.createQuery("SELECT p.id FROM Process p WHERE p.id = :id", Integer.class)
+                            .setParameter("id", result.getKey()).list().isEmpty()) {
+                        throw new IllegalStateException("foreign key constraint fails");
+                    }
+                }
+                super.storeOutputs(results, session);
+            }
+        });
+        try {
+            racing.derive(processIds);
+
+            assertNull(engine.getState(removedId), "a removed process must not get a state");
+            assertNull(getTokens(removedId), "a removed process must not get a row");
+            assertTrue(getTokens(processIds.get(0)).contains("_first"));
+            assertTrue(getTokens(processIds.get(2)).contains("_third"));
+
+            // marking the removed process as failed is skipped as well
+            racing.markFailed(Map.of(removedId, "derived too late"));
+            assertNull(engine.getState(removedId));
+        } finally {
+            processDAO.remove(processes.get(0));
+            processDAO.remove(processes.get(2));
+        }
+    }
+
+    @Test
     public void shouldIsolateFailingRows() throws Exception {
         ProcessDAO processDAO = new ProcessDAO();
         List<Process> processes = new ArrayList<>();
