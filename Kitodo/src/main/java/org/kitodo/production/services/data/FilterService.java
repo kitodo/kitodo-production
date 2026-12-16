@@ -320,7 +320,9 @@ public class FilterService extends BaseBeanService<Filter, FilterDAO> {
      * Within a sequence marked with quotation marks, there can be inner groups
      * marked with parentheses. Within the sequence delimited by quotation
      * marks, a vertical bar is a separator, but within the parentheses, it is
-     * not.
+     * not. The grouping parentheses are removed, except in the value of a
+     * field that is compared with a title in the database, where they are
+     * part of the title to find (for example {@code project:Maps (old)}).
      * 
      * @param input
      *            a group that was marked with quotation marks
@@ -331,31 +333,74 @@ public class FilterService extends BaseBeanService<Filter, FilterDAO> {
     private static List<UserSpecifiedFilter> parseParentheses(StringBuilder input, boolean indexed) {
         List<UserSpecifiedFilter> queryElements = new ArrayList<>();
         StringBuilder tokenCollector = new StringBuilder();
+        StringBuilder verbatimCollector = new StringBuilder();
         boolean inParentheses = false;
         for (int offset = 0; offset < input.length(); offset += charCount(input.codePointAt(offset))) {
             int glyph = input.codePointAt(offset);
+            if (!inParentheses && glyph == '|') {
+                addQueryPart(queryElements, tokenCollector, verbatimCollector, indexed);
+                tokenCollector = new StringBuilder();
+                verbatimCollector = new StringBuilder();
+                continue;
+            }
+            // no spaces at the beginning
+            if (verbatimCollector.length() > 0 || glyph > ' ') {
+                verbatimCollector.appendCodePoint(glyph);
+            }
             if (glyph == '(' && !inParentheses) {
-                inParentheses = !inParentheses;
+                inParentheses = true;
             } else if (glyph == ')' && inParentheses) {
-                inParentheses = !inParentheses;
-            } else if (!inParentheses && glyph == '|') {
-                if (tokenCollector.length() > 0) {
-                    trimRight(tokenCollector);
-                    queryElements.add(parseQueryPart(tokenCollector.toString(), indexed));
-                    tokenCollector = new StringBuilder();
-                }
-            } else {
-                // no spaces at the beginning
-                if (tokenCollector.length() > 0 || glyph > ' ') {
-                    tokenCollector.appendCodePoint(glyph);
-                }
+                inParentheses = false;
+            } else if (tokenCollector.length() > 0 || glyph > ' ') {
+                tokenCollector.appendCodePoint(glyph);
             }
         }
-        if (tokenCollector.length() > 0) {
-            trimRight(tokenCollector);
-            queryElements.add(parseQueryPart(tokenCollector.toString(), indexed));
-        }
+        addQueryPart(queryElements, tokenCollector, verbatimCollector, indexed);
         return queryElements;
+    }
+
+    /**
+     * Parses one search token and adds it to the query elements. If the token
+     * as the user typed it is a title comparison on a database field, it is
+     * used with its parentheses, otherwise without them.
+     * 
+     * @param queryElements
+     *            list to add the search token to
+     * @param token
+     *            the search token without grouping parentheses
+     * @param verbatimToken
+     *            the search token as typed, with parentheses
+     * @param indexed
+     *            whether the object class is indexed
+     */
+    private static void addQueryPart(List<UserSpecifiedFilter> queryElements, StringBuilder token,
+            StringBuilder verbatimToken, boolean indexed) {
+        trimRight(token);
+        trimRight(verbatimToken);
+        if (verbatimToken.length() > token.length()) {
+            UserSpecifiedFilter verbatimFilter = parseQueryPart(verbatimToken.toString(), indexed);
+            if (isTitleComparisonOnDatabaseField(verbatimFilter)) {
+                queryElements.add(verbatimFilter);
+                return;
+            }
+        }
+        if (token.length() > 0) {
+            queryElements.add(parseQueryPart(token.toString(), indexed));
+        }
+    }
+
+    /**
+     * Returns whether the filter compares the value of a named field with a
+     * title in the database. This is not the case for ID searches, free search
+     * words and filters resolved by the fulltext search.
+     * 
+     * @param filter
+     *            filter to examine
+     * @return whether the filter is a title comparison on a database field
+     */
+    private static boolean isTitleComparisonOnDatabaseField(UserSpecifiedFilter filter) {
+        return Objects.nonNull(filter) && Objects.equals(filter.getClass(), DatabaseQueryPart.class)
+                && !Objects.equals(filter.getFilterField(), FilterField.SEARCH);
     }
 
     /**
