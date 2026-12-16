@@ -4623,74 +4623,74 @@ System page
     table-layout: auto;
 }
 
-.derived-data-service {
+.derivation-service {
     margin: 24px 0 0 0;
 }
 
-.ui-messages.derived-data-warnings {
+.ui-messages.derivation-warnings {
     margin: 0 0 24px 0;
 }
 
-.ui-messages.derived-data-warnings > div {
+.ui-messages.derivation-warnings > div {
     padding: 10px 16px;
 }
 
-.ui-messages.derived-data-warnings > div + div {
+.ui-messages.derivation-warnings > div + div {
     margin-top: 4px;
 }
 
 /* the summary is an inline span in the theme; as a block, wrapped lines keep the same indent and spacing */
-.derived-data-warnings .ui-messages-warn .ui-messages-warn-summary {
+.derivation-warnings .ui-messages-warn .ui-messages-warn-summary {
     display: block;
     margin: 0;
     line-height: 1.5;
 }
 
-#derivedDataTable {
+#derivationTable {
     border-collapse: collapse;
 }
 
-#derivedDataTable td {
+#derivationTable td {
     padding: 8px 16px;
     vertical-align: middle;
     white-space: nowrap;
 }
 
-#derivedDataTable .derived-data-state {
+#derivationTable .derivation-state {
     display: inline-flex;
     align-items: center;
     gap: 8px;
 }
 
-#derivedDataTable td:first-child {
+#derivationTable td:first-child {
     padding-left: 0;
 }
 
 /* only between the buttons, not between a split button and its own menu button */
-#derivedDataTable .indexing-button + .indexing-button {
+#derivationTable .indexing-button + .indexing-button {
     margin-left: 8px;
 }
 
-.derived-data-problems {
+.derivation-problems {
     margin-top: 24px;
 }
 
-.derived-data-problems > p {
+.derivation-problems > p {
     margin: 0 0 8px 0;
 }
 
-.derived-data-problems .ui-datatable-tablewrapper > table {
+.derivation-problems .ui-datatable-tablewrapper > table {
     table-layout: auto;
 }
 
-.derived-data-problems .derived-data-problem-id,
-.derived-data-problems .derived-data-problem-status {
+.derivation-problems .derivation-problem-id,
+.derivation-problems .derivation-problem-status {
     width: 1%;
     white-space: nowrap;
 }
 
 /* each problem of a row on its own line */
-.derived-data-problems .derived-data-problem-message {
+.derivation-problems .derivation-problem-message {
     white-space: pre-line;
 }
 

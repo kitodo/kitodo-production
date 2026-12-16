@@ -22,19 +22,19 @@ import jakarta.persistence.IdClass;
 import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 
-import org.kitodo.data.database.derived.DerivationResult;
+import org.kitodo.data.database.derivation.DerivationResult;
 import org.kitodo.data.database.enums.DerivationStatus;
 import org.kitodo.data.database.enums.DerivationType;
 
 /**
- * What is kept about the derived data of one source of one derivation, in the
+ * What is kept about the derivation data of one source of one derivation, in the
  * table {@code derivation_state}: which version of the derivation logic
  * derived it, whether it is complete, and whether the source has changed
- * since. The derived data itself is stored by the derivation, for example in
- * {@link DerivedProcessIndex}.
+ * since. The derivation data itself is stored by the derivation, for example in
+ * {@link DerivationProcess}.
  *
  * <p>
- * The table can be emptied at any time: then all derived data is derived
+ * The table can be emptied at any time: then all derivation data is derived
  * again.
  */
 @Entity
@@ -120,14 +120,14 @@ public class DerivationState {
     /**
      * Returns whether the source has changed since the data was derived.
      *
-     * @return whether the derived data is stale
+     * @return whether the derivation data is stale
      */
     public boolean isStale() {
         return stale;
     }
 
     /**
-     * Returns whether the derived data is complete.
+     * Returns whether the derivation data is complete.
      *
      * @return the status
      */
@@ -145,7 +145,7 @@ public class DerivationState {
     }
 
     /**
-     * Returns the known limits of the derived data.
+     * Returns the known limits of the derivation data.
      *
      * @return the warnings, or {@code null}
      */

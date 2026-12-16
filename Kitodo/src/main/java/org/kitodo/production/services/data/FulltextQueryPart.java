@@ -16,11 +16,11 @@ import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
-import org.kitodo.data.database.derived.ProcessTokens;
+import org.kitodo.data.database.derivation.ProcessTokens;
 
 /**
  * A portion of the filter entered by the user that is resolved through the
- * fulltext column {@code derived_process_index.tokens}. The search words are
+ * fulltext column {@code derivation_process.tokens}. The search words are
  * normalized in the same way as the stored tokens, see {@link ProcessTokens}.
  *
  * <p>

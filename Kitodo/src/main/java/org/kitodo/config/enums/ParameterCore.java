@@ -697,41 +697,35 @@ public enum ParameterCore implements ParameterInterface {
     LTP_VALIDATION_MAX_REPORTED_FOLDERS(new Parameter<>("LongTermPreservationValidation.maxReportedFolders", 3)),
 
     /*
-     * DERIVED DATA
-     *
-     * When the background job runs
+     * DERIVATION DATA
      */
 
     /**
-     * Whether the background job checks the derived data of processes (such as
+     * Whether the background job checks the derivation data of processes (such as
      * the search tokens) once right after startup. Without this and without a
      * schedule, it is only checked when an administrator starts the check, but
      * changes are still derived. Boolean, defaults to {@code true}.
      */
-    DERIVED_DATA_BACKGROUND_RUN_AT_STARTUP(new Parameter<>("derivedData.background.runAtStartup", true)),
+    DERIVATION_BACKGROUND_RUN_AT_STARTUP(new Parameter<>("derivation.background.runAtStartup", true)),
 
     /**
-     * When the background job checks the derived data regularly (missing and
+     * When the background job checks the derivation data regularly (missing and
      * outdated rows, and meta.xml files modified outside of Kitodo), as a cron
      * expression with six fields (second, minute, hour, day of month, month, day
      * of week) or a macro like {@code @daily}, see Spring's
      * {@code CronExpression}. Empty means no regular checks. Defaults to every
      * hour.
      */
-    DERIVED_DATA_BACKGROUND_SCHEDULE_CRON(new Parameter<>("derivedData.background.schedule.cron", "0 0 * * * *")),
+    DERIVATION_BACKGROUND_SCHEDULE_CRON(new Parameter<>("derivation.background.schedule.cron", "0 0 * * * *")),
 
     /**
-     * When to optimize the stored derived data regularly, as a cron expression
+     * When to optimize the stored derivation data regularly, as a cron expression
      * with six fields. Saves wait while the data is optimized. Empty means that
      * the data is only optimized when an administrator requests it. Defaults to
      * every Sunday at 3:00.
      */
-    DERIVED_DATA_BACKGROUND_OPTIMIZE_SCHEDULE_CRON(
-            new Parameter<>("derivedData.background.optimize.schedule.cron", "0 0 3 * * SUN")),
-
-    /*
-     * How fast the background job works
-     */
+    DERIVATION_BACKGROUND_OPTIMIZE_SCHEDULE_CRON(
+            new Parameter<>("derivation.background.optimize.schedule.cron", "0 0 3 * * SUN")),
 
     /**
      * Share of the time, in percent, that the background job works in slow mode,
@@ -739,24 +733,20 @@ public enum ParameterCore implements ParameterInterface {
      * long the step took. Integer from 1 to 100, defaults to 50; 100 means no
      * pauses.
      */
-    DERIVED_DATA_BACKGROUND_SLOW_MODE_LOAD(new Parameter<>("derivedData.background.slowMode.load", 50)),
+    DERIVATION_BACKGROUND_SLOW_MODE_LOAD(new Parameter<>("derivation.background.slowMode.load", 50)),
 
     /**
      * Number of processes the background job derives in one step. Integer,
      * defaults to 500.
      */
-    DERIVED_DATA_BACKGROUND_BATCH_SIZE(new Parameter<>("derivedData.background.batchSize", 500)),
-
-    /*
-     * Reading meta.xml files
-     */
+    DERIVATION_BACKGROUND_BATCH_SIZE(new Parameter<>("derivation.background.batchSize", 500)),
 
     /**
      * Number of threads that read meta.xml files in parallel while deriving rows,
      * in the background job and when processes are saved. On a network drive,
      * parallel reading is much faster. Integer, defaults to 4.
      */
-    DERIVED_DATA_META_XML_READ_THREADS(new Parameter<>("derivedData.metaXml.read.threads", 4)),
+    DERIVATION_META_XML_READ_THREADS(new Parameter<>("derivation.metaXml.read.threads", 4)),
 
     /**
      * Seconds to wait for the next meta.xml file to be read while deriving rows.
@@ -764,51 +754,47 @@ public enum ParameterCore implements ParameterInterface {
      * keep their data, and are derived again in the next run. Integer, defaults to
      * 60.
      */
-    DERIVED_DATA_META_XML_READ_TIMEOUT_SECONDS(new Parameter<>("derivedData.metaXml.read.timeoutSeconds", 60)),
+    DERIVATION_META_XML_READ_TIMEOUT_SECONDS(new Parameter<>("derivation.metaXml.read.timeoutSeconds", 60)),
 
     /**
      * Number of threads that check meta.xml modification times in parallel. On a
      * network drive, parallel checks are much faster. Integer, defaults to 4.
      */
-    DERIVED_DATA_META_XML_CHECK_THREADS(new Parameter<>("derivedData.metaXml.check.threads", 4)),
+    DERIVATION_META_XML_CHECK_THREADS(new Parameter<>("derivation.metaXml.check.threads", 4)),
 
     /**
      * Seconds to wait for the modification times of one chunk of 1000 meta.xml
      * files. If a network drive does not respond, the chunk is skipped and checked
      * again in the next run. Integer, defaults to 60.
      */
-    DERIVED_DATA_META_XML_CHECK_TIMEOUT_SECONDS(new Parameter<>("derivedData.metaXml.check.timeoutSeconds", 60)),
-
-    /*
-     * Reacting to changes
-     */
+    DERIVATION_META_XML_CHECK_TIMEOUT_SECONDS(new Parameter<>("derivation.metaXml.check.timeoutSeconds", 60)),
 
     /**
-     * Maximum number of source rows, such as processes, whose derived data is
+     * Maximum number of source rows, such as processes, whose derivation data is
      * updated synchronously when a change affects several of them, for example
      * when processes are added to a batch. If more are affected, for example when
      * a project is renamed, they are marked and updated in the background.
      * Integer, defaults to 20; 0 updates all changes of several rows in the
      * background.
      */
-    DERIVED_DATA_CHANGES_SYNCHRONOUS_LIMIT(new Parameter<>("derivedData.changes.synchronousLimit", 20)),
+    DERIVATION_CHANGES_SYNCHRONOUS_LIMIT(new Parameter<>("derivation.changes.synchronousLimit", 20)),
 
     /**
      * Whether changes updated in the background start the background job right
      * away. If not, they are updated at the next scheduled check. Boolean,
      * defaults to {@code true}.
      */
-    DERIVED_DATA_CHANGES_START_BACKGROUND_IMMEDIATELY(
-        new Parameter<>("derivedData.changes.startBackgroundImmediately", true)),
+    DERIVATION_CHANGES_START_IMMEDIATELY(
+        new Parameter<>("derivation.changes.startImmediately", true)),
 
     /**
      * Share of the source rows, such as processes, in percent, that may have no
      * derived row without holding up users at login. If more are missing, for
-     * example while the derived data is built for the first time, users cannot
-     * log in, except those who can edit the derived data. Integer from 0 to 100,
+     * example while the derivation data is built for the first time, users cannot
+     * log in, except those who can edit the derivation data. Integer from 0 to 100,
      * defaults to 1; 0 holds up users if any row is missing, 100 never.
      */
-    DERIVED_DATA_LOGIN_MAX_MISSING_PERCENT(new Parameter<>("derivedData.login.maxMissingPercent", 1));
+    DERIVATION_LOGIN_MAX_MISSING_PERCENT(new Parameter<>("derivation.login.maxMissingPercent", 1));
 
     private final Parameter<?> parameter;
 

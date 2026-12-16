@@ -22,8 +22,8 @@ import jakarta.faces.context.FacesContext;
 import jakarta.inject.Named;
 
 import org.kitodo.production.helper.Helper;
-import org.kitodo.production.services.derived.SearchIndexHealth;
-import org.kitodo.production.services.derived.SearchIndexHealthMonitor;
+import org.kitodo.production.services.derivation.SearchIndexHealth;
+import org.kitodo.production.services.derivation.SearchIndexHealthMonitor;
 
 /**
  * Tells users on the list pages when search results may be incomplete, because

@@ -28,11 +28,11 @@ import java.util.stream.Stream;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.Pair;
 import org.kitodo.data.database.beans.BaseBean;
-import org.kitodo.data.database.beans.DerivedProcessIndex;
+import org.kitodo.data.database.beans.DerivationProcess;
 import org.kitodo.data.database.beans.Process;
 import org.kitodo.data.database.beans.Role;
 import org.kitodo.data.database.beans.Task;
-import org.kitodo.data.database.derived.ProcessTokens;
+import org.kitodo.data.database.derivation.ProcessTokens;
 import org.kitodo.data.database.fulltext.FulltextFunctionContributor;
 import org.kitodo.production.enums.ProcessState;
 import org.kitodo.production.services.ServiceManager;
@@ -43,7 +43,7 @@ import org.primefaces.model.SortOrder;
  */
 public class BeanQuery {
     private static final Pattern EXPLICIT_ID_SEARCH = Pattern.compile("id:(\\d+)");
-    private static final String FULLTEXT_ALIAS = "derivedProcess";
+    private static final String FULLTEXT_ALIAS = "derivationProcess";
     private static final String JOIN_LAST_TASK = "process.tasks lastTask WITH "
             + "(lastTask.processingBegin IS NOT NULL OR lastTask.processingEnd IS NOT NULL) "
             + "AND (CASE WHEN lastTask.processingBegin IS NOT NULL AND lastTask.processingEnd IS NOT NULL "
@@ -245,7 +245,7 @@ public class BeanQuery {
 
     /**
      * Applies the fulltext filters entered by the user. The query is joined with
-     * the derived table {@code derived_process_index}, and the filters become one
+     * the derived table {@code derivation_process}, and the filters become one
      * fulltext query in boolean mode on its fulltext column. Processes that do
      * not have a row in that table yet are not found by a fulltext search; the
      * rows are created when a process is saved and by the background job.
@@ -277,7 +277,7 @@ public class BeanQuery {
             return;
         }
         innerJoins.add(
-            DerivedProcessIndex.class.getSimpleName() 
+            DerivationProcess.class.getSimpleName() 
             + ' ' + FULLTEXT_ALIAS 
             + " ON " + FULLTEXT_ALIAS
             + ".id = " + varName 

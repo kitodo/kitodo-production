@@ -17,121 +17,121 @@
         xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
         xmlns:p="http://primefaces.org/ui">
 
-    <h:form id="derivedDataForm">
+    <h:form id="derivationForm">
         <p:panel id="indexingTable">
 
             <!-- warnings about the database setup -->
-            <h:panelGroup layout="block" styleClass="ui-messages ui-widget derived-data-warnings"
-                          rendered="#{not empty DerivedDataForm.bufferPoolWarning or not empty DerivedDataForm.stopwordWarning}">
+            <h:panelGroup layout="block" styleClass="ui-messages ui-widget derivation-warnings"
+                          rendered="#{not empty DerivationForm.bufferPoolWarning or not empty DerivationForm.stopwordWarning}">
                 <!-- only if the database has too little memory for fast searches -->
                 <h:panelGroup layout="block" id="bufferPoolWarning" styleClass="ui-messages-warn ui-corner-all"
-                              rendered="#{not empty DerivedDataForm.bufferPoolWarning}">
-                    <h:outputText styleClass="ui-messages-warn-summary" value="#{DerivedDataForm.bufferPoolWarning}"/>
+                              rendered="#{not empty DerivationForm.bufferPoolWarning}">
+                    <h:outputText styleClass="ui-messages-warn-summary" value="#{DerivationForm.bufferPoolWarning}"/>
                 </h:panelGroup>
                 <!-- only if the database uses stopwords -->
                 <h:panelGroup layout="block" id="stopwordWarning" styleClass="ui-messages-warn ui-corner-all"
-                              rendered="#{not empty DerivedDataForm.stopwordWarning}">
-                    <h:outputText styleClass="ui-messages-warn-summary" value="#{DerivedDataForm.stopwordWarning}"/>
+                              rendered="#{not empty DerivationForm.stopwordWarning}">
+                    <h:outputText styleClass="ui-messages-warn-summary" value="#{DerivationForm.stopwordWarning}"/>
                 </h:panelGroup>
             </h:panelGroup>
 
-            <table id="derivedDataTable">
+            <table id="derivationTable">
                 <tbody>
-                <ui:repeat id="derivedDataRows" value="#{DerivedDataForm.rows}" var="row">
+                <ui:repeat id="derivationRows" value="#{DerivationForm.rows}" var="row">
                     <tr>
                         <td>#{row.label}</td>
                         <td>
-                            <h:panelGroup rendered="#{DerivedDataForm.jobControlAllowed}">
+                            <h:panelGroup rendered="#{DerivationForm.jobControlAllowed}">
                                 <!-- the button works fast; its menu offers fast and slow, scheduled runs are always slow -->
                                 <p:splitButton id="checkNow"
-                                               value="#{msgs['derivedData.checkNow']}"
-                                               action="#{DerivedDataForm.checkNow(row, 'FAST')}"
-                                               rendered="#{not DerivedDataForm.isJobBusy(row)}"
+                                               value="#{msgs['derivation.checkNow']}"
+                                               action="#{DerivationForm.checkNow(row, 'FAST')}"
+                                               rendered="#{not DerivationForm.isJobBusy(row)}"
                                                update="@form :notifications"
                                                styleClass="indexing-button">
-                                    <p:menuitem value="#{msgs['derivedData.speed.fast']}"
-                                                action="#{DerivedDataForm.checkNow(row, 'FAST')}"
+                                    <p:menuitem value="#{msgs['derivation.speed.fast']}"
+                                                action="#{DerivationForm.checkNow(row, 'FAST')}"
                                                 update="@form :notifications"/>
-                                    <p:menuitem value="#{msgs['derivedData.speed.slow']}"
-                                                action="#{DerivedDataForm.checkNow(row, 'SLOW')}"
+                                    <p:menuitem value="#{msgs['derivation.speed.slow']}"
+                                                action="#{DerivationForm.checkNow(row, 'SLOW')}"
                                                 update="@form :notifications"/>
                                 </p:splitButton>
                                 <p:splitButton id="rebuildAll"
-                                               value="#{msgs['derivedData.rebuildAll']}"
-                                               action="#{DerivedDataForm.rebuildAll(row, 'FAST')}"
-                                               rendered="#{row.table and not DerivedDataForm.isJobBusy(row)}"
+                                               value="#{msgs['derivation.rebuildAll']}"
+                                               action="#{DerivationForm.rebuildAll(row, 'FAST')}"
+                                               rendered="#{row.table and not DerivationForm.isJobBusy(row)}"
                                                update="@form :notifications"
                                                styleClass="indexing-button secondary">
-                                    <p:confirm header="#{msgs['derivedData.rebuildAll']}"
-                                               message="#{msgs['derivedData.rebuildAllConfirm']}"
+                                    <p:confirm header="#{msgs['derivation.rebuildAll']}"
+                                               message="#{msgs['derivation.rebuildAllConfirm']}"
                                                icon="ui-icon-alert"/>
-                                    <p:menuitem value="#{msgs['derivedData.speed.fast']}"
-                                                action="#{DerivedDataForm.rebuildAll(row, 'FAST')}"
+                                    <p:menuitem value="#{msgs['derivation.speed.fast']}"
+                                                action="#{DerivationForm.rebuildAll(row, 'FAST')}"
                                                 update="@form :notifications">
-                                        <p:confirm header="#{msgs['derivedData.rebuildAll']}"
-                                                   message="#{msgs['derivedData.rebuildAllConfirm']}"
+                                        <p:confirm header="#{msgs['derivation.rebuildAll']}"
+                                                   message="#{msgs['derivation.rebuildAllConfirm']}"
                                                    icon="ui-icon-alert"/>
                                     </p:menuitem>
-                                    <p:menuitem value="#{msgs['derivedData.speed.slow']}"
-                                                action="#{DerivedDataForm.rebuildAll(row, 'SLOW')}"
+                                    <p:menuitem value="#{msgs['derivation.speed.slow']}"
+                                                action="#{DerivationForm.rebuildAll(row, 'SLOW')}"
                                                 update="@form :notifications">
-                                        <p:confirm header="#{msgs['derivedData.rebuildAll']}"
-                                                   message="#{msgs['derivedData.rebuildAllConfirm']}"
+                                        <p:confirm header="#{msgs['derivation.rebuildAll']}"
+                                                   message="#{msgs['derivation.rebuildAllConfirm']}"
                                                    icon="ui-icon-alert"/>
                                     </p:menuitem>
                                 </p:splitButton>
                                 <!-- only on request, as saves wait while the stored data is optimized -->
                                 <p:commandButton id="optimize"
-                                                 value="#{msgs['derivedData.optimize']}"
-                                                 action="#{DerivedDataForm.optimizeStoredData(row)}"
-                                                 rendered="#{row.table and not DerivedDataForm.isJobBusy(row)}"
+                                                 value="#{msgs['derivation.optimize']}"
+                                                 action="#{DerivationForm.optimizeStoredData(row)}"
+                                                 rendered="#{row.table and not DerivationForm.isJobBusy(row)}"
                                                  update="@form :notifications"
                                                  styleClass="indexing-button secondary">
-                                    <p:confirm header="#{msgs['derivedData.optimize']}"
-                                               message="#{msgs['derivedData.optimizeConfirm']}"
+                                    <p:confirm header="#{msgs['derivation.optimize']}"
+                                               message="#{msgs['derivation.optimizeConfirm']}"
                                                icon="ui-icon-alert"/>
                                 </p:commandButton>
                                 <p:commandButton id="toggleSpeed"
-                                                 value="#{DerivedDataForm.toggleSpeedLabel}"
-                                                 action="#{DerivedDataForm.toggleSpeed(row)}"
-                                                 rendered="#{DerivedDataForm.isJobRunning(row)}"
+                                                 value="#{DerivationForm.toggleSpeedLabel}"
+                                                 action="#{DerivationForm.toggleSpeed(row)}"
+                                                 rendered="#{DerivationForm.isJobRunning(row)}"
                                                  update="@form"
                                                  styleClass="indexing-button secondary"/>
                                 <p:commandButton id="cancel"
-                                                 value="#{msgs['derivedData.cancel']}"
-                                                 action="#{DerivedDataForm.cancelJob(row)}"
-                                                 rendered="#{DerivedDataForm.isJobBusy(row)}"
+                                                 value="#{msgs['derivation.cancel']}"
+                                                 action="#{DerivationForm.cancelJob(row)}"
+                                                 rendered="#{DerivationForm.isJobBusy(row)}"
                                                  update="@form :notifications"
                                                  styleClass="indexing-button secondary"/>
                             </h:panelGroup>
                         </td>
                         <td>
-                            <p:progressBar value="#{DerivedDataForm.getProgress(row)}"
+                            <p:progressBar value="#{DerivationForm.getProgress(row)}"
                                            labelTemplate="{value}%"
                                            rendered="#{row.table}"
                                            style="width: 100px;"/>
                         </td>
                         <td style="text-align: right;">
-                            <h:outputText value="#{DerivedDataForm.getCountText(row)}"/>
+                            <h:outputText value="#{DerivationForm.getCountText(row)}"/>
                         </td>
                         <td>
-                            <h:outputText value="#{DerivedDataForm.getCountDetails(row)}"/>
+                            <h:outputText value="#{DerivationForm.getCountDetails(row)}"/>
                         </td>
                         <td>
-                            <h:panelGroup styleClass="derived-data-state" title="#{DerivedDataForm.getRunHistory(row)}">
+                            <h:panelGroup styleClass="derivation-state" title="#{DerivationForm.getRunHistory(row)}">
                                 <p:graphicImage alt="in progress"
                                                 value="/pages/images/ajax-loader.gif"
                                                 style="max-height: 20px;"
-                                                rendered="#{DerivedDataForm.isJobBusy(row)}"/>
+                                                rendered="#{DerivationForm.isJobBusy(row)}"/>
                                 <p:graphicImage alt="failed"
                                                 value="/pages/images/fail.svg"
                                                 style="max-height: 20px;"
-                                                rendered="#{not DerivedDataForm.isJobBusy(row) and DerivedDataForm.hasProblems(row)}"/>
+                                                rendered="#{not DerivationForm.isJobBusy(row) and DerivationForm.hasProblems(row)}"/>
                                 <p:graphicImage alt="success"
                                                 value="/pages/images/success.svg"
                                                 style="max-height: 20px;"
-                                                rendered="#{DerivedDataForm.isUpToDateAndIdle(row)}"/>
-                                <h:outputText value="#{DerivedDataForm.getJobState(row)}"/>
+                                                rendered="#{DerivationForm.isUpToDateAndIdle(row)}"/>
+                                <h:outputText value="#{DerivationForm.getJobState(row)}"/>
                             </h:panelGroup>
                         </td>
                     </tr>
@@ -140,9 +140,9 @@
             </table>
 
             <!-- the incomplete rows with their errors, loaded page by page, only if there are any -->
-            <ui:repeat id="derivedDataProblems" value="#{DerivedDataForm.rows}" var="row">
-                <h:panelGroup layout="block" styleClass="derived-data-problems" rendered="#{not empty row.problems}">
-                    <p>#{row.label}: #{DerivedDataForm.getProblemsHeading(row)}</p>
+            <ui:repeat id="derivationProblems" value="#{DerivationForm.rows}" var="row">
+                <h:panelGroup layout="block" styleClass="derivation-problems" rendered="#{not empty row.problems}">
+                    <p>#{row.label}: #{DerivationForm.getProblemsHeading(row)}</p>
                     <p:dataTable id="problemsTable"
                                  value="#{row.problems}"
                                  var="problem"
@@ -155,21 +155,21 @@
                                  paginatorTemplate="{CurrentPageReport} {FirstPageLink} {PreviousPageLink} {JumpToPageInput} {NextPageLink} {LastPageLink}"
                                  currentPageReportTemplate="#{msgs.currentPageReportTemplate}"
                                  paginatorPosition="bottom">
-                        <p:column headerText="#{msgs.id}" styleClass="derived-data-problem-id">
+                        <p:column headerText="#{msgs.id}" styleClass="derivation-problem-id">
                             <h:link outcome="processEdit" value="#{problem.id}"
-                                    rendered="#{DerivedDataForm.isProcessTable(row) and (SecurityAccessController.hasAuthorityToViewProcess() or SecurityAccessController.hasAuthorityToEditProcess())}">
+                                    rendered="#{DerivationForm.isProcessTable(row) and (SecurityAccessController.hasAuthorityToViewProcess() or SecurityAccessController.hasAuthorityToEditProcess())}">
                                 <f:param name="id" value="#{problem.id}"/>
                             </h:link>
                             <h:outputText value="#{problem.id}"
-                                          rendered="#{not (DerivedDataForm.isProcessTable(row) and (SecurityAccessController.hasAuthorityToViewProcess() or SecurityAccessController.hasAuthorityToEditProcess()))}"/>
+                                          rendered="#{not (DerivationForm.isProcessTable(row) and (SecurityAccessController.hasAuthorityToViewProcess() or SecurityAccessController.hasAuthorityToEditProcess()))}"/>
                         </p:column>
                         <p:column headerText="#{msgs.title}">
                             <h:outputText value="#{problem.title}"/>
                         </p:column>
-                        <p:column headerText="#{msgs.status}" styleClass="derived-data-problem-status">
-                            <h:outputText value="#{DerivedDataForm.getProblemStatus(problem)}"/>
+                        <p:column headerText="#{msgs.status}" styleClass="derivation-problem-status">
+                            <h:outputText value="#{DerivationForm.getProblemStatus(problem)}"/>
                         </p:column>
-                        <p:column headerText="#{msgs['derivedData.message']}" styleClass="derived-data-problem-message">
+                        <p:column headerText="#{msgs['derivation.message']}" styleClass="derivation-problem-message">
                             <h:outputText value="#{problem.description}"/>
                         </p:column>
                     </p:dataTable>
@@ -177,14 +177,14 @@
             </ui:repeat>
 
             <!-- state of the background service -->
-            <p class="derived-data-service">
-                <h:outputText value="#{msgs['derivedData.service']}: #{DerivedDataForm.serviceState}"/>
+            <p class="derivation-service">
+                <h:outputText value="#{msgs['derivation.service']}: #{DerivationForm.serviceState}"/>
             </p>
         </p:panel>
 
         <!-- the counts are read again only while a job runs, at most every 10 seconds; no update while a menu
              or the confirmation is open, as the update would close it -->
-        <p:poll interval="3" listener="#{DerivedDataForm.pollJobStatus()}" update="indexingTable"
+        <p:poll interval="3" listener="#{DerivationForm.pollJobStatus()}" update="indexingTable"
                 onstart="return $('.ui-splitbuttonmenu:visible, .ui-confirm-dialog:visible').length === 0;"/>
     </h:form>
 

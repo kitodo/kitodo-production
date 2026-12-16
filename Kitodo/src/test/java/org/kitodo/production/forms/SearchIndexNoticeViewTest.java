@@ -18,7 +18,7 @@ import java.util.Locale;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
-import org.kitodo.production.services.derived.SearchIndexHealth;
+import org.kitodo.production.services.derivation.SearchIndexHealth;
 
 public class SearchIndexNoticeViewTest {
 

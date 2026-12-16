@@ -114,8 +114,8 @@ public abstract class BaseDAO<T extends BaseBean> implements Serializable {
      */
     public void remove(T baseBean) throws DAOException {
         if (baseBean.getId() != null) {
-            DerivedDataChangeDetector derivedDataChanges = DerivedDataChangeDetector
-                    .beforeRemove(Hibernate.getClass(baseBean), baseBean.getId());
+            DerivationChangeDetector derivationDataChanges = DerivationChangeDetector.beforeRemove(
+                DerivationChangeDetector.getEntityClassWithoutInitializing(baseBean), baseBean.getId());
             try (Session session = HibernateUtil.getSession()) {
                 Stopwatch stopwatch = new Stopwatch(baseBean, "remove");
                 Transaction transaction = session.beginTransaction();
@@ -129,7 +129,7 @@ public abstract class BaseDAO<T extends BaseBean> implements Serializable {
             } catch (PersistenceException e) {
                 throw new DAOException(e);
             }
-            derivedDataChanges.afterRemove();
+            derivationDataChanges.afterRemove();
         }
     }
 
@@ -372,7 +372,7 @@ public abstract class BaseDAO<T extends BaseBean> implements Serializable {
      *             if a HibernateException is thrown
      */
     static void removeObject(Class<?> cls, Integer objectId) throws DAOException {
-        DerivedDataChangeDetector derivedDataChanges = DerivedDataChangeDetector.beforeRemove(cls, objectId);
+        DerivationChangeDetector derivationDataChanges = DerivationChangeDetector.beforeRemove(cls, objectId);
         try (Session session = HibernateUtil.getSession()) {
             Stopwatch stopwatch = new Stopwatch(objectId, "removeObject");
             Transaction transaction = session.beginTransaction();
@@ -390,7 +390,7 @@ public abstract class BaseDAO<T extends BaseBean> implements Serializable {
                 throw new DAOException(e);
             }
         }
-        derivedDataChanges.afterRemove();
+        derivationDataChanges.afterRemove();
     }
 
     /**
@@ -526,14 +526,14 @@ public abstract class BaseDAO<T extends BaseBean> implements Serializable {
     }
 
     /**
-     * Store given object. Afterwards, derived data that depends on it is updated,
-     * see {@link DerivedDataChangeDetector}.
+     * Store given object. Afterwards, derivation data that depends on it is updated,
+     * see {@link DerivationChangeDetector}.
      *
      * @param object
      *            to persist
      */
     void storeObject(T object) throws DAOException {
-        DerivedDataChangeDetector derivedDataChanges = DerivedDataChangeDetector.beforeSave(List.of(object));
+        DerivationChangeDetector derivationDataChanges = DerivationChangeDetector.beforeSave(List.of(object));
         try (Session session = HibernateUtil.getSession()) {
             Transaction transaction = session.beginTransaction();
             session.saveOrUpdate(object);
@@ -542,18 +542,18 @@ public abstract class BaseDAO<T extends BaseBean> implements Serializable {
         } catch (PersistenceException e) {
             throw new DAOException(e);
         }
-        derivedDataChanges.afterSave();
+        derivationDataChanges.afterSave();
     }
 
     /**
-     * Store given list of objects. Afterwards, derived data that depends on them is
-     * updated, see {@link DerivedDataChangeDetector}.
+     * Store given list of objects. Afterwards, derivation data that depends on them is
+     * updated, see {@link DerivationChangeDetector}.
      *
      * @param list
      *            of objects
      */
     void storeList(List<T> list) throws DAOException {
-        DerivedDataChangeDetector derivedDataChanges = DerivedDataChangeDetector.beforeSave(list);
+        DerivationChangeDetector derivationDataChanges = DerivationChangeDetector.beforeSave(list);
         try (Session session = HibernateUtil.getSession()) {
             Transaction transaction = session.beginTransaction();
             for (Object obj : list) {
@@ -564,7 +564,7 @@ public abstract class BaseDAO<T extends BaseBean> implements Serializable {
         } catch (RuntimeException e) {
             throw new DAOException(e);
         }
-        derivedDataChanges.afterSave();
+        derivationDataChanges.afterSave();
     }
 
     /**

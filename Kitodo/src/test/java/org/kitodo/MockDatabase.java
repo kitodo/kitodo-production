@@ -78,7 +78,7 @@ import org.kitodo.data.database.beans.Template;
 import org.kitodo.data.database.beans.UrlParameter;
 import org.kitodo.data.database.beans.User;
 import org.kitodo.data.database.beans.Workflow;
-import org.kitodo.data.database.derived.DerivationEngine;
+import org.kitodo.data.database.derivation.DerivationEngine;
 import org.kitodo.data.database.enums.LinkingMode;
 import org.kitodo.data.database.enums.PasswordEncryption;
 import org.kitodo.data.database.enums.PropertyType;
@@ -86,7 +86,7 @@ import org.kitodo.data.database.enums.TaskEditType;
 import org.kitodo.data.database.enums.TaskStatus;
 import org.kitodo.data.database.enums.WorkflowStatus;
 import org.kitodo.data.database.exceptions.DAOException;
-import org.kitodo.data.database.persistence.DerivedDataRegistry;
+import org.kitodo.data.database.persistence.DerivationRegistry;
 import org.kitodo.data.database.persistence.HibernateUtil;
 import org.kitodo.exceptions.WorkflowException;
 import org.kitodo.production.enums.ObjectType;
@@ -136,15 +136,15 @@ public class MockDatabase {
     }
 
     /**
-     * Derives all derived data, such as the search data of the processes, for
+     * Derives all derivation data, such as the search data of the processes, for
      * the data inserted so far. Data that was derived when it was saved is
      * derived again, as files like meta.xml may have been copied afterwards.
      *
      * @throws DAOException
-     *             if the derived data cannot be read or written
+     *             if the derivation data cannot be read or written
      */
     public static void deriveAllData() throws DAOException {
-        for (DerivationEngine<?> engine : DerivedDataRegistry.getDerivations().getAllEngines()) {
+        for (DerivationEngine<?> engine : DerivationRegistry.getDerivations().getAllEngines()) {
             engine.markAllStale();
             deriveAll(engine, true);
             deriveAll(engine, false);

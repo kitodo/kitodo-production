@@ -38,12 +38,12 @@ import org.hibernate.Transaction;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.kitodo.data.database.beans.DerivationState;
-import org.kitodo.data.database.beans.DerivedProcessIndex;
+import org.kitodo.data.database.beans.DerivationProcess;
 import org.kitodo.data.database.beans.Process;
-import org.kitodo.data.database.derived.DerivationEngine;
-import org.kitodo.data.database.derived.DerivationResult;
-import org.kitodo.data.database.derived.ProcessIndexDerivation;
-import org.kitodo.data.database.derived.ProcessTokens;
+import org.kitodo.data.database.derivation.DerivationEngine;
+import org.kitodo.data.database.derivation.DerivationResult;
+import org.kitodo.data.database.derivation.ProcessIndexDerivation;
+import org.kitodo.data.database.derivation.ProcessTokens;
 import org.kitodo.data.database.enums.DerivationStatus;
 import org.kitodo.data.database.exceptions.DAOException;
 import org.kitodo.data.database.fulltext.FulltextFunctionContributor;
@@ -56,14 +56,14 @@ import org.kitodo.data.database.fulltext.FulltextFunctionContributor;
 public class ProcessIndexDerivationIT {
 
     @SuppressWarnings("unchecked")
-    private final DerivationEngine<DerivedProcessIndex> engine = (DerivationEngine<DerivedProcessIndex>) DerivedDataRegistry
+    private final DerivationEngine<DerivationProcess> engine = (DerivationEngine<DerivationProcess>) DerivationRegistry
             .getDerivations().getEngineByName(ProcessIndexDerivation.NAME);
 
     @BeforeEach
     public void insertTokens() throws DAOException {
         try (Session session = HibernateUtil.getSession()) {
             session.beginTransaction();
-            session.createMutationQuery("DELETE FROM DerivedProcessIndex").executeUpdate();
+            session.createMutationQuery("DELETE FROM DerivationProcess").executeUpdate();
             session.createMutationQuery("DELETE FROM DerivationState").executeUpdate();
             session.getTransaction().commit();
         }
@@ -75,7 +75,7 @@ public class ProcessIndexDerivationIT {
     @Test
     public void shouldReportEveryChangeOfRows() throws Exception {
         AtomicInteger changes = new AtomicInteger();
-        DerivedDataRegistry.getDerivations().setDerivedDataChangedListener(changed -> changes.incrementAndGet());
+        DerivationRegistry.getDerivations().setDerivationDataChangedListener(changed -> changes.incrementAndGet());
         try {
             storeTokens(104, "hamburg", null);
             assertEquals(1, changes.get(), "writing a row must be reported");
@@ -83,12 +83,12 @@ public class ProcessIndexDerivationIT {
             assertEquals(2, changes.get(), "marking rows as stale must be reported");
             engine.markStale(List.of());
             assertEquals(2, changes.get(), "marking no rows changes nothing");
-            engine.removeDerivedData(List.of(104));
+            engine.removeDerivationData(List.of(104));
             assertEquals(3, changes.get(), "removing rows must be reported");
             engine.markAllStale();
             assertEquals(4, changes.get(), "marking all rows as stale must be reported");
         } finally {
-            DerivedDataRegistry.getDerivations().setDerivedDataChangedListener(null);
+            DerivationRegistry.getDerivations().setDerivationDataChangedListener(null);
         }
     }
 
@@ -195,7 +195,7 @@ public class ProcessIndexDerivationIT {
     public void shouldRejectQueryParameters() {
         try (Session session = HibernateUtil.getSession()) {
             assertThrows(RuntimeException.class, () -> session
-                    .createQuery("SELECT d.id FROM DerivedProcessIndex d WHERE fulltext_match(d.tokens, :t)", Integer.class)
+                    .createQuery("SELECT d.id FROM DerivationProcess d WHERE fulltext_match(d.tokens, :t)", Integer.class)
                     .setParameter("t", "berlin").list());
         }
     }
@@ -208,7 +208,7 @@ public class ProcessIndexDerivationIT {
         processDAO.save(process);
         try (Session session = HibernateUtil.getSession()) {
             List<Integer> ids = session
-                    .createQuery("SELECT p.id FROM Process p JOIN DerivedProcessIndex d "
+                    .createQuery("SELECT p.id FROM Process p JOIN DerivationProcess d "
                             + "ON d.id = p.id WHERE " + fulltextMatchCondition(ProcessTokens.titleSuffix("9383") + "*"),
                         Integer.class)
                     .list();
@@ -247,7 +247,7 @@ public class ProcessIndexDerivationIT {
         ProcessDAO processDAO = new ProcessDAO();
         processDAO.save(process);
         try {
-            engine.removeDerivedData(List.of(process.getId()));
+            engine.removeDerivationData(List.of(process.getId()));
             assertEquals(List.of(process.getId()), engine.getMissingKeys(0, 10));
             assertEquals(List.of(), engine.getMissingKeys(process.getId(), 10));
 
@@ -370,7 +370,7 @@ public class ProcessIndexDerivationIT {
             assertFalse(Hibernate.isInitialized(proxy));
 
             // what removing a bean asks for
-            assertEquals(Process.class, DerivedDataChangeDetector.getEntityClassWithoutInitializing(proxy));
+            assertEquals(Process.class, DerivationChangeDetector.getEntityClassWithoutInitializing(proxy));
             assertFalse(Hibernate.isInitialized(proxy), "the proxy must not be initialized to get its class");
             processDAO.save(proxy);
             assertTrue(getTokens(process.getId()).contains("_proxy"));
@@ -390,11 +390,11 @@ public class ProcessIndexDerivationIT {
             processes.add(process);
         }
         Integer unstorableId = processes.get(1).getId();
-        engine.removeDerivedData(List.of(processes.get(0).getId(), processes.get(2).getId()));
+        engine.removeDerivationData(List.of(processes.get(0).getId(), processes.get(2).getId()));
         // a storage that rejects the new row of one process, like a database that it is too large for
-        DerivationEngine<DerivedProcessIndex> rejecting = createEngine(new ProcessIndexDerivation() {
+        DerivationEngine<DerivationProcess> rejecting = createEngine(new ProcessIndexDerivation() {
             @Override
-            public void storeOutputs(List<DerivationResult<DerivedProcessIndex>> results, StatelessSession session) {
+            public void storeOutputs(List<DerivationResult<DerivationProcess>> results, StatelessSession session) {
                 if (results.stream().anyMatch(result -> result.getKey().equals(unstorableId) && !result.isFailed())) {
                     throw new IllegalStateException("row too large");
                 }
@@ -406,7 +406,7 @@ public class ProcessIndexDerivationIT {
 
             DerivationState unstorable = engine.getState(unstorableId);
             assertEquals(DerivationStatus.FAILED, unstorable.getStatus());
-            assertEquals("cannot store derived data: IllegalStateException: row too large", unstorable.getError());
+            assertEquals("cannot store derivation data: IllegalStateException: row too large", unstorable.getError());
             // the row derived when the process was saved keeps its data
             assertTrue(getTokens(unstorableId).contains("_unstorable"));
             // the other processes of the chunk are stored; in this module they are degraded, as the
@@ -434,9 +434,9 @@ public class ProcessIndexDerivationIT {
         }
         Integer brokenId = processes.get(1).getId();
         // a derivation that fails for any chunk containing the broken process
-        DerivationEngine<DerivedProcessIndex> failing = createEngine(new ProcessIndexDerivation() {
+        DerivationEngine<DerivationProcess> failing = createEngine(new ProcessIndexDerivation() {
             @Override
-            public List<DerivationResult<DerivedProcessIndex>> derive(List<Integer> processIds)
+            public List<DerivationResult<DerivationProcess>> derive(List<Integer> processIds)
                     throws DAOException, InterruptedException {
                 if (processIds.contains(brokenId)) {
                     throw new IllegalStateException("broken process");
@@ -488,7 +488,7 @@ public class ProcessIndexDerivationIT {
         processDAO.save(process);
         CountDownLatch oldDataRead = new CountDownLatch(1);
         CountDownLatch proceed = new CountDownLatch(1);
-        DerivationEngine<DerivedProcessIndex> slowEngine = createSlowEngine(oldDataRead, proceed);
+        DerivationEngine<DerivationProcess> slowEngine = createSlowEngine(oldDataRead, proceed);
         ExecutorService executor = Executors.newFixedThreadPool(2);
         try {
             Future<?> backgroundJob = executor.submit(() -> {
@@ -529,7 +529,7 @@ public class ProcessIndexDerivationIT {
         processDAO.save(process);
         CountDownLatch oldDataRead = new CountDownLatch(1);
         CountDownLatch proceed = new CountDownLatch(1);
-        DerivationEngine<DerivedProcessIndex> slowEngine = createSlowEngine(oldDataRead, proceed);
+        DerivationEngine<DerivationProcess> slowEngine = createSlowEngine(oldDataRead, proceed);
         ExecutorService executor = Executors.newSingleThreadExecutor();
         try {
             Future<?> backgroundJob = executor.submit(() -> {
@@ -557,7 +557,7 @@ public class ProcessIndexDerivationIT {
         processDAO.save(process);
         CountDownLatch oldDataRead = new CountDownLatch(1);
         CountDownLatch proceed = new CountDownLatch(1);
-        DerivationEngine<DerivedProcessIndex> slowEngine = createSlowEngine(oldDataRead, proceed);
+        DerivationEngine<DerivationProcess> slowEngine = createSlowEngine(oldDataRead, proceed);
         ExecutorService executor = Executors.newSingleThreadExecutor();
         try {
             Future<?> backgroundJob = executor.submit(() -> {
@@ -565,7 +565,7 @@ public class ProcessIndexDerivationIT {
                 return null;
             });
             assertTrue(oldDataRead.await(10, TimeUnit.SECONDS));
-            slowEngine.removeDerivedData(List.of(process.getId()));
+            slowEngine.removeDerivationData(List.of(process.getId()));
             proceed.countDown();
             backgroundJob.get(10, TimeUnit.SECONDS);
 
@@ -580,9 +580,9 @@ public class ProcessIndexDerivationIT {
 
     @Test
     public void shouldNotWriteRowsIfInterrupted() throws Exception {
-        DerivationEngine<DerivedProcessIndex> interrupted = createEngine(new ProcessIndexDerivation() {
+        DerivationEngine<DerivationProcess> interrupted = createEngine(new ProcessIndexDerivation() {
             @Override
-            public List<DerivationResult<DerivedProcessIndex>> derive(List<Integer> processIds)
+            public List<DerivationResult<DerivationProcess>> derive(List<Integer> processIds)
                     throws InterruptedException {
                 throw new InterruptedException();
             }
@@ -598,9 +598,9 @@ public class ProcessIndexDerivationIT {
 
     @Test
     public void shouldMarkRowAsStaleIfDerivingAfterSaveIsInterrupted() throws Exception {
-        DerivationEngine<DerivedProcessIndex> interrupted = createEngine(new ProcessIndexDerivation() {
+        DerivationEngine<DerivationProcess> interrupted = createEngine(new ProcessIndexDerivation() {
             @Override
-            public List<DerivationResult<DerivedProcessIndex>> derive(List<Integer> processIds)
+            public List<DerivationResult<DerivationProcess>> derive(List<Integer> processIds)
                     throws InterruptedException {
                 throw new InterruptedException();
             }
@@ -622,14 +622,14 @@ public class ProcessIndexDerivationIT {
      * Returns an engine that derives like the background job, but the first
      * time waits after reading the source data until it may proceed.
      */
-    private static DerivationEngine<DerivedProcessIndex> createSlowEngine(CountDownLatch dataRead,
+    private static DerivationEngine<DerivationProcess> createSlowEngine(CountDownLatch dataRead,
             CountDownLatch proceed) {
         AtomicBoolean first = new AtomicBoolean(true);
         return createEngine(new ProcessIndexDerivation() {
             @Override
-            public List<DerivationResult<DerivedProcessIndex>> derive(List<Integer> processIds)
+            public List<DerivationResult<DerivationProcess>> derive(List<Integer> processIds)
                     throws DAOException, InterruptedException {
-                List<DerivationResult<DerivedProcessIndex>> results = super.derive(processIds);
+                List<DerivationResult<DerivationProcess>> results = super.derive(processIds);
                 if (first.getAndSet(false)) {
                     dataRead.countDown();
                     try {
@@ -647,7 +647,7 @@ public class ProcessIndexDerivationIT {
      * Returns another engine for the fulltext search data, with its states in
      * the database like the engine of the application.
      */
-    private static DerivationEngine<DerivedProcessIndex> createEngine(ProcessIndexDerivation derivation) {
+    private static DerivationEngine<DerivationProcess> createEngine(ProcessIndexDerivation derivation) {
         return new DerivationEngine<>(derivation, changed -> { });
     }
 
@@ -673,9 +673,9 @@ public class ProcessIndexDerivationIT {
         process.setTitle("Saved_Before");
         processDAO.save(process);
         // like a database error while reading the source data
-        DerivationEngine<DerivedProcessIndex> failing = createEngine(new ProcessIndexDerivation() {
+        DerivationEngine<DerivationProcess> failing = createEngine(new ProcessIndexDerivation() {
             @Override
-            public List<DerivationResult<DerivedProcessIndex>> derive(List<Integer> processIds)
+            public List<DerivationResult<DerivationProcess>> derive(List<Integer> processIds)
                     throws DAOException {
                 throw new DAOException("database not available");
             }
@@ -698,10 +698,10 @@ public class ProcessIndexDerivationIT {
         Process process = new Process();
         process.setTitle("Count_Me");
         processDAO.save(process);
-        engine.removeDerivedData(List.of(101, 102, 103));
+        engine.removeDerivationData(List.of(101, 102, 103));
         try {
             long missingBefore = engine.countMissing();
-            engine.removeDerivedData(List.of(process.getId()));
+            engine.removeDerivationData(List.of(process.getId()));
             assertEquals(missingBefore + 1, engine.countMissing());
             storeTokens(process.getId(), "count_me", null);
             assertEquals(missingBefore, engine.countMissing());
@@ -756,7 +756,7 @@ public class ProcessIndexDerivationIT {
         processDAO.save(process);
         try {
             assertFalse(engine.getOrphanedKeys(0, 10).contains(process.getId()));
-            engine.removeDerivedData(engine.getOrphanedKeys(0, 10));
+            engine.removeDerivationData(engine.getOrphanedKeys(0, 10));
             assertEquals(List.of(), engine.getOrphanedKeys(0, 10));
             assertEquals(1, countTokenRows());
             assertNotNull(engine.getState(process.getId()));
@@ -772,7 +772,7 @@ public class ProcessIndexDerivationIT {
         // like restoring a backup without the table of the tokens
         try (Session session = HibernateUtil.getSession()) {
             session.beginTransaction();
-            session.createMutationQuery("DELETE FROM DerivedProcessIndex d WHERE d.id IN (101, 103)").executeUpdate();
+            session.createMutationQuery("DELETE FROM DerivationProcess d WHERE d.id IN (101, 103)").executeUpdate();
             session.getTransaction().commit();
         }
 
@@ -788,7 +788,7 @@ public class ProcessIndexDerivationIT {
     }
 
     @Test
-    public void shouldKeepDerivedDataOfOtherDerivationsApart() throws Exception {
+    public void shouldKeepDerivationDataOfOtherDerivationsApart() throws Exception {
         long derivedBefore = engine.countDerived();
         int otherDerivationId = 99;
         try (StatelessSession session = HibernateUtil.openStatelessSession()) {
@@ -818,7 +818,7 @@ public class ProcessIndexDerivationIT {
      */
     private void storeTokens(Integer processId, String tokens, Long metaXmlMtime, List<String> errors,
             List<String> warnings) throws DAOException {
-        engine.storeResult(DerivationResult.of(processId, new DerivedProcessIndex(processId, tokens, metaXmlMtime),
+        engine.storeResult(DerivationResult.of(processId, new DerivationProcess(processId, tokens, metaXmlMtime),
             errors, warnings));
     }
 
@@ -828,7 +828,7 @@ public class ProcessIndexDerivationIT {
      */
     private static String getTokens(Integer processId) {
         try (Session session = HibernateUtil.getSession()) {
-            DerivedProcessIndex row = session.get(DerivedProcessIndex.class, processId);
+            DerivationProcess row = session.get(DerivationProcess.class, processId);
             return Objects.nonNull(row) ? row.getTokens() : null;
         }
     }
@@ -838,7 +838,7 @@ public class ProcessIndexDerivationIT {
      */
     private static Long getMetaXmlMtime(Integer processId) {
         try (Session session = HibernateUtil.getSession()) {
-            return session.get(DerivedProcessIndex.class, processId).getMetaXmlMtime();
+            return session.get(DerivationProcess.class, processId).getMetaXmlMtime();
         }
     }
 
@@ -847,7 +847,7 @@ public class ProcessIndexDerivationIT {
      */
     private static long countTokenRows() {
         try (Session session = HibernateUtil.getSession()) {
-            return session.createQuery("SELECT COUNT(*) FROM DerivedProcessIndex", Long.class).getSingleResult();
+            return session.createQuery("SELECT COUNT(*) FROM DerivationProcess", Long.class).getSingleResult();
         }
     }
 
@@ -865,7 +865,7 @@ public class ProcessIndexDerivationIT {
      */
     private static List<Integer> findProcessIds(String condition) {
         try (Session session = HibernateUtil.getSession()) {
-            return session.createQuery("SELECT d.id FROM DerivedProcessIndex d WHERE " + condition + " ORDER BY d.id",
+            return session.createQuery("SELECT d.id FROM DerivationProcess d WHERE " + condition + " ORDER BY d.id",
                 Integer.class).list();
         }
     }

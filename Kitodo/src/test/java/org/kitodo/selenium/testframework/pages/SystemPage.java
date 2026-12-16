@@ -31,8 +31,8 @@ public class SystemPage extends Page<SystemPage> {
     private WebElement systemTabView;
 
     @SuppressWarnings(UNUSED)
-    @FindBy(id = "systemTabView:derivedDataForm:derivedDataRows:0:rebuildAll_button")
-    private WebElement rebuildAllDerivedProcessDataButton;
+    @FindBy(id = "systemTabView:derivationForm:derivationRows:0:rebuildAll_button")
+    private WebElement rebuildAllDerivationProcessDataButton;
 
     @SuppressWarnings(UNUSED)
     @FindBy(id = "systemTabView:migrationForm:aggregatedTasksTable")
@@ -90,26 +90,26 @@ public class SystemPage extends Page<SystemPage> {
     }
 
     /**
-     * Clicks on "rebuild all" for the derived data of the processes and confirms
+     * Clicks on "rebuild all" for the derivation data of the processes and confirms
      * the dialog.
      */
-    public void rebuildAllDerivedProcessData() throws Exception {
-        switchToTabByIndex(TabIndex.DERIVED_DATA.getIndex(), systemTabView);
+    public void rebuildAllDerivationProcessData() throws Exception {
+        switchToTabByIndex(TabIndex.DERIVATION.getIndex(), systemTabView);
         await("Wait for rebuild all button").atMost(20, TimeUnit.SECONDS).ignoreExceptions()
-                .until(() -> isButtonClicked.test(rebuildAllDerivedProcessDataButton));
+                .until(() -> isButtonClicked.test(rebuildAllDerivationProcessDataButton));
         WebElement yesButton = Browser.getDriver().findElement(By.id("yesButton"));
         await("Wait for confirmation dialog").atMost(5, TimeUnit.SECONDS).ignoreExceptions()
                 .until(() -> isButtonClicked.test(yesButton));
     }
 
     /**
-     * Returns whether the derived data tab shows the derived data of the
+     * Returns whether the derivation data tab shows the derivation data of the
      * processes as complete: progress 100% and the success icon.
      *
-     * @return whether the derived data is shown as complete
+     * @return whether the derivation data is shown as complete
      */
-    public boolean isDerivedProcessDataShownAsComplete() {
-        WebElement table = Browser.getDriver().findElement(By.id("derivedDataTable"));
+    public boolean isDerivationProcessDataShownAsComplete() {
+        WebElement table = Browser.getDriver().findElement(By.id("derivationTable"));
         return "100%".equals(table.findElement(By.className("ui-progressbar-label")).getText())
                 && !table.findElements(By.cssSelector("img[alt='success']")).isEmpty();
     }

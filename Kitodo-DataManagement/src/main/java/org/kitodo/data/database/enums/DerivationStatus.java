@@ -12,7 +12,7 @@
 package org.kitodo.data.database.enums;
 
 /**
- * Outcome of the derivation of a row of derived data.
+ * Outcome of the derivation of a row of derivation data.
  */
 public enum DerivationStatus {
 

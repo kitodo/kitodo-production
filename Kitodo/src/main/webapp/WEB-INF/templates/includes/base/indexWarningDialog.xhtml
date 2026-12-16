@@ -25,14 +25,14 @@
               resizable="false"
               closable="false">
         <h:panelGroup id="messageWrapper">
-            <ui:fragment rendered="#{LoginForm.derivedDataJobRunning}">
+            <ui:fragment rendered="#{LoginForm.derivationJobRunning}">
                 <h3>#{msgs.systemMaintenanceHeader}</h3>
                 <div class="select-note ui-messages-error">
                     #{msgs.systemMaintenanceMessage}<br/>
                     #{msgs.systemComeBackLaterMessage}
                 </div>
             </ui:fragment>
-            <ui:fragment rendered="#{not LoginForm.derivedDataJobRunning}">
+            <ui:fragment rendered="#{not LoginForm.derivationJobRunning}">
                 <h3>#{msgs.systemErrorHeader}</h3>
                 <div class="select-note ui-messages-error">
                     #{msgs.systemErrorMessage}<br/>

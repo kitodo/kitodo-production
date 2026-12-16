@@ -74,7 +74,7 @@
         <mapping class="org.kitodo.data.database.beans.LtpValidationConfiguration"/>
         <mapping class="org.kitodo.data.database.beans.MappingFile"/>
         <mapping class="org.kitodo.data.database.beans.Process"/>
-        <mapping class="org.kitodo.data.database.beans.DerivedProcessIndex"/>
+        <mapping class="org.kitodo.data.database.beans.DerivationProcess"/>
         <mapping class="org.kitodo.data.database.beans.DerivationState"/>
         <mapping class="org.kitodo.data.database.beans.Project"/>
         <mapping class="org.kitodo.data.database.beans.Property"/>

@@ -20,7 +20,7 @@ import org.hibernate.type.StandardBasicTypes;
 /**
  * Registers the HQL function {@code fulltext_match(column, 'query')} for
  * searching in a column of space-separated tokens, such as
- * {@code derived_process_index.tokens}.
+ * {@code derivation_process.tokens}.
  *
  * <p>
  * The query uses the boolean mode syntax of MariaDB, as far as described at

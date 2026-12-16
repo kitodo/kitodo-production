@@ -13,7 +13,7 @@ package org.kitodo.data.database.enums;
 
 /**
  * The derivations of Kitodo, each with the ID under which the state of its
- * derived data is stored in the column {@code derivation_type} of the table
+ * derivation data is stored in the column {@code derivation_type} of the table
  * {@code derivation_state}. A new derivation gets a new constant with the next
  * free ID, which is also added to the comment of that column with a database
  * migration. An ID must never be changed or used again for something else.

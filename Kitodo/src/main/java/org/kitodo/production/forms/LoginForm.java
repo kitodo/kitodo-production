@@ -28,8 +28,8 @@ import org.kitodo.production.controller.SessionClientController;
 import org.kitodo.production.helper.Helper;
 import org.kitodo.production.security.CustomLoginSuccessHandler;
 import org.kitodo.production.services.ServiceManager;
-import org.kitodo.production.services.derived.DerivedDataService;
-import org.kitodo.production.services.derived.DerivedDataServicePhase;
+import org.kitodo.production.services.derivation.DerivationService;
+import org.kitodo.production.services.derivation.DerivationServicePhase;
 import org.kitodo.production.services.security.SecurityAccessService;
 import org.primefaces.PrimeFaces;
 
@@ -99,7 +99,7 @@ public class LoginForm implements Serializable {
     /**
      * Checks if too many derived rows are missing and if the user has multiple clients, and displays the
      * corresponding dialogs. While more derived rows are missing than allowed at login, users who can edit the
-     * derived data are redirected to the derived data tab of the system page, and all other users cannot continue.
+     * derivation data are redirected to the derivation data tab of the system page, and all other users cannot continue.
      */
     public void performPostLoginChecks() throws DAOException, IOException {
         ExternalContext context = FacesContext.getCurrentInstance().getExternalContext();
@@ -110,13 +110,13 @@ public class LoginForm implements Serializable {
             if (isWaitingForClientSelection(controller)) {
                 return;
             }
-            if (CustomLoginSuccessHandler.isDerivedDataIncomplete()) {
-                context.redirect(SYSTEM_PAGE_TAB + determineDerivedDataTab());
+            if (CustomLoginSuccessHandler.isDerivationDataIncomplete()) {
+                context.redirect(SYSTEM_PAGE_TAB + determineDerivationTab());
             } else {
                 redirect(context);
             }
         } else {
-            if (CustomLoginSuccessHandler.isDerivedDataIncomplete()) {
+            if (CustomLoginSuccessHandler.isDerivationDataIncomplete()) {
                 PrimeFaces.current().executeScript("PF('indexWarningDialog').show();");
             } else if (!isWaitingForClientSelection(controller)) {
                 redirect(context);
@@ -141,13 +141,13 @@ public class LoginForm implements Serializable {
     }
 
     /**
-     * Returns whether the background service is building derived data right now. Then the dialog that holds up
+     * Returns whether the background service is building derivation data right now. Then the dialog that holds up
      * users while too many derived rows are missing tells them to come back later, otherwise to inform an administrator.
      *
-     * @return whether a job for derived data is running
+     * @return whether a job for derivation data is running
      */
-    public boolean isDerivedDataJobRunning() {
-        return DerivedDataService.getInstance().getPhase() == DerivedDataServicePhase.RUNNING;
+    public boolean isDerivationJobRunning() {
+        return DerivationService.getInstance().getPhase() == DerivationServicePhase.RUNNING;
     }
 
     /**
@@ -171,18 +171,18 @@ public class LoginForm implements Serializable {
     }
 
     /**
-     * Returns the index of the derived data tab on the system page. Tabs the user
+     * Returns the index of the derivation data tab on the system page. Tabs the user
      * may not see are not rendered and do not count.
      */
-    private static int determineDerivedDataTab() {
+    private static int determineDerivationTab() {
         SecurityAccessService securityAccessService = ServiceManager.getSecurityAccessService();
-        int derivedDataTabIndex = 2;
+        int derivationTabIndex = 2;
         if (!securityAccessService.hasAuthorityToViewTermsPage()) {
-            derivedDataTabIndex -= 1;
+            derivationTabIndex -= 1;
         }
         if (!securityAccessService.hasAuthorityToViewTaskManagerPage()) {
-            derivedDataTabIndex -= 1;
+            derivationTabIndex -= 1;
         }
-        return derivedDataTabIndex;
+        return derivationTabIndex;
     }
 }
