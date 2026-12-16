@@ -50,6 +50,9 @@ import org.kitodo.data.database.exceptions.DAOException;
  * The data before the save is read with a stateless session, as a query in the
  * shared session would first write the changes of the object. Detection never
  * makes a save fail: errors are logged, and the scheduled checks catch up.
+ * A removal, however, is refused if the sources that depend on the entity
+ * cannot be read before: once the entity is removed, nothing can tell anymore
+ * which sources still hold its data, so no scheduled check would catch up.
  * Changes made with bulk HQL statements, or with the session directly, bypass
  * {@link BaseDAO} and are not detected.
  */
@@ -103,8 +106,9 @@ final class DerivationChangeDetector {
         }
         List<?> list = new ArrayList<>(objects);
         Class<?> entityClass = getEntityClassWithoutInitializing(list.get(0));
-        DerivationChangeDetector detector = createForEntityClass(entityClass, list, getEntityIds(list));
-        detector.readDependencyValuesBefore(false);
+        DerivationChangeDetector detector = createForEntityClass(entityClass, list, getEntityIds(list),
+            DerivationRegistry.getDerivations().getAllEngines());
+        detector.readDependencyValuesBeforeSave();
         return detector;
     }
 
@@ -117,13 +121,27 @@ final class DerivationChangeDetector {
      * @param id
      *            ID of the entity
      * @return the detector
+     * @throws DAOException
+     *             if the dependent source rows cannot be read. The entity must
+     *             not be removed then, as its data would stay in their derivation
+     *             data unnoticed.
      */
-    static DerivationChangeDetector beforeRemove(Class<?> entityClass, Integer id) {
+    static DerivationChangeDetector beforeRemove(Class<?> entityClass, Integer id) throws DAOException {
+        return beforeRemove(entityClass, id, DerivationRegistry.getDerivations().getAllEngines());
+    }
+
+    /**
+     * Reads the source rows that depend on an entity that is about to be removed,
+     * for the derivations of the given engines, see
+     * {@link #beforeRemove(Class, Integer)}.
+     */
+    static DerivationChangeDetector beforeRemove(Class<?> entityClass, Integer id, List<DerivationEngine<?>> engines)
+            throws DAOException {
         if (Objects.isNull(id)) {
             return NONE;
         }
-        DerivationChangeDetector detector = createForEntityClass(entityClass, List.of(), List.of(id));
-        detector.readDependencyValuesBefore(true);
+        DerivationChangeDetector detector = createForEntityClass(entityClass, List.of(), List.of(id), engines);
+        detector.readSourceLinksBeforeRemoval();
         return detector;
     }
 
@@ -132,10 +150,10 @@ final class DerivationChangeDetector {
      * {@link #NONE} if no derivation depends on the class.
      */
     private static DerivationChangeDetector createForEntityClass(Class<?> entityClass, List<?> objects,
-            List<Integer> ids) {
+            List<Integer> ids, List<DerivationEngine<?>> engines) {
         List<DerivationEngine<?>> sourceEngines = new ArrayList<>();
         Map<DerivationDependency, DerivationEngine<?>> dependencies = new IdentityHashMap<>();
-        for (DerivationEngine<?> engine : DerivationRegistry.getDerivations().getAllEngines()) {
+        for (DerivationEngine<?> engine : engines) {
             Derivation<?> derivation = engine.getDerivation();
             if (derivation.getSourceClass().equals(entityClass)) {
                 sourceEngines.add(engine);
@@ -154,19 +172,17 @@ final class DerivationChangeDetector {
 
     /**
      * Reads the attributes and source links that derivations depend on before
-     * the change. If they cannot be read, all dependent rows are derived again
+     * the save. If they cannot be read, all dependent rows are derived again
      * after it.
      */
-    private void readDependencyValuesBefore(boolean removal) {
+    private void readDependencyValuesBeforeSave() {
         if (dependentEngines.isEmpty() || idsBefore.isEmpty()) {
             return;
         }
         try {
             for (DerivationDependency dependency : dependentEngines.keySet()) {
-                if (!removal) {
-                    dependencyValuesBefore.put(dependency, readDependencyValues(dependency, idsBefore));
-                }
-                if (removal || dependency.linksSavedWithEntity()) {
+                dependencyValuesBefore.put(dependency, readDependencyValues(dependency, idsBefore));
+                if (dependency.linksSavedWithEntity()) {
                     sourceLinksBefore.put(dependency, readSourceLinks(dependency, idsBefore));
                 }
             }
@@ -174,6 +190,23 @@ final class DerivationChangeDetector {
             logger.warn("Cannot read {} before saving, deriving all of its dependent rows again",
                 entityClass.getSimpleName(), e);
             beforeUnknown = true;
+        }
+    }
+
+    /**
+     * Reads the source rows linked to the entity before its removal. Unlike
+     * before a save, an error is not tolerated: after the removal the links can
+     * no longer be read, so the dependent rows could not be derived again.
+     */
+    private void readSourceLinksBeforeRemoval() throws DAOException {
+        try {
+            for (DerivationDependency dependency : dependentEngines.keySet()) {
+                sourceLinksBefore.put(dependency, readSourceLinks(dependency, idsBefore));
+            }
+        } catch (PersistenceException | IllegalArgumentException | IllegalStateException e) {
+            logger.error("Cannot read the sources whose derivation data depends on {} {}, so it is not removed",
+                entityClass.getSimpleName(), idsBefore, e);
+            throw new DAOException(e);
         }
     }
 

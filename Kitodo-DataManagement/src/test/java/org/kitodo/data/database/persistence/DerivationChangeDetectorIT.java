@@ -14,6 +14,7 @@ package org.kitodo.data.database.persistence;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -32,8 +33,10 @@ import org.kitodo.data.database.beans.DerivationProcess;
 import org.kitodo.data.database.beans.Process;
 import org.kitodo.data.database.beans.Project;
 import org.kitodo.data.database.beans.Task;
+import org.kitodo.data.database.derivation.DerivationDependency;
 import org.kitodo.data.database.derivation.DerivationEngine;
 import org.kitodo.data.database.derivation.ProcessIndexDerivation;
+import org.kitodo.data.database.exceptions.DAOException;
 
 /**
  * Tests that saves and removals in {@link BaseDAO} update the derivation data that
@@ -193,6 +196,31 @@ public class DerivationChangeDetectorIT {
         commentDAO.save(comment);
         assertTrue(tokensOf(process).contains("pergament"), tokensOf(process));
 
+        commentDAO.remove(comment.getId());
+        assertFalse(tokensOf(process).contains("pergament"), tokensOf(process));
+    }
+
+    @Test
+    public void shouldRefuseRemovalIfDependentProcessesCannotBeRead() throws Exception {
+        Process process = processes.get(0);
+        Comment comment = new Comment();
+        comment.setMessage("Pergament damaged");
+        comment.setProcess(process);
+        commentDAO.save(comment);
+        // a derivation whose query for the processes of a comment fails
+        DerivationEngine<?> failing = new DerivationEngine<>(new ProcessIndexDerivation() {
+            @Override
+            public List<DerivationDependency> getDependencies() {
+                return List.of(DerivationDependency.of(Comment.class, "message",
+                    "SELECT x.id, x.noSuchAttribute FROM Comment x WHERE x.id IN (:ids)", true));
+            }
+        }, changed -> { });
+
+        assertThrows(DAOException.class,
+            () -> DerivationChangeDetector.beforeRemove(Comment.class, comment.getId(), List.of(failing)),
+            "the comment must not be removed if its process cannot be found afterwards");
+
+        // with a working query the removal goes on
         commentDAO.remove(comment.getId());
         assertFalse(tokensOf(process).contains("pergament"), tokensOf(process));
     }
