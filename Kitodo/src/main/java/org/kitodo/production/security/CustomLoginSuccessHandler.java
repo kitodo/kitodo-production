@@ -65,7 +65,8 @@ public class CustomLoginSuccessHandler implements AuthenticationSuccessHandler {
      * {@link DerivationService#hasMoreMissingRowsThanAllowedAtLogin()}. Then
      * users who can edit the derivation data are sent to the derivation data tab of the
      * system page after login, and all others cannot continue until the rows have
-     * been built. If the check fails, nobody is held up.
+     * been built, unless {@code derivation.login.blockUsers} is switched off. If the check fails, nobody is held
+     * up.
      *
      * @return whether more derived rows are missing than allowed at login
      */

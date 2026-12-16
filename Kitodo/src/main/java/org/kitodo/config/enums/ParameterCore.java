@@ -791,10 +791,20 @@ public enum ParameterCore implements ParameterInterface {
      * Share of the source rows, such as processes, in percent, that may have no
      * derived row without holding up users at login. If more are missing, for
      * example while the derivation data is built for the first time, users cannot
-     * log in, except those who can edit the derivation data. Integer from 0 to 100,
-     * defaults to 1; 0 holds up users if any row is missing, 100 never.
+     * log in, except those who can edit the derivation data, unless
+     * {@link #DERIVATION_LOGIN_BLOCK_USERS} is switched off. Integer from 0 to
+     * 100, defaults to 1; 0 holds up users if any row is missing, 100 never.
      */
-    DERIVATION_LOGIN_MAX_MISSING_PERCENT(new Parameter<>("derivation.login.maxMissingPercent", 1));
+    DERIVATION_LOGIN_MAX_MISSING_PERCENT(new Parameter<>("derivation.login.maxMissingPercent", 1)),
+
+    /**
+     * Whether users cannot continue after login while more derivation data is
+     * missing than {@link #DERIVATION_LOGIN_MAX_MISSING_PERCENT} allows. If
+     * not, they can log in and work, but searches do not find the objects whose
+     * derivation data is missing. Users who can edit the derivation data are
+     * sent to the system page in both cases. Boolean, defaults to {@code true}.
+     */
+    DERIVATION_LOGIN_BLOCK_USERS(new Parameter<>("derivation.login.blockUsers", true));
 
     private final Parameter<?> parameter;
 

@@ -22,6 +22,8 @@ import jakarta.inject.Named;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.kitodo.config.ConfigCore;
+import org.kitodo.config.enums.ParameterCore;
 import org.kitodo.data.database.beans.User;
 import org.kitodo.data.database.exceptions.DAOException;
 import org.kitodo.production.controller.SessionClientController;
@@ -99,7 +101,8 @@ public class LoginForm implements Serializable {
     /**
      * Checks if too many derived rows are missing and if the user has multiple clients, and displays the
      * corresponding dialogs. While more derived rows are missing than allowed at login, users who can edit the
-     * derivation data are redirected to the derivation data tab of the system page, and all other users cannot continue.
+     * derivation data are redirected to the derivation data tab of the system page, and all other users cannot
+     * continue, unless holding them up is switched off with {@code derivation.login.blockUsers}.
      */
     public void performPostLoginChecks() throws DAOException, IOException {
         ExternalContext context = FacesContext.getCurrentInstance().getExternalContext();
@@ -116,7 +119,8 @@ public class LoginForm implements Serializable {
                 redirect(context);
             }
         } else {
-            if (CustomLoginSuccessHandler.isDerivationDataIncomplete()) {
+            if (ConfigCore.getBooleanParameterOrDefaultValue(ParameterCore.DERIVATION_LOGIN_BLOCK_USERS)
+                    && CustomLoginSuccessHandler.isDerivationDataIncomplete()) {
                 PrimeFaces.current().executeScript("PF('indexWarningDialog').show();");
             } else if (!isWaitingForClientSelection(controller)) {
                 redirect(context);
