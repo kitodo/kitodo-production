@@ -44,8 +44,8 @@ import org.springframework.scheduling.support.CronExpression;
  * As saves of the sources wait meanwhile, this is only done on request or on
  * a schedule of its own.
  */
-public class EngineDerivationJob implements DerivationJob {
-    private static final Logger logger = LogManager.getLogger(EngineDerivationJob.class);
+public class DerivationEngineJob implements DerivationJob {
+    private static final Logger logger = LogManager.getLogger(DerivationEngineJob.class);
 
     /**
      * Number of sources whose external data is checked in one step.
@@ -76,7 +76,7 @@ public class EngineDerivationJob implements DerivationJob {
      * @param schedule
      *            when to check again after startup, or {@code null}
      */
-    public EngineDerivationJob(DerivationEngine<?> engine, CronExpression schedule) {
+    public DerivationEngineJob(DerivationEngine<?> engine, CronExpression schedule) {
         this(engine, schedule, null);
     }
 
@@ -92,7 +92,7 @@ public class EngineDerivationJob implements DerivationJob {
      *            when to clean up the storage of the derivation data, or
      *            {@code null} to do so only on request
      */
-    public EngineDerivationJob(DerivationEngine<?> engine, CronExpression schedule,
+    public DerivationEngineJob(DerivationEngine<?> engine, CronExpression schedule,
             CronExpression outputOptimizationSchedule) {
         this.engine = engine;
         this.schedule = schedule;

@@ -17,7 +17,7 @@ import org.springframework.scheduling.support.CronExpression;
  * A job of the {@link DerivationService}. Every job runs once at startup, and
  * then on its schedule. Jobs run one after the other in the same background
  * thread, so they never compete with each other. Every derivation gets an
- * {@link EngineDerivationJob}.
+ * {@link DerivationEngineJob}.
  */
 public interface DerivationJob {
 

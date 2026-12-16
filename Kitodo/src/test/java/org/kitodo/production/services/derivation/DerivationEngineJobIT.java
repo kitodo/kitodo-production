@@ -34,7 +34,7 @@ import org.kitodo.data.database.derivation.ProcessMetadata;
 import org.kitodo.data.database.enums.DerivationStatus;
 import org.kitodo.production.services.ServiceManager;
 
-public class EngineDerivationJobIT {
+public class DerivationEngineJobIT {
 
     private final DerivationEngine<DerivationProcess> engine = ProcessIndexTestData.getEngine();
 
@@ -59,7 +59,7 @@ public class EngineDerivationJobIT {
 
     @Test
     public void shouldOptimizeOutputsOnlyOnRequest() throws Exception {
-        EngineDerivationJob job = new EngineDerivationJob(engine, null);
+        DerivationEngineJob job = new DerivationEngineJob(engine, null);
         assertFalse(job.isOutputOptimizationRequested());
 
         job.requestOutputOptimization();
@@ -79,7 +79,7 @@ public class EngineDerivationJobIT {
         engine.removeDerivationData(processIds);
         assertEquals(processIds.size(), engine.countAll().missing());
 
-        EngineDerivationJob job = new EngineDerivationJob(engine, null);
+        DerivationEngineJob job = new DerivationEngineJob(engine, null);
         job.run(new DerivationJobContext(500, 100, 1, 60));
         assertEquals(0, engine.countAll().missing());
         assertEquals(processIds.size(), engine.countDerived());
@@ -97,7 +97,7 @@ public class EngineDerivationJobIT {
     @Test
     public void shouldDeriveDegradedAndFailedRowsAgain() throws Exception {
         List<Integer> processIds = ServiceManager.getProcessService().getAll().stream().map(Process::getId).toList();
-        new EngineDerivationJob(engine, null).run(new DerivationJobContext(500, 100, 1, 60));
+        new DerivationEngineJob(engine, null).run(new DerivationJobContext(500, 100, 1, 60));
         int degradedId = processIds.get(0);
         int failedId = processIds.get(1);
         // as if a file could not be read for a moment
@@ -106,7 +106,7 @@ public class EngineDerivationJobIT {
         assertEquals(List.of(degradedId, failedId), engine.getIncompleteKeys(0, Integer.MAX_VALUE).stream()
                 .filter(id -> id == degradedId || id == failedId).toList());
 
-        new EngineDerivationJob(engine, null).run(new DerivationJobContext(500, 100, 1, 60));
+        new DerivationEngineJob(engine, null).run(new DerivationJobContext(500, 100, 1, 60));
 
         assertNotEquals("stale", ProcessIndexTestData.getTokens(degradedId));
         assertNotEquals("cannot read meta.xml for a moment", engine.getState(degradedId).getError());
@@ -120,7 +120,7 @@ public class EngineDerivationJobIT {
                 .findFirst().orElseThrow();
         Path metaXml = ProcessMetadata.getMetaXmlPath(withoutFileId);
         boolean directoryCreated = !Files.exists(metaXml.getParent());
-        new EngineDerivationJob(engine, null).run(new DerivationJobContext(500, 100, 1, 60));
+        new DerivationEngineJob(engine, null).run(new DerivationJobContext(500, 100, 1, 60));
         try {
             DerivationState state = engine.getState(withoutFileId);
             assertEquals(DerivationStatus.OK, state.getStatus(), state.getError());
@@ -130,7 +130,7 @@ public class EngineDerivationJobIT {
 
             Files.createDirectories(metaXml.getParent());
             Files.writeString(metaXml, "<mets:mets xmlns:mets=\"http://www.loc.gov/METS/\"/>");
-            new EngineDerivationJob(engine, null).run(new DerivationJobContext(500, 100, 1, 60));
+            new DerivationEngineJob(engine, null).run(new DerivationJobContext(500, 100, 1, 60));
 
             // the check for changed files has found the new file
             state = engine.getState(withoutFileId);
@@ -146,14 +146,14 @@ public class EngineDerivationJobIT {
     @Test
     public void shouldDeriveOnlyPendingRowsWhenStartedByChanges() throws Exception {
         List<Integer> processIds = ServiceManager.getProcessService().getAll().stream().map(Process::getId).toList();
-        new EngineDerivationJob(engine, null).run(new DerivationJobContext(500, 100, 1, 60));
+        new DerivationEngineJob(engine, null).run(new DerivationJobContext(500, 100, 1, 60));
         int degradedId = processIds.get(0);
         int staleId = processIds.get(1);
         ProcessIndexTestData.storeTokens(degradedId, "degraded", List.of("cannot read meta.xml for a moment"));
         ProcessIndexTestData.storeTokens(staleId, "old project title", List.of());
         engine.markStale(List.of(staleId));
 
-        new EngineDerivationJob(engine, null).run(new DerivationJobContext(500, 100, 1, 60,
+        new DerivationEngineJob(engine, null).run(new DerivationJobContext(500, 100, 1, 60,
                 DerivationRunRequest.PENDING_CHANGES));
 
         assertNotEquals("old project title", ProcessIndexTestData.getTokens(staleId));
@@ -161,23 +161,23 @@ public class EngineDerivationJobIT {
         // incomplete rows are only tried again by a full check
         assertEquals("degraded", ProcessIndexTestData.getTokens(degradedId));
 
-        new EngineDerivationJob(engine, null).run(new DerivationJobContext(500, 100, 1, 60));
+        new DerivationEngineJob(engine, null).run(new DerivationJobContext(500, 100, 1, 60));
         assertNotEquals("degraded", ProcessIndexTestData.getTokens(degradedId));
     }
 
     @Test
     public void shouldDeriveLostTokensAgainOnlyInFullCheck() throws Exception {
         List<Integer> processIds = ServiceManager.getProcessService().getAll().stream().map(Process::getId).toList();
-        new EngineDerivationJob(engine, null).run(new DerivationJobContext(500, 100, 1, 60));
+        new DerivationEngineJob(engine, null).run(new DerivationJobContext(500, 100, 1, 60));
         int lostId = processIds.get(0);
         // like a restored backup without the derivation data
         ProcessIndexTestData.loseTokens(List.of(lostId));
 
-        new EngineDerivationJob(engine, null).run(new DerivationJobContext(500, 100, 1, 60,
+        new DerivationEngineJob(engine, null).run(new DerivationJobContext(500, 100, 1, 60,
                 DerivationRunRequest.PENDING_CHANGES));
         assertNull(ProcessIndexTestData.getTokens(lostId));
 
-        new EngineDerivationJob(engine, null).run(new DerivationJobContext(500, 100, 1, 60));
+        new DerivationEngineJob(engine, null).run(new DerivationJobContext(500, 100, 1, 60));
         assertNotNull(ProcessIndexTestData.getTokens(lostId));
         assertFalse(engine.getState(lostId).isStale());
         assertFalse(engine.hasLostOutputs());

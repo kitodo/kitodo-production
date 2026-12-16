@@ -48,7 +48,7 @@ public class SearchIndexHealthMonitorIT {
     @BeforeEach
     @AfterEach
     public void deriveAllRows() throws Exception {
-        new EngineDerivationJob(engine, null).run(new DerivationJobContext(500, 100, 1, 60));
+        new DerivationEngineJob(engine, null).run(new DerivationJobContext(500, 100, 1, 60));
     }
 
     @Test

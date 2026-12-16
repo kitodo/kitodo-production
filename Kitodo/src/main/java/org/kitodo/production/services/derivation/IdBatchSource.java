@@ -16,7 +16,7 @@ import java.util.List;
 import org.kitodo.data.database.exceptions.DAOException;
 
 /**
- * Supplies source IDs in batches, ordered by ID, for {@link EngineDerivationJob}.
+ * Supplies source IDs in batches, ordered by ID, for {@link DerivationEngineJob}.
  */
 @FunctionalInterface
 interface IdBatchSource {

@@ -37,6 +37,7 @@ import org.kitodo.production.helper.LocaleHelper;
 import org.kitodo.production.model.LazyDerivationProblemModel;
 import org.kitodo.production.services.ServiceManager;
 import org.kitodo.production.services.derivation.BufferPoolCheck;
+import org.kitodo.production.services.derivation.DerivationEngineJob;
 import org.kitodo.production.services.derivation.DerivationJob;
 import org.kitodo.production.services.derivation.DerivationJobContext;
 import org.kitodo.production.services.derivation.DerivationJobStatus;
@@ -45,7 +46,6 @@ import org.kitodo.production.services.derivation.DerivationScope;
 import org.kitodo.production.services.derivation.DerivationService;
 import org.kitodo.production.services.derivation.DerivationServicePhase;
 import org.kitodo.production.services.derivation.DerivationSpeed;
-import org.kitodo.production.services.derivation.EngineDerivationJob;
 
 /**
  * Backing bean of the tab that shows the state of the derivation data, such as the
@@ -99,7 +99,7 @@ public class DerivationForm implements Serializable {
         List<DerivationFormRow> newRows = new ArrayList<>();
         List<DerivationJob> jobs = getDerivationService().getJobs();
         for (int i = 0; i < jobs.size(); i++) {
-            if (!(jobs.get(i) instanceof EngineDerivationJob job)) {
+            if (!(jobs.get(i) instanceof DerivationEngineJob job)) {
                 continue;
             }
             DerivationEngine<?> engine = job.getDerivationEngine();
@@ -209,7 +209,7 @@ public class DerivationForm implements Serializable {
      * @return whether the source rows are processes
      */
     public boolean isProcessTable(DerivationFormRow row) {
-        EngineDerivationJob job = getJobOfRow(row);
+        DerivationEngineJob job = getJobOfRow(row);
         return Objects.nonNull(job)
                 && job.getDerivationEngine().getDerivation().getSourceClass().equals(Process.class);
     }
@@ -326,7 +326,7 @@ public class DerivationForm implements Serializable {
      * @return whether the job is busy
      */
     public boolean isJobBusy(DerivationFormRow row) {
-        EngineDerivationJob job = getJobOfRow(row);
+        DerivationEngineJob job = getJobOfRow(row);
         if (Objects.isNull(job)) {
             return false;
         }
@@ -405,7 +405,7 @@ public class DerivationForm implements Serializable {
      *            whether the job pauses after each step
      */
     public void checkNow(DerivationFormRow row, DerivationSpeed speed) {
-        EngineDerivationJob job = getJobOfRow(row);
+        DerivationEngineJob job = getJobOfRow(row);
         if (!isJobControlAllowed() || Objects.isNull(job)) {
             return;
         }
@@ -425,7 +425,7 @@ public class DerivationForm implements Serializable {
      *            whether the job pauses after each step
      */
     public void rebuildAll(DerivationFormRow row, DerivationSpeed speed) {
-        EngineDerivationJob job = getJobOfRow(row);
+        DerivationEngineJob job = getJobOfRow(row);
         if (!isJobControlAllowed() || Objects.isNull(job)) {
             return;
         }
@@ -443,7 +443,7 @@ public class DerivationForm implements Serializable {
      *            row of the derivation data table
      */
     public void optimizeStoredData(DerivationFormRow row) {
-        EngineDerivationJob job = getJobOfRow(row);
+        DerivationEngineJob job = getJobOfRow(row);
         if (!isJobControlAllowed() || Objects.isNull(job)) {
             return;
         }
@@ -461,7 +461,7 @@ public class DerivationForm implements Serializable {
      *            row of the derivation data table
      */
     public void cancelJob(DerivationFormRow row) {
-        EngineDerivationJob job = getJobOfRow(row);
+        DerivationEngineJob job = getJobOfRow(row);
         if (!isJobControlAllowed() || Objects.isNull(job)) {
             return;
         }
@@ -482,7 +482,7 @@ public class DerivationForm implements Serializable {
      *            row of the derivation data table
      */
     public void toggleSpeed(DerivationFormRow row) {
-        EngineDerivationJob job = getJobOfRow(row);
+        DerivationEngineJob job = getJobOfRow(row);
         if (!isJobControlAllowed() || Objects.isNull(job) || !isSpeedSwitchable(row)) {
             return;
         }
@@ -500,7 +500,7 @@ public class DerivationForm implements Serializable {
      * @return whether it is running
      */
     private boolean isJobRunning(DerivationFormRow row) {
-        EngineDerivationJob job = getJobOfRow(row);
+        DerivationEngineJob job = getJobOfRow(row);
         return Objects.nonNull(job) && getDerivationService().isRunning(job);
     }
 
@@ -536,7 +536,7 @@ public class DerivationForm implements Serializable {
      * @return translated state, or an empty string if the job is idle
      */
     public String getJobState(DerivationFormRow row) {
-        EngineDerivationJob job = getJobOfRow(row);
+        DerivationEngineJob job = getJobOfRow(row);
         if (Objects.isNull(job)) {
             return "";
         }
@@ -607,9 +607,9 @@ public class DerivationForm implements Serializable {
         return ServiceManager.getUserService().getCurrentUser().getFullName();
     }
 
-    private static EngineDerivationJob getJobOfRow(DerivationFormRow row) {
+    private static DerivationEngineJob getJobOfRow(DerivationFormRow row) {
         List<DerivationJob> jobs = getDerivationService().getJobs();
-        return row.getJobIndex() < jobs.size() && jobs.get(row.getJobIndex()) instanceof EngineDerivationJob job ? job
+        return row.getJobIndex() < jobs.size() && jobs.get(row.getJobIndex()) instanceof DerivationEngineJob job ? job
                 : null;
     }
 

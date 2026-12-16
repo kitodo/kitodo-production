@@ -70,7 +70,7 @@ public class DerivationServiceIT {
             assertEquals(0, engine.countAll().missing(), "all processes still count as derived");
             assertTrue(service.hasMoreMissingRowsThanPercent(99), "but none of them can be found");
 
-            new EngineDerivationJob(engine, null).run(new DerivationJobContext(500, 100, 1, 60));
+            new DerivationEngineJob(engine, null).run(new DerivationJobContext(500, 100, 1, 60));
 
             assertFalse(service.hasMoreMissingRowsThanPercent(0), "a full check derives the lost data again");
             assertFalse(engine.hasLostOutputs());

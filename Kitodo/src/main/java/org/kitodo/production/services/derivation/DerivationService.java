@@ -41,7 +41,7 @@ import org.springframework.scheduling.support.CronExpression;
 
 /**
  * Keeps derivation data up to date in the background. Every derivation in the
- * {@link DerivationRegistry} gets an {@link EngineDerivationJob}. The jobs run
+ * {@link DerivationRegistry} gets an {@link DerivationEngineJob}. The jobs run
  * in one background thread, one at a time: once at startup, on their cron
  * schedule, when changes marked many sources as stale, and on request of an
  * administrator, see {@link #runNow(DerivationJob, DerivationRunRequest)}.
@@ -460,7 +460,7 @@ public class DerivationService {
             return;
         }
         for (DerivationJob job : getJobs()) {
-            if (job instanceof EngineDerivationJob derivationJob && derivationJob.getDerivationEngine() == engine) {
+            if (job instanceof DerivationEngineJob derivationJob && derivationJob.getDerivationEngine() == engine) {
                 runNow(job, DerivationRunRequest.PENDING_CHANGES);
             }
         }
@@ -479,7 +479,7 @@ public class DerivationService {
     private List<DerivationJob> createAllJobs(CronExpression checkSchedule, CronExpression optimizationSchedule) {
         List<DerivationJob> allJobs = new ArrayList<>();
         for (DerivationEngine<?> engine : DerivationRegistry.getDerivations().getAllEngines()) {
-            allJobs.add(new EngineDerivationJob(engine, checkSchedule, optimizationSchedule));
+            allJobs.add(new DerivationEngineJob(engine, checkSchedule, optimizationSchedule));
         }
         return allJobs;
     }
@@ -537,7 +537,7 @@ public class DerivationService {
                     updateIdlePhase();
                 }, createTrigger(job, job.getSchedule(), "check", true));
             }
-            if (job instanceof EngineDerivationJob derivationJob
+            if (job instanceof DerivationEngineJob derivationJob
                     && Objects.nonNull(derivationJob.getOutputOptimizationSchedule())) {
                 taskScheduler.schedule(() -> {
                     logger.info("Scheduled optimization of {}", job.getName());
