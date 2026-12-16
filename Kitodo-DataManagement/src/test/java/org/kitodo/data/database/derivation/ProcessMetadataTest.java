@@ -21,9 +21,13 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -70,6 +74,33 @@ public class ProcessMetadataTest {
         assertEquals("<label>K\ufffdln am Rhein</label>",
             ProcessMetadata.readTextTolerantOfInvalidEncoding(file, "meta.xml", warnings));
         assertEquals(List.of("meta.xml is not valid UTF-8, invalid characters were replaced: " + file), warnings);
+    }
+
+    @Test
+    public void shouldReadRulesetAgainAfterItCouldNotBeRead(@TempDir Path rulesetDirectory) throws Exception {
+        // a directory in place of the file cannot be read, on every operating system
+        Path file = rulesetDirectory.resolve("ruleset.xml");
+        Files.createDirectory(file);
+        FileTime mtime = Files.getLastModifiedTime(file);
+
+        RulesetLabels unreadable = ProcessMetadata.getRulesetLabels(file);
+        assertFalse(unreadable.readable());
+        assertEquals(Map.of(), unreadable.labels());
+
+        // becoming readable need not change the modification time, for example if permissions are corrected
+        Files.delete(file);
+        Files.writeString(file, "<ruleset><key id=\"TitleDocMain\"><label>Main title</label></key></ruleset>");
+        Files.setLastModifiedTime(file, mtime);
+
+        RulesetLabels readable = ProcessMetadata.getRulesetLabels(file);
+        assertTrue(readable.readable());
+        assertEquals(Map.of("titledocmain", Set.of("maintitle")), toSets(readable.labels()));
+    }
+
+    private static Map<String, Set<String>> toSets(Map<String, Collection<String>> labels) {
+        Map<String, Set<String>> result = new HashMap<>();
+        labels.forEach((key, values) -> result.put(key, Set.copyOf(values)));
+        return result;
     }
 
     @Test

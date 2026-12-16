@@ -246,7 +246,15 @@ public final class ProcessMetadata {
         if (StringUtils.isBlank(file)) {
             return new RulesetLabels(null, Map.of(), true, List.of());
         }
-        Path path = Paths.get(KitodoConfig.getParameter("directory.rulesets"), file);
+        return getRulesetLabels(Paths.get(KitodoConfig.getParameter("directory.rulesets"), file));
+    }
+
+    /**
+     * Returns the labels of the keys of a ruleset file, normalized like keys.
+     * The result is cached and reloaded when the file changes. If the file
+     * cannot be read, the result is not cached.
+     */
+    static RulesetLabels getRulesetLabels(Path path) {
         Long mtime = getModificationTime(path);
         RulesetLabels cached = rulesetCache.get(path);
         if (Objects.nonNull(cached) && Objects.equals(cached.mtime(), mtime)) {
@@ -275,7 +283,11 @@ public final class ProcessMetadata {
             readable = false;
         }
         RulesetLabels result = new RulesetLabels(mtime, labels, readable, List.copyOf(warnings));
-        rulesetCache.put(path, result);
+        if (readable) {
+            rulesetCache.put(path, result);
+        } else {
+            rulesetCache.remove(path);
+        }
         return result;
     }
 }

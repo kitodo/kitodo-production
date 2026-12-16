@@ -16,8 +16,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The labels of the metadata keys of a ruleset, as cached by
- * {@link ProcessMetadata}.
+ * The labels of the metadata keys of a ruleset, as read by
+ * {@link ProcessMetadata}, which caches them if the file could be read.
  *
  * @param mtime
  *            modification time of the ruleset file when it was read, or
