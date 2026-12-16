@@ -40,7 +40,6 @@ public class MigrationTaskIT {
 
     @BeforeAll
     public static void prepareDatabase() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
         project = ServiceManager.getProjectService().getById(MIGRATION_PROJECT_ID);
         migrationTestProcessId = MockDatabase.insertTestProcess(METADATA_MIGRATION_PROCESS_TITLE, MIGRATION_PROJECT_ID,
@@ -51,7 +50,6 @@ public class MigrationTaskIT {
     @AfterAll
     public static void cleanDatabase() throws Exception {
         ProcessTestUtils.removeTestProcess(migrationTestProcessId);
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 

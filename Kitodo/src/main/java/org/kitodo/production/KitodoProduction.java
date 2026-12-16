@@ -36,6 +36,7 @@ import org.kitodo.production.helper.tasks.TaskManager;
 import org.kitodo.production.interfaces.activemq.ActiveMQDirector;
 import org.kitodo.production.security.SecurityUserDetails;
 import org.kitodo.production.services.ServiceManager;
+import org.kitodo.production.services.derivation.DerivationService;
 import org.springframework.security.core.context.SecurityContextImpl;
 
 /**
@@ -60,6 +61,7 @@ public class KitodoProduction implements ServletContextListener, HttpSessionList
         manifest.ifPresent(version::setupFromManifest);
         instance.complete(this);
         startActiveMQ();
+        DerivationService.initialize();
     }
 
     private static Optional<Manifest> retrieveManifestFileAsStream(ServletContext context) {
@@ -116,6 +118,7 @@ public class KitodoProduction implements ServletContextListener, HttpSessionList
     @Override
     public void contextDestroyed(ServletContextEvent sce) {
         TaskManager.shutdownNow();
+        DerivationService.getInstance().stop();
         if (Objects.nonNull(activeMQDirector)) {
             activeMQDirector.shutDown();
         }

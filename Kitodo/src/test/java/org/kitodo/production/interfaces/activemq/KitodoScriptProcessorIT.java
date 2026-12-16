@@ -50,14 +50,12 @@ public class KitodoScriptProcessorIT {
 
     @BeforeEach
     public void prepare() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesForWorkflowFull();
         SecurityTestUtils.addUserDataToSecurityContext(ServiceManager.getUserService().getById(1), 1);
     }
 
     @AfterEach
     public void clean() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
         SecurityTestUtils.cleanSecurityContext();
     }

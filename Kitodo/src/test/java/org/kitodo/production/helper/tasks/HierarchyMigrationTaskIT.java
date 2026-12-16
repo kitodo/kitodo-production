@@ -55,7 +55,6 @@ public class HierarchyMigrationTaskIT {
             ExecutionPermission.setExecutePermission(script);
         }
 
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
 
         project = ServiceManager.getProjectService().getById(1);
@@ -74,7 +73,6 @@ public class HierarchyMigrationTaskIT {
             ExecutionPermission.setNoExecutePermission(script);
         }
 
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
         cleanUp();
     }

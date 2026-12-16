@@ -38,11 +38,6 @@ public class ClientDAO extends BaseDAO<Client> {
     }
 
     @Override
-    public List<Client> getAllNotIndexed(int offset, int size) {
-        throw new UnsupportedOperationException();
-    }
-
-    @Override
     public void remove(Integer clientId) throws DAOException {
         removeObject(Client.class, clientId);
     }

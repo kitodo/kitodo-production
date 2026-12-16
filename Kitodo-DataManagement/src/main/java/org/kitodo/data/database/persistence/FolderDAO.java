@@ -38,11 +38,6 @@ public class FolderDAO extends BaseDAO<Folder> {
     }
 
     @Override
-    public List<Folder> getAllNotIndexed(int offset, int size) {
-        throw new UnsupportedOperationException();
-    }
-
-    @Override
     public void remove(Integer id) throws DAOException {
         removeObject(Folder.class, id);
     }

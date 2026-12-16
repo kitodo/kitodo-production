@@ -147,7 +147,6 @@ public class ImportServiceIT {
 
     @BeforeAll
     public static void prepareDatabase() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
         MockDatabase.insertProcessesForHierarchyTests();
         MockDatabase.insertMappingFiles();
@@ -166,7 +165,6 @@ public class ImportServiceIT {
 
     @AfterAll
     public static void cleanDatabase() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
         server.stop();
     }
@@ -327,7 +325,6 @@ public class ImportServiceIT {
         Ruleset ruleset = ServiceManager.getRulesetService().getById(RULESET_ID);
         try {
             ProcessTestUtils.updateIdentifier(parentTestId);
-            Thread.sleep(2000);
             importService.checkForParent(String.valueOf(parentTestId), ruleset, PROJECT_ID);
             assertNotNull(importService.getParentTempProcess());
         } finally {

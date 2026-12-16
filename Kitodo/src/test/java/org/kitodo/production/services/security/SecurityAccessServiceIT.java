@@ -36,7 +36,6 @@ public class SecurityAccessServiceIT {
 
     @BeforeAll
     public static void setUp() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertForAuthenticationTesting();
         MockDatabase.insertDockets();
         MockDatabase.insertRulesets();
@@ -49,7 +48,6 @@ public class SecurityAccessServiceIT {
 
     @AfterAll
     public static void tearDown() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 

@@ -76,7 +76,6 @@ public class CreateProcessFormIT {
      */
     @BeforeAll
     public static void prepareDatabase() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
         MockDatabase.insertProcessesForHierarchyTests();
         MockDatabase.insertMappingFiles();
@@ -96,7 +95,6 @@ public class CreateProcessFormIT {
      */
     @AfterAll
     public static void cleanDatabase() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 

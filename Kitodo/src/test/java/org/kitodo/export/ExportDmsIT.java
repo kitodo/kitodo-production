@@ -41,7 +41,6 @@ public class ExportDmsIT {
      */
     @BeforeAll
     public static void prepareDatabase() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesForWorkflowFull();
 
         // create directory structure
@@ -77,7 +76,6 @@ public class ExportDmsIT {
      */
     @AfterAll
     public static void cleanDatabase() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
 
         TreeDeleter.deltree(new File(testBaseDirectory, "metadata/" + processId));

@@ -20,10 +20,9 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.hibernate.exception.DataException;
 import org.kitodo.data.database.exceptions.DAOException;
 import org.kitodo.production.controller.SessionClientController;
-import org.kitodo.production.services.ServiceManager;
+import org.kitodo.production.services.derivation.DerivationService;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.web.DefaultRedirectStrategy;
 import org.springframework.security.web.RedirectStrategy;
@@ -45,23 +44,38 @@ public class CustomLoginSuccessHandler implements AuthenticationSuccessHandler {
     public void onAuthenticationSuccess(HttpServletRequest httpServletRequest, HttpServletResponse httpServletResponse,
                                         Authentication authentication) throws IOException {
 
-        try {
-            SessionClientController controller = new SessionClientController();
-            if (ServiceManager.getIndexingService().isIndexCorrupted()
-                    || (controller.getAvailableClientsOfCurrentUser().size() > 1
-                    && Objects.isNull(controller.getDefaultClientOfCurrentUser()))) {
-                // redirect to empty landing page, where dialogs are displayed depending on both checks!
-                redirectStrategy.sendRedirect(httpServletRequest, httpServletResponse, EMPTY_LANDING_PAGE);
-            } else {
-                if (Objects.nonNull(httpServletRequest.getSession())) {
-                    // calling showClientSelectDialog automatically sets the only one available client here
-                    controller.showClientSelectDialog();
-                    redirectStrategy.sendRedirect(httpServletRequest, httpServletResponse,
-                            getOriginalRequest(httpServletRequest.getSession().getAttribute(SAVED_REQUEST)));
-                }
+        SessionClientController controller = new SessionClientController();
+        if (isDerivationDataIncomplete() || (controller.getAvailableClientsOfCurrentUser().size() > 1
+                && Objects.isNull(controller.getDefaultClientOfCurrentUser()))) {
+            // redirect to empty landing page, where dialogs are displayed depending on both checks,
+            // or from where users who can edit the derivation data are sent to the system page
+            redirectStrategy.sendRedirect(httpServletRequest, httpServletResponse, EMPTY_LANDING_PAGE);
+        } else {
+            if (Objects.nonNull(httpServletRequest.getSession())) {
+                // calling showClientSelectDialog automatically sets the only one available client here
+                controller.showClientSelectDialog();
+                redirectStrategy.sendRedirect(httpServletRequest, httpServletResponse,
+                        getOriginalRequest(httpServletRequest.getSession().getAttribute(SAVED_REQUEST)));
             }
-        } catch (DataException | DAOException e) {
-            logger.error(e.getLocalizedMessage());
+        }
+    }
+
+    /**
+     * Returns whether more derived rows are missing than allowed at login, see
+     * {@link DerivationService#hasMoreMissingRowsThanAllowedAtLogin()}. Then
+     * users who can edit the derivation data are sent to the derivation data tab of the
+     * system page after login, and all others cannot continue until the rows have
+     * been built, unless {@code derivation.login.blockUsers} is switched off. If the check fails, nobody is held
+     * up.
+     *
+     * @return whether more derived rows are missing than allowed at login
+     */
+    public static boolean isDerivationDataIncomplete() {
+        try {
+            return DerivationService.getInstance().hasMoreMissingRowsThanAllowedAtLogin();
+        } catch (DAOException | RuntimeException e) {
+            logger.warn("Cannot check whether derivation data is missing: {}", e.getMessage());
+            return false;
         }
     }
 

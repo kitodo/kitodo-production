@@ -71,7 +71,6 @@ public class DataEditorServiceIT {
 
     @BeforeAll
     public static void prepareDatabase() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
         MockDatabase.insertFoldersForSecondProject();
         MockDatabase.insertMappingFiles();
@@ -82,7 +81,6 @@ public class DataEditorServiceIT {
 
     @AfterAll
     public static void cleanDatabase() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 

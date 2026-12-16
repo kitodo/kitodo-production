@@ -63,7 +63,6 @@ public class CatalogImportIT {
     @BeforeAll
     public static void setup() throws Exception {
         setupServer();
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
         MockDatabase.insertMappingFiles();
         MockDatabase.insertImportConfigurations();
@@ -73,7 +72,6 @@ public class CatalogImportIT {
 
     @AfterAll
     public static void shutdown() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
         server.stop();
     }

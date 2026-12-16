@@ -44,7 +44,6 @@ public class MassImportServiceIT {
      */
     @BeforeAll
     public static void prepareDatabase() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
     }
 
@@ -55,7 +54,6 @@ public class MassImportServiceIT {
      */
     @AfterAll
     public static void cleanupDatabase() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 

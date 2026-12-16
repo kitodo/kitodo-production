@@ -59,7 +59,6 @@ public class ImportProcessesIT {
 
     @BeforeAll
     public static void prepareDatabase() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
 
         // add ruleset
@@ -305,7 +304,6 @@ public class ImportProcessesIT {
 
     @AfterAll
     public static void cleanDatabase() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 }

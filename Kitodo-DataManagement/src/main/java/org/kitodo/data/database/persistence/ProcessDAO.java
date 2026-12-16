@@ -45,15 +45,7 @@ public class ProcessDAO extends BaseDAO<Process> {
     }
 
     @Override
-    public List<Process> getAllNotIndexed(int offset, int size) throws DAOException {
-        return retrieveObjects("FROM Process WHERE " + getDateFilter("creationDate")
-                + " AND (indexAction = 'INDEX' OR indexAction IS NULL) ORDER BY id ASC",
-            offset, size);
-    }
-
-    @Override
     public void save(Process process) throws DAOException {
-        process.dropKeywords();
         storeObject(process);
     }
 
@@ -83,9 +75,6 @@ public class ProcessDAO extends BaseDAO<Process> {
      *             procedure failure.
      */
     public void saveList(List<Process> list) throws DAOException {
-        for (Process process : list) {
-            process.dropKeywords();
-        }
         storeList(list);
     }
 

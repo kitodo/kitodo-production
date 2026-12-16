@@ -71,7 +71,6 @@ public class WorkflowControllerServiceIT {
 
     @BeforeEach
     public void prepareDatabase() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesForWorkflowFull();
         workflowTestProcessId = Math.toIntExact(ServiceManager.getProcessService().count());
         ProcessTestUtils.copyTestFiles(workflowTestProcessId, "testmetaNewspaper.xml");
@@ -95,7 +94,6 @@ public class WorkflowControllerServiceIT {
     public void cleanDatabase() throws Exception {
         ProcessTestUtils.removeTestProcess(workflowTestProcessId);
         ProcessTestUtils.removeTestProcess(workflowTestProcessId2);
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
         SecurityTestUtils.cleanSecurityContext();
 

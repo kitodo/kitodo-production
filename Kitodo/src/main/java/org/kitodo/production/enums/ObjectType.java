@@ -11,9 +11,6 @@
 
 package org.kitodo.production.enums;
 
-import java.util.ArrayList;
-import java.util.List;
-
 import org.kitodo.data.database.beans.Authority;
 import org.kitodo.data.database.beans.BaseBean;
 import org.kitodo.data.database.beans.Batch;
@@ -40,37 +37,36 @@ import org.kitodo.data.database.beans.Workflow;
 import org.kitodo.production.helper.Helper;
 
 public enum ObjectType {
-    AUTHORITY("authority", "authorities", false, Authority.class),
-    CLIENT("client", "clients", false, Client.class),
-    BATCH("batch", "batches", false, Batch.class),
-    DATAEDITORSETTING("dataEditorSetting", "dataEditorSettings", false, DataEditorSetting.class),
-    DOCKET("docket", "dockets", false, Docket.class),
-    FOLDER("folder", "folders", false, Folder.class),
-    LDAP_GROUP("ldapGroup", "ldapGroups", false, LdapGroup.class),
-    LDAP_SERVER("ldapServer", "ldapServers", false, LdapServer.class),
-    LTP_VALIDATION_CONFIGURATION("ltpValidation.configuration", "ltpValidation.configurations", false, LtpValidationConfiguration.class),
-    PROCESS("process", "processes", true, Process.class),
-    PROJECT("project", "projects", false, Project.class),
-    PROPERTY("property", "properties", false, Property.class),
-    RULESET("ruleset", "rulesets", false, Ruleset.class),
-    TASK("task", "tasks", false, Task.class),
-    TEMPLATE("template", "template", false, Template.class),
-    USER("user", "users", false, User.class),
-    ROLE("role", "roles", false, Role.class),
-    WORKFLOW("workflow", "workflows", false, Workflow.class),
-    FILTER("filter", "filters", false, Filter.class),
-    IMPORT_CONFIGURATION("importConfig.configuration", "importConfig.configurations", false, ImportConfiguration.class),
-    MAPPING_FILE("mappingFile.file", "mappingFile.files", false, MappingFile.class),
-    COMMENT("comment", "comments", false, Comment.class),
-    NONE("", "", false, BaseBean.class);
+    AUTHORITY("authority", "authorities", Authority.class),
+    CLIENT("client", "clients", Client.class),
+    BATCH("batch", "batches", Batch.class),
+    DATAEDITORSETTING("dataEditorSetting", "dataEditorSettings", DataEditorSetting.class),
+    DOCKET("docket", "dockets", Docket.class),
+    FOLDER("folder", "folders", Folder.class),
+    LDAP_GROUP("ldapGroup", "ldapGroups", LdapGroup.class),
+    LDAP_SERVER("ldapServer", "ldapServers", LdapServer.class),
+    LTP_VALIDATION_CONFIGURATION("ltpValidation.configuration", "ltpValidation.configurations",
+            LtpValidationConfiguration.class),
+    PROCESS("process", "processes", Process.class),
+    PROJECT("project", "projects", Project.class),
+    PROPERTY("property", "properties", Property.class),
+    RULESET("ruleset", "rulesets", Ruleset.class),
+    TASK("task", "tasks", Task.class),
+    TEMPLATE("template", "template", Template.class),
+    USER("user", "users", User.class),
+    ROLE("role", "roles", Role.class),
+    WORKFLOW("workflow", "workflows", Workflow.class),
+    FILTER("filter", "filters", Filter.class),
+    IMPORT_CONFIGURATION("importConfig.configuration", "importConfig.configurations", ImportConfiguration.class),
+    MAPPING_FILE("mappingFile.file", "mappingFile.files", MappingFile.class),
+    COMMENT("comment", "comments", Comment.class),
+    NONE("", "", BaseBean.class);
 
     private final String messageKeySingular;
 
     private final String messageKeyPlural;
 
     private final Class<? extends BaseBean> beanClass;
-
-    private final boolean indexable;
 
     /**
      * Constructor setting the message key of the object type, used to retrieve
@@ -80,16 +76,12 @@ public enum ObjectType {
      *            used for translating the object types name
      * @param messageKeyPlural
      *            used for translating the object types name
-     * @param indexable
-     *            if the object is indexable
      * @param beanClass
-     *            bean class to index
+     *            bean class of the object type
      */
-    ObjectType(String messageKeySingular, String messageKeyPlural, boolean indexable,
-            Class<? extends BaseBean> beanClass) {
+    ObjectType(String messageKeySingular, String messageKeyPlural, Class<? extends BaseBean> beanClass) {
         this.messageKeySingular = messageKeySingular;
         this.messageKeyPlural = messageKeyPlural;
-        this.indexable = indexable;
         this.beanClass = beanClass;
     }
 
@@ -112,35 +104,11 @@ public enum ObjectType {
     }
 
     /**
-     * Get indexable.
-     *
-     * @return value of indexable
-     */
-    public boolean isIndexable() {
-        return indexable;
-    }
-
-    /**
      * Returns the bean class indicated by the constant.
      *
      * @return the bean class
      */
     public Class<? extends BaseBean> getBeanClass() {
         return beanClass;
-    }
-
-    /**
-     * Get list of indexable object types.
-     *
-     * @return list of indexable object types.
-     */
-    public static List<ObjectType> getIndexableObjectTypes() {
-        List<ObjectType> objectTypes = new ArrayList<>();
-        for (ObjectType objectType : ObjectType.values()) {
-            if (objectType.isIndexable()) {
-                objectTypes.add(objectType);
-            }
-        }
-        return objectTypes;
     }
 }

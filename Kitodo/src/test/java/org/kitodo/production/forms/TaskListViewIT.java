@@ -36,27 +36,25 @@ public class TaskListViewIT {
     private static final TaskService taskService = ServiceManager.getTaskService();
 
     /**
-     * Setup Database and start elasticsearch.
+     * Setup Database.
      * 
      * @throws Exception
      *             If databaseConnection failed.
      */
     @BeforeAll
     public static void prepareDatabase() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesForWorkflowFull();
         SecurityTestUtils.addUserDataToSecurityContext(ServiceManager.getUserService().getById(1), 1);
     }
 
     /**
-     * Cleanup the database and stop elasticsearch.
+     * Cleanup the database.
      *
      * @throws Exception
-     *             if elasticsearch could not been stopped.
+     *             if the database could not be cleaned up.
      */
     @AfterAll
     public static void cleanDatabase() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 

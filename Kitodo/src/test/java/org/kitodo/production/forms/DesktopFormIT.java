@@ -26,7 +26,6 @@ public class DesktopFormIT {
 
     @BeforeAll
     public static void prepareDatabase() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
         User user = ServiceManager.getUserService().getByLogin("kowal");
         SecurityTestUtils.addUserDataToSecurityContext(user, 1);
@@ -35,7 +34,6 @@ public class DesktopFormIT {
     @AfterAll
     public static void cleanDatabase() throws Exception {
         SecurityTestUtils.cleanSecurityContext();
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 

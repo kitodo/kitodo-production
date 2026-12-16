@@ -42,8 +42,4 @@ public class LdapGroupDAO extends BaseDAO<LdapGroup> {
         return retrieveObjects("FROM LdapGroup ORDER BY id ASC", offset, size);
     }
 
-    @Override
-    public List<LdapGroup> getAllNotIndexed(int offset, int size) {
-        throw new UnsupportedOperationException();
-    }
 }

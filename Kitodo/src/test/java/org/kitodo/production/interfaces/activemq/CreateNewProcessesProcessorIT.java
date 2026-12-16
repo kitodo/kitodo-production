@@ -43,7 +43,6 @@ public class CreateNewProcessesProcessorIT {
 
     @BeforeEach
     public void prepare() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesForWorkflowFull();
         SecurityTestUtils.addUserDataToSecurityContext(ServiceManager.getUserService().getById(1), 1);
         ExecutionPermission.setExecutePermission(scriptCreateDirMeta);
@@ -51,7 +50,6 @@ public class CreateNewProcessesProcessorIT {
 
     @AfterEach
     public void clean() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
         SecurityTestUtils.cleanSecurityContext();
         ExecutionPermission.setNoExecutePermission(scriptCreateDirMeta);

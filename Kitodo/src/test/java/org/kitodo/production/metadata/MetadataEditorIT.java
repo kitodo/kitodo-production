@@ -59,7 +59,6 @@ public class MetadataEditorIT {
      */
     @BeforeAll
     public static void prepareDatabase() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
         testProcessIds = MockDatabase.insertProcessesForHierarchyTests();
         ProcessTestUtils.copyHierarchyTestFiles(testProcessIds);
@@ -80,7 +79,6 @@ public class MetadataEditorIT {
     public static void cleanDatabase() throws Exception {
         ProcessTestUtils.removeTestProcess(testProcessIds.get(MockDatabase.HIERARCHY_PARENT));
         ProcessTestUtils.removeTestProcess(testProcessIds.get(MockDatabase.HIERARCHY_CHILD_TO_ADD));
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 

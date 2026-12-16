@@ -47,27 +47,25 @@ public class WorkflowFormIT {
     private static final DataEditorSettingService dataEditorSettingService = ServiceManager.getDataEditorSettingService();
 
     /**
-     * Setup Database and start elasticsearch.
+     * Setup Database.
      * 
      * @throws Exception
      *             If databaseConnection failed.
      */
     @BeforeAll
     public static void prepareDatabase() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesForWorkflowFull();
         MockDatabase.setUpAwaitility();
     }
 
     /**
-     * Cleanup the database and stop elasticsearch.
+     * Cleanup the database.
      *
      * @throws Exception
-     *             if elasticsearch could not been stopped.
+     *             if the database could not be cleaned up.
      */
     @AfterAll
     public static void cleanDatabase() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 

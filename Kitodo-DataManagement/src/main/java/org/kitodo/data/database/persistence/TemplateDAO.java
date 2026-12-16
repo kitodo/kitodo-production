@@ -39,12 +39,6 @@ public class TemplateDAO extends BaseDAO<Template> {
         return retrieveObjects("FROM Template ORDER BY title ASC", offset, size);
     }
 
-    @Override
-    public List<Template> getAllNotIndexed(int offset, int size) throws DAOException {
-        return retrieveObjects("FROM Template WHERE indexAction = 'INDEX' OR indexAction IS NULL ORDER BY id ASC",
-            offset, size);
-    }
-
     /**
      * Save list of templates.
      *

@@ -43,9 +43,7 @@ public class WorkingST extends BaseTestSelenium {
 
     @BeforeAll
     public static void setup() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
-        MockDatabase.startNode();
         MockDatabase.insertProcessesForWorkflowFull();
 
         currentTasksEditPage = Pages.getCurrentTasksEditPage();

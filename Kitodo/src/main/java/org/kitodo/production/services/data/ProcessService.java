@@ -269,8 +269,6 @@ public class ProcessService extends BaseBeanService<Process, ProcessDAO> {
      * @return the number of matching objects
      * @throws DAOException
      *             that can be caused by Hibernate
-     * @throws DAOException
-     *             that can be caused by ElasticSearch
      */
     public Long countResults(Map<?, String> filters, boolean showClosedProcesses, boolean showInactiveProjects)
             throws DAOException {
@@ -307,7 +305,7 @@ public class ProcessService extends BaseBeanService<Process, ProcessDAO> {
         if (!showInactiveProjects) {
             query.addBooleanRestriction("project.active", Boolean.TRUE);
         }
-        query.applyIndexRestriction(FIELD_ID);
+        query.applyFulltextRestriction(FIELD_ID);
         return query;
     }
 
@@ -458,23 +456,17 @@ public class ProcessService extends BaseBeanService<Process, ProcessDAO> {
      * <!-- Used in the import service to locate parent processes. The map
      * contains exactly one entry: a metadata key which is
      * use="recordIdentifier", and as value the remote ID of the parent process
-     * (for example its PPN). exactMatch is always true here. -->
+     * (for example its PPN). -->
      *
      * @param metadata
      *            metadata entries that the process must have
-     * @param exactMatch
-     *            whether all metadata entries must be found in the process,
-     *            otherwise at least one
      * @return all found processes
      * @throws DAOException
      *             if there was an error during the search, or if the metadata
      *             is not indexed
      */
-    public List<Process> findByMetadata(Map<String, String> metadata, boolean exactMatch) throws DAOException {
+    public List<Process> findByMetadata(Map<String, String> metadata) throws DAOException {
         BeanQuery query = new BeanQuery(Process.class);
-        if (!exactMatch) {
-            query.setIndexFiltersAsAlternatives();
-        }
         query.restrictToClient(ServiceManager.getUserService().getSessionClientId());
         Collection<Integer> projectIDs = ServiceManager.getUserService().getCurrentUser().getProjects().stream().filter(
             Project::isActive).map(Project::getId).collect(Collectors.toList());
@@ -482,19 +474,8 @@ public class ProcessService extends BaseBeanService<Process, ProcessDAO> {
         query.restrictWithUserFilterString(metadata.entrySet().stream().map(entry -> '"' + entry.getKey() + ':' + entry
                 .getValue() + '"').collect(Collectors.joining(" ")));
         query.setUnordered();
-        query.applyIndexRestriction(FIELD_ID);
+        query.applyFulltextRestriction(FIELD_ID);
         return getByQuery(query.formQueryForAll(), query.getQueryParameters());
-    }
-
-    /**
-     * Find processes by metadata. Matches do not need to be exact.
-     *
-     * @param metadata
-     *            key is metadata tag and value is metadata content
-     * @return list of Process objects with processes for specific metadata tag
-     */
-    public List<Process> findByMetadata(Map<String, String> metadata) throws DAOException {
-        return findByMetadata(metadata, false);
     }
 
     /**
@@ -504,16 +485,13 @@ public class ProcessService extends BaseBeanService<Process, ProcessDAO> {
      *            key is metadata tag and value is metadata content
      * @return list of ProcessDTO objects with processes for specific metadata tag
      */
-    public List<Process> findByMetadataInAllProjects(Map<String, String> metadata, boolean exactMatch) {
+    public List<Process> findByMetadataInAllProjects(Map<String, String> metadata) {
         BeanQuery query = new BeanQuery(Process.class);
-        if (!exactMatch) {
-            query.setIndexFiltersAsAlternatives();
-        }
         query.restrictToClient(ServiceManager.getUserService().getSessionClientId());
         query.restrictWithUserFilterString(metadata.entrySet().stream().map(entry -> '"' + entry.getKey() + ':' + entry
                 .getValue() + '"').collect(Collectors.joining(" ")));
         query.setUnordered();
-        query.applyIndexRestriction(FIELD_ID);
+        query.applyFulltextRestriction(FIELD_ID);
         return getByQuery(query.formQueryForAll(), query.getQueryParameters());
     }
 
@@ -678,7 +656,7 @@ public class ProcessService extends BaseBeanService<Process, ProcessDAO> {
                 .filter(project -> showInactiveProjects || project.isActive()).map(Project::getId)
                 .collect(Collectors.toList());
         query.restrictToProjects(projectIDs);
-        query.applyIndexRestriction(FIELD_ID);
+        query.applyFulltextRestriction(FIELD_ID);
         return getByQuery(query.formQueryForAll(), query.getQueryParameters());
     }
 
@@ -1351,6 +1329,25 @@ public class ProcessService extends BaseBeanService<Process, ProcessDAO> {
                 return Pair.of(processId, e.getClass().getSimpleName());
             }
         }).collect(Collectors.toMap(Pair::getKey, Pair::getValue));
+    }
+
+    /**
+     * Returns the titles of processes.
+     *
+     * @param processIds
+     *            IDs of the processes
+     * @return the title of each process that exists, by ID
+     */
+    public Map<Integer, String> getTitlesByProcessId(Collection<Integer> processIds) {
+        if (processIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<Integer, String> titles = new HashMap<>();
+        for (Object[] row : dao.getProjectionByQuery("SELECT p.id, p.title FROM Process p WHERE p.id IN (:ids)",
+            Map.of("ids", processIds))) {
+            titles.put((Integer) row[0], (String) row[1]);
+        }
+        return titles;
     }
 
     /**
@@ -2601,7 +2598,7 @@ public class ProcessService extends BaseBeanService<Process, ProcessDAO> {
                 .filter(project -> includeInactiveProjects || project.isActive()).map(project -> project.getId())
                 .collect(Collectors.toList());
         query.restrictToProjects(projectIDs);
-        query.applyIndexRestriction(FIELD_ID);
+        query.applyFulltextRestriction(FIELD_ID);
         query.addInnerJoin("project proj");
         query.defineSorting("id", SortOrder.ASCENDING);
 

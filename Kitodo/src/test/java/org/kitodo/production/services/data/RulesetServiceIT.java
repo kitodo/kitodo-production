@@ -42,7 +42,6 @@ public class RulesetServiceIT {
 
     @BeforeEach
     public void prepareDatabase() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertClients();
         MockDatabase.insertRulesets();
         MockDatabase.setUpAwaitility();
@@ -56,7 +55,6 @@ public class RulesetServiceIT {
 
     @AfterEach
     public void cleanDatabase() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 
