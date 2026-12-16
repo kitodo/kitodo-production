@@ -21,6 +21,7 @@ import java.util.Objects;
 import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 import jakarta.persistence.PersistenceException;
 
@@ -49,23 +50,12 @@ import org.kitodo.data.database.persistence.InnoDbStatus;
  * to store them.
  *
  * <p>
- * An output computed from old data must not be written after an output
- * computed from new data: for example, the background job reads a process, a
- * user saves a change and its output is written, and then the background job
- * writes its output with the old data. Therefore, the writes of each
- * derivation are ordered by a {@link DerivationWriteOrder}: the sources are
- * read and the outputs are computed without a lock, and only writing takes a
- * short lock per derivation, under which the results superseded by a later
- * read, a mark as stale or a removal are dropped. So a save never waits for
- * the background job to read files, only for it to write. It only works
- * within one Kitodo instance, which is the only supported setup.
- *
- * <p>
- * Outputs and states are written in one transaction. If something outside of
- * Kitodo writes the same rows at the same time anyway, the database may roll
- * back the transaction (on MariaDB with a deadlock, elsewhere with a duplicate
- * key); then the transaction is repeated, up to {@value #WRITE_ATTEMPTS} times
- * in all.
+ * Sources are read and outputs are computed without a lock. Only writing
+ * takes a short lock, under which results superseded by a later read, mark or
+ * removal are dropped, see {@link DerivationWriteOrder}. Outputs and states
+ * are written in one transaction, which is repeated up to
+ * {@value #WRITE_ATTEMPTS} times if the database rolls it back because
+ * something else wrote the same rows.
  *
  * @param <O>
  *            type of the output of the derivation for one source
@@ -296,7 +286,7 @@ public class DerivationEngine<O> {
         writeInTransaction(session -> {
             derivation.storeOutputs(results, session);
             for (DerivationResult<O> result : results) {
-                if (!result.isFailed() || markFailed(session, result) == 0) {
+                if (!result.isFailed() || markStateFailed(session, result) == 0) {
                     session.upsert(new DerivationState(getTypeId(), derivation.getCurrentVersion(), result));
                 }
             }
@@ -492,14 +482,9 @@ public class DerivationEngine<O> {
      *             if the states cannot be read or written
      */
     public long markAllStale() throws DAOException {
-        Integer highestKey;
-        try (Session session = HibernateUtil.getSession()) {
-            highestKey = session.createQuery(
-                "SELECT MAX(s.sourceId) FROM " + STATE + " s WHERE s.derivationType = :derivationType", Integer.class)
-                    .setParameter("derivationType", getTypeId()).getSingleResult();
-        } catch (PersistenceException e) {
-            throw new DAOException(e);
-        }
+        Integer highestKey = read(session -> session.createQuery(
+            "SELECT MAX(s.sourceId) FROM " + STATE + " s WHERE s.derivationType = :derivationType", Integer.class)
+                .setParameter("derivationType", getTypeId()).getSingleResult());
         if (Objects.isNull(highestKey)) {
             return 0;
         }
@@ -698,14 +683,12 @@ public class DerivationEngine<O> {
      */
     private List<DerivationState> getStates(String condition, Map<String, Object> parameters, int max)
             throws DAOException {
-        try (Session session = HibernateUtil.getSession()) {
+        return read(session -> {
             Query<DerivationState> query = session.createQuery(STATES + condition, DerivationState.class);
             query.setParameter("derivationType", getTypeId());
             parameters.forEach(query::setParameter);
             return new ArrayList<>(query.setMaxResults(max).list());
-        } catch (PersistenceException e) {
-            throw new DAOException(e);
-        }
+        });
     }
 
     /**
@@ -757,19 +740,6 @@ public class DerivationEngine<O> {
     }
 
     /**
-     * Counts the sources that have not been derived yet. This is the
-     * difference of the numbers of sources and states, so it is too low while
-     * there are states of sources that no longer exist.
-     *
-     * @return number of sources
-     * @throws DAOException
-     *             if the database cannot be accessed
-     */
-    public long countMissing() throws DAOException {
-        return Math.max(0, countSources() - countDerived());
-    }
-
-    /**
      * Counts the sources without usable derivation data: those that have not
      * been derived yet, and those whose output was lost, as far as the
      * derivation can tell, see
@@ -794,14 +764,31 @@ public class DerivationEngine<O> {
     }
 
     /**
-     * Counts the derived sources per status.
+     * Counts the sources by the state of their derivation data, for the
+     * derivation data tab of the system page. Each count is a query of its
+     * own, so that each uses its index.
      *
-     * @return number of sources for each status that occurs
+     * @return the counts
      * @throws DAOException
      *             if the database cannot be accessed
      */
-    public Map<DerivationStatus, Long> countByStatus() throws DAOException {
-        try (Session session = HibernateUtil.getSession()) {
+    public DerivationCounts countAll() throws DAOException {
+        Map<DerivationStatus, Long> byStatus = countByStatus();
+        long derived = byStatus.values().stream().mapToLong(Long::longValue).sum();
+        return new DerivationCounts(byStatus.getOrDefault(DerivationStatus.OK, 0L),
+                byStatus.getOrDefault(DerivationStatus.DEGRADED, 0L),
+                byStatus.getOrDefault(DerivationStatus.FAILED, 0L),
+                count(COUNT + "AND s.status = :ok AND s.warning IS NOT NULL", Map.of("ok", DerivationStatus.OK)),
+                Math.max(0, countSources() - derived),
+                count(COUNT + "AND s.version < :version", Map.of("version", derivation.getCurrentVersion())),
+                count(COUNT + "AND s.stale = :stale", Map.of("stale", true)), countOutdatedOrStale());
+    }
+
+    /**
+     * Counts the derived sources per status that occurs.
+     */
+    private Map<DerivationStatus, Long> countByStatus() throws DAOException {
+        return read(session -> {
             Map<DerivationStatus, Long> counts = new EnumMap<>(DerivationStatus.class);
             for (Object[] row : session
                     .createQuery("SELECT s.status, COUNT(*) FROM " + STATE
@@ -810,9 +797,7 @@ public class DerivationEngine<O> {
                 counts.put((DerivationStatus) row[0], (Long) row[1]);
             }
             return counts;
-        } catch (PersistenceException e) {
-            throw new DAOException(e);
-        }
+        });
     }
 
     /**
@@ -825,41 +810,6 @@ public class DerivationEngine<O> {
     public long countIncomplete() throws DAOException {
         Map<DerivationStatus, Long> counts = countByStatus();
         return counts.getOrDefault(DerivationStatus.FAILED, 0L) + counts.getOrDefault(DerivationStatus.DEGRADED, 0L);
-    }
-
-    /**
-     * Counts the sources whose derivation data is complete, but has warnings.
-     * Together with {@link #countIncomplete()}, this is the number of sources
-     * returned by {@link #getProblems(int, int)}.
-     *
-     * @return number of sources
-     * @throws DAOException
-     *             if the database cannot be accessed
-     */
-    public long countCompleteWithWarnings() throws DAOException {
-        return count(COUNT + "AND s.status = :ok AND s.warning IS NOT NULL", Map.of("ok", DerivationStatus.OK));
-    }
-
-    /**
-     * Counts the sources derived by an older version of the derivation logic.
-     *
-     * @return number of sources
-     * @throws DAOException
-     *             if the database cannot be accessed
-     */
-    public long countOutdated() throws DAOException {
-        return count(COUNT + "AND s.version < :version", Map.of("version", derivation.getCurrentVersion()));
-    }
-
-    /**
-     * Counts the sources that have changed since they were derived.
-     *
-     * @return number of sources
-     * @throws DAOException
-     *             if the database cannot be accessed
-     */
-    public long countStale() throws DAOException {
-        return count(COUNT + "AND s.stale = :stale", Map.of("stale", true));
     }
 
     /**
@@ -909,7 +859,7 @@ public class DerivationEngine<O> {
      * source is no longer stale: failed sources are tried again by every full
      * check, but not by every run for stale sources.
      */
-    private int markFailed(StatelessSession session, DerivationResult<?> result) {
+    private int markStateFailed(StatelessSession session, DerivationResult<?> result) {
         return session
                 .createMutationQuery("UPDATE " + STATE + " s SET s.status = :failed, s.error = :error, "
                         + "s.stale = :stale WHERE s.derivationType = :derivationType AND s.sourceId = :key")
@@ -923,7 +873,7 @@ public class DerivationEngine<O> {
      * stale, in a transaction of its own.
      */
     private int updateStale(String condition, Map<String, Object> parameters) throws DAOException {
-        try (Session session = HibernateUtil.getSession()) {
+        return read(session -> {
             Transaction transaction = session.beginTransaction();
             MutationQuery update = session.createMutationQuery(
                 "UPDATE " + STATE + " s SET s.stale = :stale WHERE s.derivationType = :derivationType AND " + condition);
@@ -932,9 +882,7 @@ public class DerivationEngine<O> {
             int updated = update.executeUpdate();
             transaction.commit();
             return updated;
-        } catch (PersistenceException e) {
-            throw new DAOException(e);
-        }
+        });
     }
 
     /**
@@ -944,14 +892,12 @@ public class DerivationEngine<O> {
      */
     private List<Integer> getKeys(String hql, int afterKey, Map<String, Object> parameters, int max)
             throws DAOException {
-        try (Session session = HibernateUtil.getSession()) {
+        return read(session -> {
             Query<Integer> query = session.createQuery(hql, Integer.class);
             query.setParameter("derivationType", getTypeId()).setParameter("afterKey", afterKey);
             parameters.forEach(query::setParameter);
             return new ArrayList<>(query.setMaxResults(max).list());
-        } catch (PersistenceException e) {
-            throw new DAOException(e);
-        }
+        });
     }
 
     /**
@@ -959,21 +905,26 @@ public class DerivationEngine<O> {
      * {@code derivationType} and the given ones.
      */
     private long count(String hql, Map<String, Object> parameters) throws DAOException {
-        try (Session session = HibernateUtil.getSession()) {
+        return read(session -> {
             Query<Long> query = session.createQuery(hql, Long.class);
             query.setParameter("derivationType", getTypeId());
             parameters.forEach(query::setParameter);
             return query.getSingleResult();
-        } catch (PersistenceException e) {
-            throw new DAOException(e);
-        }
+        });
     }
 
     private static long countRows(Class<?> entityClass) throws DAOException {
+        // name of a mapped class, not user input
+        return read(session -> session
+                .createQuery("SELECT COUNT(*) FROM " + entityClass.getSimpleName(), Long.class).getSingleResult());
+    }
+
+    /**
+     * Runs a query in the session of the thread.
+     */
+    private static <T> T read(Function<Session, T> query) throws DAOException {
         try (Session session = HibernateUtil.getSession()) {
-            // name of a mapped class, not user input
-            return session.createQuery("SELECT COUNT(*) FROM " + entityClass.getSimpleName(), Long.class)
-                    .getSingleResult();
+            return query.apply(session);
         } catch (PersistenceException e) {
             throw new DAOException(e);
         }

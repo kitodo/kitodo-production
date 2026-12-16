@@ -24,29 +24,18 @@ import org.kitodo.data.database.derivation.ProcessTokens;
  * normalized in the same way as the stored tokens, see {@link ProcessTokens}.
  *
  * <p>
- * Free search: each word must be a word of the process, or the beginning or end
- * of a part of the process title.
+ * In a free search, each word must be a word of the process, or the beginning
+ * or end of a part of the process title. In a title search ({@code process:}),
+ * only the latter. In a metadata search ({@code key:value}), each word of the
+ * value must occur in the metadata with that key or with a ruleset label of
+ * that key; without a value, the process must have metadata with that key.
  *
  * <p>
- * Title search ({@code process:} or {@code prozess:}): each word must be the
- * beginning or end of a part of the process title.
- *
- * <p>
- * Metadata search ({@code key:value}): each word of the value must occur in the
- * metadata with that key, or with a ruleset label of that key. Without a value,
- * the process must have metadata with that key.
- *
- * <p>
- * Words connected by punctuation: in free search and metadata search, words
- * that are written without whitespace between them, such as "O'Brien", match
- * if they occur written together ({@code obrien}), or if all of them occur as
- * separate words, see {@link ProcessTokens#splitChunks(String)}. In free search, separate words
- * shorter than the minimum word length are ignored, as everywhere.
- *
- * <p>
- * All words of one part must match. If the part is negated, none of the
- * processes found by it is a hit. How several parts are combined is described
- * at {@link BeanQuery#applyFulltextRestriction(String)}.
+ * Words connected by punctuation, such as "O'Brien", match in free and
+ * metadata search if they occur written together ({@code obrien}), or if all
+ * of them occur as separate words, see
+ * {@link ProcessTokens#splitChunks(String)}. How several parts are combined is
+ * described at {@link BeanQuery#applyFulltextRestriction(String)}.
  */
 class FulltextQueryPart implements UserSpecifiedFilter {
 
@@ -144,7 +133,7 @@ class FulltextQueryPart implements UserSpecifiedFilter {
         if (Objects.isNull(key)) {
             return false;
         }
-        return key.isEmpty() || chunks.isEmpty() && key.codePointCount(0, key.length()) < ProcessTokens.MIN_WORD_LENGTH;
+        return key.isEmpty() || chunks.isEmpty() && !ProcessTokens.hasMinWordLength(key);
     }
 
     /**
@@ -214,7 +203,7 @@ class FulltextQueryPart implements UserSpecifiedFilter {
      * for words of any length, other words need the minimum word length.
      */
     private boolean isSearchable(String word) {
-        return Objects.nonNull(key) || word.codePointCount(0, word.length()) >= ProcessTokens.MIN_WORD_LENGTH;
+        return Objects.nonNull(key) || ProcessTokens.hasMinWordLength(word);
     }
 
     /**

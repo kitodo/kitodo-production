@@ -57,7 +57,7 @@ public class ProcessMetadataTest {
         Files.writeString(file, META_XML);
 
         List<String> warnings = new ArrayList<>();
-        assertEquals(META_XML, ProcessMetadata.readMetaXmlContent(file, warnings));
+        assertEquals(META_XML, ProcessMetadata.readTextTolerantOfInvalidEncoding(file, "meta.xml", warnings));
         assertEquals(List.of(), warnings);
     }
 
@@ -67,7 +67,8 @@ public class ProcessMetadataTest {
         Files.write(file, "<label>K\u00f6ln am Rhein</label>".getBytes(StandardCharsets.ISO_8859_1));
 
         List<String> warnings = new ArrayList<>();
-        assertEquals("<label>K\ufffdln am Rhein</label>", ProcessMetadata.readMetaXmlContent(file, warnings));
+        assertEquals("<label>K\ufffdln am Rhein</label>",
+            ProcessMetadata.readTextTolerantOfInvalidEncoding(file, "meta.xml", warnings));
         assertEquals(List.of("meta.xml is not valid UTF-8, invalid characters were replaced: " + file), warnings);
     }
 

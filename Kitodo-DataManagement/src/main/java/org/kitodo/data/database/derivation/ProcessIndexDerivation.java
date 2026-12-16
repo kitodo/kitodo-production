@@ -225,7 +225,8 @@ public class ProcessIndexDerivation implements Derivation<DerivationProcess> {
      * Returns the row computed by a reader thread, rethrowing errors such as
      * {@link OutOfMemoryError}.
      */
-    private static DerivationResult<DerivationProcess> getResult(Future<DerivationResult<DerivationProcess>> finished) throws InterruptedException {
+    private static DerivationResult<DerivationProcess> getResult(Future<DerivationResult<DerivationProcess>> finished)
+            throws InterruptedException {
         try {
             return finished.get();
         } catch (ExecutionException e) {

@@ -25,58 +25,24 @@ import org.kitodo.data.database.exceptions.DAOException;
 import org.springframework.scheduling.support.CronExpression;
 
 /**
- * Keeps the derivation data of one derivation up to date. Each run has up to seven
- * phases.
+ * Keeps the derivation data of one derivation up to date. Every run derives
+ * the sources that have not been derived yet, then those derived by an older
+ * version of the derivation logic, then those marked as stale by a change of
+ * many sources or by a full rebuild.
  *
  * <p>
- * 1. Missing data: derive the sources that have not been derived yet, so that
- * new sources are covered as fast as possible.
+ * A {@linkplain DerivationScope#FULL_CHECK full check} also removes the data
+ * of sources that no longer exist, derives sources again whose output was
+ * lost (for example because a backup without the derivation data was
+ * restored), tries failed and degraded sources again, and derives the sources
+ * whose external data, such as a file, has changed without Kitodo noticing.
  *
  * <p>
- * 2. Outdated data: derive again what was derived by an older version of the
- * derivation logic.
- *
- * <p>
- * 3. Stale data: derive the sources again that have changed, as marked by a
- * change of many sources (see
- * {@link org.kitodo.data.database.persistence.DerivationRegistry#deriveInBackground})
- * or by a full rebuild.
- *
- * <p>
- * 4. Orphaned data, only in a {@linkplain DerivationScope#FULL_CHECK full
- * check}: remove the derivation data of sources that no longer exist, for example
- * because they were deleted in the database without Kitodo.
- *
- * <p>
- * 5. Lost data, only in a full check: if the derivation has stored outputs
- * for fewer sources than were derived, for example because a backup was
- * restored that leaves out the derivation data, find the sources whose output is
- * gone, mark them as stale and derive them again.
- *
- * <p>
- * 6. Incomplete data, only in a full check: derive failed and degraded sources again, as their problem may have
- * been temporary, such as an unreadable file on a network drive. If they fail
- * again, this is only logged at debug level, as it was already reported.
- *
- * <p>
- * 7. Changed external data, only in a full check: derive the sources again
- * that the derivation finds to have changed without Kitodo noticing, for
- * example because a file was changed on the drive.
- *
- * <p>
- * If a full rebuild was requested, the run first marks all sources as stale,
- * so that phase 3 derives all of them again. The derivation data is kept until
- * then. If the run is cancelled, the sources not derived yet stay stale and
- * are derived in the next run.
- *
- * <p>
- * If an optimization was requested, the run first lets the derivation clean
- * up the storage of its outputs, see
- * {@link DerivationEngine#optimizeOutputs()}. A fulltext index keeps the old
- * entries of every changed row, which makes the index larger, and writing and
- * searching slower, for example after a full rebuild. As saves of the sources
- * wait during the clean-up, it is only done when an administrator requests
- * it, or on a schedule of its own, if one is configured.
+ * A requested full rebuild first marks all sources as stale; their data is
+ * kept until they are derived again. A requested optimization first cleans up
+ * the storage of the outputs, see {@link DerivationEngine#optimizeOutputs()}.
+ * As saves of the sources wait meanwhile, this is only done on request or on
+ * a schedule of its own.
  */
 public class EngineDerivationJob implements DerivationJob {
     private static final Logger logger = LogManager.getLogger(EngineDerivationJob.class);

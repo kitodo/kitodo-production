@@ -39,27 +39,17 @@ import org.kitodo.data.database.exceptions.DAOException;
 
 /**
  * Finds out which derivation data a save or removal in {@link BaseDAO} affects, and
- * has it derived again through the {@link DerivationRegistry}: up to a few
- * sources synchronously, more in the background.
+ * has it derived again through the {@link DerivationRegistry}. Saved or removed
+ * sources, such as processes, are always derived again or removed. For an
+ * entity that a derivation depends on, see {@link Derivation#getDependencies()},
+ * the declared attributes are read before and after the save, and its sources
+ * are derived again only if the attributes or the links to the sources have
+ * changed.
  *
  * <p>
- * This concerns the derivations whose sources are database rows, see
- * {@link Derivation}. Which data of other entities such a derivation
- * depends on is declared with {@link Derivation#getDependencies()}. For a
- * saved entity with such a dependency, the declared attributes are read before
- * and after the save, and the source rows are derived again only if they have
- * changed, or if source rows were added to or removed from the entity, such as
- * processes of a batch. Saved or removed source rows themselves, such as
- * processes, are always derived again or removed.
- *
- * <p>
- * The data before the save is read with a stateless session, so that it is the
- * data stored in the database: a query in the shared session would first write
- * the changes of the object. Saves of entities that no derivation depends on
- * cost nothing. Detection never makes a save fail: errors are logged, and the
- * scheduled checks catch up.
- *
- * <p>
+ * The data before the save is read with a stateless session, as a query in the
+ * shared session would first write the changes of the object. Detection never
+ * makes a save fail: errors are logged, and the scheduled checks catch up.
  * Changes made with bulk HQL statements, or with the session directly, bypass
  * {@link BaseDAO} and are not detected.
  */

@@ -116,23 +116,6 @@ public final class ProcessMetadata {
     }
 
     /**
-     * Reads the content of a meta.xml file, see
-     * {@link #readTextTolerantOfInvalidUtf8(Path, String, Collection)}.
-     *
-     * @param path
-     *            path of the meta.xml file
-     * @param warnings
-     *            collection that a warning is added to if the file is not
-     *            valid UTF-8
-     * @return the content of the file
-     * @throws IOException
-     *             if the file cannot be read
-     */
-    static String readMetaXmlContent(Path path, Collection<String> warnings) throws IOException {
-        return readTextTolerantOfInvalidUtf8(path, "meta.xml", warnings);
-    }
-
-    /**
      * Reads a text file as UTF-8. If the file is not valid UTF-8, for example
      * because it was saved in another encoding, this is recorded as a warning
      * and the invalid bytes are replaced by the replacement character, so that
@@ -149,7 +132,7 @@ public final class ProcessMetadata {
      * @throws IOException
      *             if the file cannot be read
      */
-    static String readTextTolerantOfInvalidUtf8(Path path, String description, Collection<String> warnings)
+    static String readTextTolerantOfInvalidEncoding(Path path, String description, Collection<String> warnings)
             throws IOException {
         byte[] bytes = Files.readAllBytes(path);
         try {
@@ -273,7 +256,7 @@ public final class ProcessMetadata {
         List<String> warnings = new ArrayList<>();
         boolean readable = true;
         try {
-            String ruleset = readTextTolerantOfInvalidUtf8(path, "ruleset", warnings);
+            String ruleset = readTextTolerantOfInvalidEncoding(path, "ruleset", warnings);
             Matcher keys = RULESET_KEY_PATTERN.matcher(ruleset);
             while (keys.find()) {
                 String content = OPTION_PATTERN.matcher(keys.group(2)).replaceAll("");

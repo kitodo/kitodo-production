@@ -34,61 +34,42 @@ import org.apache.logging.log4j.Logger;
 /**
  * Builds the search tokens of a process for the column
  * {@code derivation_process.tokens}, which has a FULLTEXT index on MariaDB.
+ * All text is normalized to NFC, lower-cased and split at every character
+ * that is neither a letter nor a digit. The underscore, which MariaDB treats
+ * as part of a word and which normal words never contain, is used as a
+ * marker. There are five kinds of tokens.
  *
  * <p>
- * Token scheme. All text is normalized to NFC, lower-cased and split at every
- * character that is neither a letter nor a digit. The underscore is the only
- * other character that MariaDB's fulltext parser treats as part of a word, and
- * since normal words can never contain it, it is used as a marker. There are
- * five kinds of tokens.
+ * Plain words of length 3 or more: of the process ID, project title, batch
+ * titles, task titles, comments, metadata values, metadata keys and their
+ * ruleset labels. Project and batch titles also give the compound of all
+ * their words ({@code rarebooks} for "Rare Books"). Words connected by
+ * punctuation are also added joined ({@code brien} and {@code obrien} for
+ * "O'Brien"), see {@link #splitChunks(String)}.
  *
  * <p>
- * Plain words: words of length 3 or more of the process ID, project title,
- * batch titles, task titles, comments, metadata values, metadata keys and their
- * ruleset labels; for project and batch titles also the compound of all their
- * words, for example {@code rarebooks} for the project title "Rare Books".
- * Words that are connected by punctuation instead of whitespace may be one word
- * or several, so they are added both ways, see {@link #splitChunks(String)}:
- * "O'Brien" gives {@code brien} and the joined form {@code obrien}. The same is done for
- * the value words of the metadata pseudowords. Process titles are not treated
- * this way, their parts are found by prefix and suffix.
+ * Title parts: every letter/digit group of the process title with a leading
+ * underscore ({@code _pineseve}), for prefix search with {@code _pin*}.
  *
  * <p>
- * Title parts: every letter/digit group of the process title, marked with a
- * leading underscore, for example {@code _pineseve}, for prefix search with
- * {@code _pin*}.
- *
- * <p>
- * Reversed title parts: the same groups reversed, marked with two underscores,
- * for example {@code __evesenip}, for suffix search with {@code __eves*} (which
- * finds titles ending in "seve").
+ * Reversed title parts: the same groups reversed, with two underscores
+ * ({@code __evesenip}), for suffix search with {@code __eves*}.
  *
  * <p>
  * Metadata pseudowords: key or ruleset label, an underscore and a word of the
- * value, for example {@code titledocmain_berlin} and {@code maintitle_berlin}.
+ * value ({@code titledocmain_berlin}).
  *
  * <p>
- * The token {@value #ALL_ROWS}, which every row has. A fulltext query in boolean
- * mode with only excluded terms finds nothing, so a search with only negated
- * filters requires this token, for example {@code +___ -berlin}. Unlike
- * {@code NOT MATCH(...)}, such a query can use the FULLTEXT index.
+ * The token {@value #ALL_ROWS}, which every row has, so that a search with
+ * only negated filters can use the index: {@code +___ -berlin}.
  *
  * <p>
- * Limits. MariaDB does not index tokens longer than 84 characters, so longer
- * tokens are truncated to 84 characters (marker included). The whole string is
- * limited to {@link #MAX_BYTES} bytes; if it is longer, the last tokens are left
- * out. Both are recorded as warnings: the row is complete within the limits of
- * the index, and deriving it again would not change it. The token
- * {@value #ALL_ROWS} comes first, then the title tokens, the metadata last.
- *
- * <p>
- * When the token scheme changes, increase
- * {@link ProcessIndexDerivation#CURRENT_VERSION}, so
- * that existing rows are regenerated.
- *
- * <p>
- * The static methods for single tokens are meant to be used when building
- * search queries, so that queries and stored tokens always agree.
+ * Tokens longer than {@value #MAX_TOKEN_LENGTH} characters are truncated, and
+ * the last tokens are left out if the string exceeds {@link #MAX_BYTES} bytes;
+ * both are recorded as warnings. When the token scheme changes, increase
+ * {@link ProcessIndexDerivation#CURRENT_VERSION}, so that existing rows are
+ * regenerated. Search queries are built with the static methods, so that
+ * queries and stored tokens always agree.
  */
 public final class ProcessTokens {
     private static final Logger logger = LogManager.getLogger(ProcessTokens.class);
@@ -209,13 +190,18 @@ public final class ProcessTokens {
      * @return the words, lower case
      */
     public static List<String> splitLongWords(String text) {
-        List<String> words = new ArrayList<>();
-        for (String word : splitWords(text)) {
-            if (word.codePointCount(0, word.length()) >= MIN_WORD_LENGTH) {
-                words.add(word);
-            }
-        }
-        return words;
+        return splitWords(text).stream().filter(ProcessTokens::hasMinWordLength).toList();
+    }
+
+    /**
+     * Returns whether a word is long enough to be a plain word.
+     *
+     * @param word
+     *            normalized word
+     * @return whether it has at least {@value #MIN_WORD_LENGTH} characters
+     */
+    public static boolean hasMinWordLength(String word) {
+        return word.codePointCount(0, word.length()) >= MIN_WORD_LENGTH;
     }
 
     /**
@@ -228,13 +214,7 @@ public final class ProcessTokens {
      * @return the words, lower case
      */
     public static List<String> splitWords(String text) {
-        List<String> words = new ArrayList<>();
-        for (String word : WORD_SEPARATOR.split(normalizeText(text))) {
-            if (!word.isEmpty()) {
-                words.add(word);
-            }
-        }
-        return words;
+        return splitChunks(text).stream().flatMap(List::stream).toList();
     }
 
     /**
@@ -396,7 +376,7 @@ public final class ProcessTokens {
      */
     void addWords(String text) {
         for (String word : splitWordsWithJoinedForms(text)) {
-            if (word.codePointCount(0, word.length()) >= MIN_WORD_LENGTH) {
+            if (hasMinWordLength(word)) {
                 addToken(word, word, PLACE_TEXT, THE_WORD_ITSELF);
             }
         }
@@ -410,7 +390,7 @@ public final class ProcessTokens {
     void addCompound(String text) {
         addWords(text);
         String compound = String.join("", splitWords(text));
-        if (compound.codePointCount(0, compound.length()) >= MIN_WORD_LENGTH) {
+        if (hasMinWordLength(compound)) {
             addToken(compound, compound, PLACE_TEXT, THE_WORD_ITSELF);
         }
     }
@@ -431,12 +411,12 @@ public final class ProcessTokens {
         String place = PLACE_METADATA + key;
         List<String> valueWords = splitWordsWithJoinedForms(value);
         for (String word : valueWords) {
-            if (word.codePointCount(0, word.length()) >= MIN_WORD_LENGTH) {
+            if (hasMinWordLength(word)) {
                 addToken(word, word, place, THE_WORD_ITSELF);
             }
         }
         for (String normalizedKey : keys) {
-            if (normalizedKey.codePointCount(0, normalizedKey.length()) >= MIN_WORD_LENGTH) {
+            if (hasMinWordLength(normalizedKey)) {
                 addToken(normalizedKey, normalizedKey, place, THE_WORD_ITSELF);
             }
             for (String word : valueWords) {
@@ -509,7 +489,7 @@ public final class ProcessTokens {
             return;
         }
         try {
-            String metaXml = ProcessMetadata.readMetaXmlContent(path, warnings);
+            String metaXml = ProcessMetadata.readTextTolerantOfInvalidEncoding(path, "meta.xml", warnings);
             if (!ProcessMetadata.containsMetadata(metaXml)) {
                 return;
             }

@@ -59,7 +59,7 @@
                                 <p:splitButton id="rebuildAll"
                                                value="#{msgs['derivation.rebuildAll']}"
                                                action="#{DerivationForm.rebuildAll(row, 'FAST')}"
-                                               rendered="#{row.table and not DerivationForm.isJobBusy(row)}"
+                                               rendered="#{not DerivationForm.isJobBusy(row)}"
                                                update="@form :notifications"
                                                styleClass="indexing-button secondary">
                                     <p:confirm header="#{msgs['derivation.rebuildAll']}"
@@ -84,7 +84,7 @@
                                 <p:commandButton id="optimize"
                                                  value="#{msgs['derivation.optimize']}"
                                                  action="#{DerivationForm.optimizeStoredData(row)}"
-                                                 rendered="#{row.table and not DerivationForm.isJobBusy(row)}"
+                                                 rendered="#{not DerivationForm.isJobBusy(row)}"
                                                  update="@form :notifications"
                                                  styleClass="indexing-button secondary">
                                     <p:confirm header="#{msgs['derivation.optimize']}"
@@ -108,7 +108,6 @@
                         <td>
                             <p:progressBar value="#{DerivationForm.getProgress(row)}"
                                            labelTemplate="{value}%"
-                                           rendered="#{row.table}"
                                            style="width: 100px;"/>
                         </td>
                         <td style="text-align: right;">

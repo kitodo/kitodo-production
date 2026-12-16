@@ -67,7 +67,7 @@ public class DerivationServiceIT {
         // like a restored backup without the derivation data
         ProcessIndexTestData.loseTokens(processIds);
         try {
-            assertEquals(0, engine.countMissing(), "all processes still count as derived");
+            assertEquals(0, engine.countAll().missing(), "all processes still count as derived");
             assertTrue(service.hasMoreMissingRowsThanPercent(99), "but none of them can be found");
 
             new EngineDerivationJob(engine, null).run(new DerivationJobContext(500, 100, 1, 60));

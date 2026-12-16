@@ -62,7 +62,7 @@ public class DerivationST extends BaseTestSelenium {
                 .atMost(60, TimeUnit.SECONDS).ignoreExceptions()
                 .until(() -> allRowsDerivedSince(processIds, started));
         assertEquals(0, engine.countOutdatedOrStale());
-        assertEquals(0, engine.countMissing());
+        assertEquals(0, engine.countAll().missing());
         await("Wait for the derivation data tab to show the rebuild as complete").pollInterval(1, TimeUnit.SECONDS)
                 .atMost(30, TimeUnit.SECONDS).ignoreExceptions()
                 .until(() -> Pages.getSystemPage().isDerivationProcessDataShownAsComplete());

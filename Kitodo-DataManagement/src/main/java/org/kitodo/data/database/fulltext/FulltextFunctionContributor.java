@@ -20,30 +20,20 @@ import org.hibernate.type.StandardBasicTypes;
 /**
  * Registers the HQL function {@code fulltext_match(column, 'query')} for
  * searching in a column of space-separated tokens, such as
- * {@code derivation_process.tokens}.
- *
- * <p>
- * The query uses the boolean mode syntax of MariaDB, as far as described at
- * {@link BooleanModeParser}: for example {@code +(berlin _berl*) -hamburg}
+ * {@code derivation_process.tokens}. It returns a boolean and is used as a
+ * predicate: {@code WHERE fulltext_match(d.tokens, '+(berlin _berl*) -hamburg')}
  * finds rows with the token "berlin" or a token starting with "_berl", but
- * without the token "hamburg". Combining all conditions on the column in one
- * query lets MariaDB look up the matching rows in the FULLTEXT index; with
- * several functions combined by OR, it would read the whole table.
+ * without the token "hamburg". The syntax is described at
+ * {@link BooleanModeParser}.
  *
  * <p>
- * The query must be a string literal, not a query parameter, because the
- * fallback for other databases parses it when the SQL is rendered. Queries that
- * do not follow the syntax are rejected, so they cannot inject SQL. The
- * function returns a boolean and is used as a predicate, for example
- * {@code WHERE fulltext_match(d.tokens, '+berlin')} or
- * {@code WHERE NOT fulltext_match(d.tokens, 'berlin hamburg')}.
- *
- * <p>
- * On MariaDB (and MySQL), it is rendered as
+ * On MariaDB and MySQL, it is rendered as
  * {@code (MATCH(column) AGAINST('query' IN BOOLEAN MODE) > 0)}, which uses the
- * FULLTEXT index. On all other databases, it is rendered as LIKE conditions
- * combined with AND, OR and NOT. That gives the same results, as both the
- * column and the query are normalized, but it is slower.
+ * FULLTEXT index, if all conditions on the column are in one query. On other
+ * databases, it is rendered as LIKE conditions, which give the same results,
+ * but slower. The query must be a string literal, as it is parsed when the SQL
+ * is rendered; queries that do not follow the syntax are rejected, so they
+ * cannot inject SQL.
  *
  * <p>
  * Registered via

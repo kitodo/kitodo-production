@@ -77,11 +77,11 @@ public class EngineDerivationJobIT {
         List<Integer> processIds = ServiceManager.getProcessService().getAll().stream().map(Process::getId).toList();
         assertFalse(processIds.isEmpty());
         engine.removeDerivationData(processIds);
-        assertEquals(processIds.size(), engine.countMissing());
+        assertEquals(processIds.size(), engine.countAll().missing());
 
         EngineDerivationJob job = new EngineDerivationJob(engine, null);
         job.run(new DerivationJobContext(500, 100, 1, 60));
-        assertEquals(0, engine.countMissing());
+        assertEquals(0, engine.countAll().missing());
         assertEquals(processIds.size(), engine.countDerived());
 
         job.requestFullRebuild();

@@ -43,8 +43,7 @@ public enum DerivationType {
     }
 
     /**
-     * Returns the name of the derivation, as used in configuration keys and
-     * message keys.
+     * Returns the name of the derivation, as used in message keys.
      *
      * @return the name, for example "processIndex"
      */

@@ -11,9 +11,7 @@
 
 package org.kitodo.production.services.derivation;
 
-import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -25,7 +23,6 @@ import java.util.OptionalLong;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -33,7 +30,6 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.kitodo.config.ConfigCore;
-import org.kitodo.config.KitodoConfig;
 import org.kitodo.config.enums.ParameterCore;
 import org.kitodo.data.database.derivation.DerivationEngine;
 import org.kitodo.data.database.exceptions.DAOException;
@@ -44,56 +40,24 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.scheduling.support.CronExpression;
 
 /**
- * Keeps derivation data up to date in the background. It runs a list of
- * {@link DerivationJob}s with Spring's {@link ThreadPoolTaskScheduler} in one
- * background thread: every job once at startup, and then each on its own cron
- * schedule, one job at a time.
+ * Keeps derivation data up to date in the background. Every derivation in the
+ * {@link DerivationRegistry} gets an {@link EngineDerivationJob}. The jobs run
+ * in one background thread, one at a time: once at startup, on their cron
+ * schedule, when changes marked many sources as stale, and on request of an
+ * administrator, see {@link #runNow(DerivationJob, DerivationRunRequest)}.
  *
  * <p>
- * An error in a job, including an {@link Error} like {@link OutOfMemoryError},
- * ends only that run of the job: it is logged, recorded in the job's status,
- * and the job runs again on its schedule. A job that hangs, for example on a
- * network drive that does not respond, is shown by the start time of its
- * current step.
- *
- * <p>
- * Every derivation in the {@link DerivationRegistry} gets a
- * {@link EngineDerivationJob} with the schedule
- * {@code derivation.background.schedule.cron}, or its own schedule
- * {@code derivation.<name of the derivation>.schedule.cron}, if set. Other
- * jobs can be added with {@link #addJob(DerivationJob)} before the service is
- * started.
- *
- * <p>
- * Saving a single source row updates its derivation data synchronously. Changes of
- * many source rows, such as renaming a project, only mark the rows as stale
- * (see {@link DerivationRegistry}); the job of the derivation then derives them,
- * right away or at its next scheduled run, as set by
- * {@code derivation.changes.startImmediately}. The jobs also catch up on
- * everything else, such as missing rows, rows of an older version, failed or
- * degraded rows, and changes made outside of Kitodo.
- *
- * <p>
- * Administrators can also run a job at once, fast or slow, or request a full
- * rebuild of the data of a derivation, see {@link #runNow(DerivationJob, DerivationRunRequest)},
- * and cancel the running job, see {@link #cancelJob(DerivationJob)}. Without a
- * check at startup and without a schedule, jobs run only on request and for
- * changes.
- *
- * <p>
- * The jobs work in steps, each with short transactions, and pause after each
- * step in proportion to how long the step took (see
- * {@code derivation.background.slowMode.load}), so that other requests are still
- * served quickly. The automatic checks are switched off with
- * {@code derivation.background.runAtStartup=false} and an empty
- * {@code derivation.background.schedule.cron} in kitodo_config.properties.
+ * An error in a job, including an {@link Error}, ends only that run: it is
+ * logged and recorded in the status of the job. The jobs work in steps with
+ * short transactions, and pause after each step (see
+ * {@code derivation.background.slowMode.load}), so that other requests are
+ * still served quickly.
  */
 public class DerivationService {
     private static final Logger logger = LogManager.getLogger(DerivationService.class);
 
     private static final DerivationService instance = new DerivationService();
 
-    private final List<DerivationJob> additionalJobs = new CopyOnWriteArrayList<>();
     private final Map<DerivationJob, DerivationJobStatus> jobStatuses = new ConcurrentHashMap<>();
     private final AtomicInteger pendingStartupRuns = new AtomicInteger();
     private final Map<DerivationJob, DerivationRunRequest> queuedRunRequests = new ConcurrentHashMap<>();
@@ -159,18 +123,6 @@ public class DerivationService {
             instance.warnIfBufferPoolTooSmall();
             instance.warnIfBuiltInStopwordsUsed();
         });
-    }
-
-    /**
-     * Adds a job of another kind than {@link EngineDerivationJob}, which every
-     * derivation gets automatically. Jobs added after the service was
-     * started run from its next start.
-     *
-     * @param job
-     *            the job
-     */
-    public void addJob(DerivationJob job) {
-        additionalJobs.add(job);
     }
 
     /**
@@ -328,7 +280,7 @@ public class DerivationService {
             ParameterCore.DERIVATION_BACKGROUND_RUN_AT_STARTUP);
         CronExpression optimizationSchedule = parseSchedule(ConfigCore
                 .getParameterOrDefaultValue(ParameterCore.DERIVATION_BACKGROUND_OPTIMIZE_SCHEDULE_CRON));
-        List<DerivationJob> allJobs = createAllJobs(checkSchedule, optimizationSchedule, true);
+        List<DerivationJob> allJobs = createAllJobs(checkSchedule, optimizationSchedule);
         boolean scheduled = allJobs.stream().anyMatch(job -> Objects.nonNull(job.getSchedule()));
         logger.info("Background job for derivation data: check at startup {}, regular checks {}, regular "
                 + "optimization {}",
@@ -340,19 +292,6 @@ public class DerivationService {
                 DerivationRegistry.getDerivations().getSynchronousLimit());
         }
         scheduleJobs(allJobs, atStartup, true);
-    }
-
-    /**
-     * Runs a full check of a job, pausing after each step, as soon as the
-     * background thread is free. See
-     * {@link #runNow(DerivationJob, DerivationRunRequest)}.
-     *
-     * @param job
-     *            one of the jobs returned by {@link #getJobs()}
-     * @return whether the job was queued
-     */
-    public boolean runNow(DerivationJob job) {
-        return runNow(job, DerivationRunRequest.SCHEDULED);
     }
 
     /**
@@ -440,13 +379,13 @@ public class DerivationService {
     }
 
     /**
-     * Returns the speed of the run in progress, or of the last run.
+     * Returns the context of the run in progress, or of the last run, with its
+     * speed, step and counts.
      *
-     * @return the speed, or {@code null} if no job ran yet
+     * @return the context, or {@code null} if no job ran yet
      */
-    public DerivationSpeed getCurrentRunSpeed() {
-        DerivationJobContext context = currentJobContext;
-        return Objects.nonNull(context) ? context.getSpeed() : null;
+    public DerivationJobContext getCurrentJobContext() {
+        return currentJobContext;
     }
 
     /**
@@ -457,7 +396,7 @@ public class DerivationService {
      */
     public synchronized List<DerivationJob> getJobs() {
         if (jobs.isEmpty() && Objects.isNull(scheduler)) {
-            jobs = createAllJobs(null, null, false);
+            jobs = createAllJobs(null, null);
         }
         return jobs;
     }
@@ -528,48 +467,21 @@ public class DerivationService {
     }
 
     /**
-     * Creates a job for every derivation, followed by the jobs added with
-     * {@link #addJob(DerivationJob)}. The job of a derivation gets the given
-     * schedule, unless the derivation has a schedule of its own in the
-     * configuration.
+     * Creates a job for every derivation.
      *
      * @param checkSchedule
-     *            schedule for all derivations, or {@code null} for jobs
-     *            without schedule
+     *            schedule of the checks, or {@code null} for jobs without
+     *            schedule
      * @param optimizationSchedule
      *            when the jobs clean up the storage of the derivation data, or
      *            {@code null} to do so only on request
-     * @param withOwnSchedules
-     *            whether to read the schedules of single derivations from the
-     *            configuration
      */
-    private List<DerivationJob> createAllJobs(CronExpression checkSchedule, CronExpression optimizationSchedule,
-            boolean withOwnSchedules) {
+    private List<DerivationJob> createAllJobs(CronExpression checkSchedule, CronExpression optimizationSchedule) {
         List<DerivationJob> allJobs = new ArrayList<>();
         for (DerivationEngine<?> engine : DerivationRegistry.getDerivations().getAllEngines()) {
-            CronExpression schedule = checkSchedule;
-            String ownSchedule = withOwnSchedules ? KitodoConfig.getParameter(getScheduleKey(engine.getName()), "")
-                    : "";
-            if (StringUtils.isNotBlank(ownSchedule)) {
-                schedule = parseSchedule(ownSchedule);
-            }
-            allJobs.add(new EngineDerivationJob(engine, schedule, optimizationSchedule));
+            allJobs.add(new EngineDerivationJob(engine, checkSchedule, optimizationSchedule));
         }
-        allJobs.addAll(additionalJobs);
         return allJobs;
-    }
-
-    /**
-     * Returns the key of the optional entry in kitodo_config.properties with
-     * the schedule of a single derivation, which replaces
-     * {@code derivation.background.schedule.cron} for it.
-     *
-     * @param derivationName
-     *            name of the derivation, for example "processIndex"
-     * @return the key, for example "derivation.processIndex.schedule.cron"
-     */
-    static String getScheduleKey(String derivationName) {
-        return "derivation." + derivationName + ".schedule.cron";
     }
 
     /**
@@ -587,15 +499,6 @@ public class DerivationService {
     }
 
     /**
-     * Starts the given jobs: each once now, in the given order, and then on its
-     * schedule.
-     */
-    synchronized void scheduleJobs(List<DerivationJob> jobsToRun, int batchSize, int load, int checkThreads,
-            int checkTimeoutSeconds) {
-        scheduleJobs(jobsToRun, batchSize, load, checkThreads, checkTimeoutSeconds, true, true);
-    }
-
-    /**
      * Starts the background thread for the given jobs. If {@code runAtStartup} is
      * set, each job runs once now, in the given order. If {@code scheduled} is
      * set, each job with a schedule runs on it. Jobs can always be run on request.
@@ -607,16 +510,7 @@ public class DerivationService {
         this.configuredCheckThreads = checkThreads;
         this.configuredCheckTimeoutSeconds = checkTimeoutSeconds;
         this.jobs = List.copyOf(jobsToRun);
-        ThreadPoolTaskScheduler taskScheduler = new ThreadPoolTaskScheduler();
-        taskScheduler.setPoolSize(1);
-        taskScheduler.setThreadNamePrefix("Derivation-");
-        taskScheduler.setDaemon(true);
-        taskScheduler.setThreadPriority(Thread.MIN_PRIORITY);
-        taskScheduler.setWaitForTasksToCompleteOnShutdown(false);
-        taskScheduler.setAwaitTerminationSeconds(10);
-        // last line of defense; runJob() handles all errors itself
-        taskScheduler.setErrorHandler(error -> logger.error("Unexpected error in background job", error));
-        taskScheduler.initialize();
+        ThreadPoolTaskScheduler taskScheduler = createBackgroundScheduler();
         scheduler = taskScheduler;
         nextScheduledRuns.clear();
         anyScheduled = scheduled && jobs.stream().anyMatch(job -> Objects.nonNull(job.getSchedule()));
@@ -641,7 +535,7 @@ public class DerivationService {
                 taskScheduler.schedule(() -> {
                     runJob(job, DerivationRunRequest.SCHEDULED);
                     updateIdlePhase();
-                }, createTriggerFor(job));
+                }, createTrigger(job, job.getSchedule(), "check", true));
             }
             if (job instanceof EngineDerivationJob derivationJob
                     && Objects.nonNull(derivationJob.getOutputOptimizationSchedule())) {
@@ -650,48 +544,57 @@ public class DerivationService {
                     derivationJob.requestOutputOptimization();
                     runJob(job, DerivationRunRequest.PENDING_CHANGES);
                     updateIdlePhase();
-                }, createOutputOptimizationTriggerFor(derivationJob));
+                }, createTrigger(job, derivationJob.getOutputOptimizationSchedule(), "optimization", false));
             }
         }
     }
 
     /**
-     * Returns a trigger for the schedule on which a job cleans up the storage
-     * of the derivation data. As for the checks, the next time is computed when
-     * the previous run has ended. It is not shown on the derivation data tab,
-     * which shows the next check.
+     * Creates the scheduler with the single background thread of the jobs.
      */
-    private static Trigger createOutputOptimizationTriggerFor(EngineDerivationJob job) {
-        CronExpression schedule = job.getOutputOptimizationSchedule();
-        return triggerContext -> {
-            ZonedDateTime next = schedule.next(ZonedDateTime.now());
-            if (Objects.nonNull(next)) {
-                logger.debug("Next optimization of {} at {}", job.getName(), next.toLocalDateTime().withNano(0));
-            }
-            return Objects.nonNull(next) ? next.toInstant() : null;
-        };
+    private static ThreadPoolTaskScheduler createBackgroundScheduler() {
+        ThreadPoolTaskScheduler taskScheduler = new ThreadPoolTaskScheduler();
+        taskScheduler.setPoolSize(1);
+        taskScheduler.setThreadNamePrefix("Derivation-");
+        taskScheduler.setDaemon(true);
+        taskScheduler.setThreadPriority(Thread.MIN_PRIORITY);
+        taskScheduler.setWaitForTasksToCompleteOnShutdown(false);
+        taskScheduler.setAwaitTerminationSeconds(10);
+        // last line of defense; runJob() handles all errors itself
+        taskScheduler.setErrorHandler(error -> logger.error("Unexpected error in background job", error));
+        taskScheduler.initialize();
+        return taskScheduler;
     }
 
     /**
-     * Returns a trigger for the schedule of a job. The next time is computed
-     * when the previous run has ended, so a run that takes longer than the
-     * interval skips the missed times instead of catching up on them. The next
-     * time is also kept for the derivation data tab of the system page.
+     * Returns a trigger for a schedule of a job. The next time is computed when
+     * the previous run has ended, so a run that takes longer than the interval
+     * skips the missed times instead of catching up on them.
+     *
+     * @param job
+     *            the job
+     * @param schedule
+     *            the schedule of its checks or of its optimization
+     * @param runName
+     *            what runs on the schedule, for the log
+     * @param shownAsNextRun
+     *            whether the next time is kept for the derivation data tab of the
+     *            system page, which shows the next check
      */
-    private Trigger createTriggerFor(DerivationJob job) {
-        CronExpression schedule = job.getSchedule();
+    private Trigger createTrigger(DerivationJob job, CronExpression schedule, String runName,
+            boolean shownAsNextRun) {
         return triggerContext -> {
             ZonedDateTime next = schedule.next(ZonedDateTime.now());
             if (Objects.isNull(next)) {
-                nextScheduledRuns.remove(job);
+                if (shownAsNextRun) {
+                    nextScheduledRuns.remove(job);
+                }
                 return null;
             }
-            nextScheduledRuns.put(job, next.toInstant());
-            if (logger.isDebugEnabled()) {
-                long seconds = (Math.max(0, Duration.between(ZonedDateTime.now(), next).toMillis()) + 999) / 1000;
-                logger.debug("Next run of {} in {}s, at {}", job.getName(), seconds,
-                    next.toLocalDateTime().withNano(0));
+            if (shownAsNextRun) {
+                nextScheduledRuns.put(job, next.toInstant());
             }
+            logger.debug("Next {} of {} at {}", runName, job.getName(), next.toLocalDateTime().withNano(0));
             return next.toInstant();
         };
     }
@@ -716,20 +619,6 @@ public class DerivationService {
                 expression, e.getMessage());
             return null;
         }
-    }
-
-    /**
-     * Returns how long to wait for the next scheduled run.
-     *
-     * @param schedule
-     *            the schedule
-     * @param now
-     *            current time
-     * @return the wait, or {@code null} if there is no next time
-     */
-    static Duration timeToNextCheck(CronExpression schedule, LocalDateTime now) {
-        LocalDateTime next = schedule.next(now);
-        return Objects.nonNull(next) ? Duration.between(now, next) : null;
     }
 
     /**
@@ -767,58 +656,6 @@ public class DerivationService {
     public Instant getNextScheduledRun() {
         Instant now = Instant.now();
         return nextScheduledRuns.values().stream().filter(next -> next.isAfter(now)).min(Instant::compareTo).orElse(null);
-    }
-
-    /**
-     * Returns the name of the job that is running, or ran last.
-     *
-     * @return the name, or an empty string
-     */
-    public String getCurrentJobName() {
-        DerivationJob job = currentJob;
-        return Objects.nonNull(job) ? job.getName() : "";
-    }
-
-    /**
-     * Returns the step of the job that is running, or ran last.
-     *
-     * @return the step, or an empty string
-     */
-    public String getCurrentStep() {
-        DerivationJobContext context = currentJobContext;
-        return Objects.nonNull(context) ? context.getCurrentStep() : "";
-    }
-
-    /**
-     * Returns when the current step of the running job started. If this is long
-     * ago, the job may hang.
-     *
-     * @return start of the step, or {@code null} if no job ran yet
-     */
-    public Instant getStepSince() {
-        DerivationJobContext context = currentJobContext;
-        return Objects.nonNull(context) ? context.getStepSince() : null;
-    }
-
-    /**
-     * Returns the number of rows processed in the current step of the job that is
-     * running, or in the last step of the job that ran last.
-     *
-     * @return number of rows
-     */
-    public long getStepProcessedCount() {
-        DerivationJobContext context = currentJobContext;
-        return Objects.nonNull(context) ? context.getStepProcessedCount() : 0;
-    }
-
-    /**
-     * Returns the number of rows checked by the job that is running, or ran last.
-     *
-     * @return number of rows
-     */
-    public long getCheckedCount() {
-        DerivationJobContext context = currentJobContext;
-        return Objects.nonNull(context) ? context.getCheckedCount() : 0;
     }
 
     /**

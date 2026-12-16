@@ -298,7 +298,8 @@ public class ProcessIndexDerivationIT {
     public void shouldStoreAndFindFailedRows() throws Exception {
         engine.storeResult(DerivationResult.failed(104, "IllegalStateException: broken"));
         assertEquals(List.of(104), engine.getIncompleteKeys(0, 10));
-        assertEquals(Map.of(DerivationStatus.OK, 3L, DerivationStatus.FAILED, 1L), engine.countByStatus());
+        assertEquals(3, engine.countAll().ok());
+        assertEquals(1, engine.countAll().failed());
         // failed rows are tried again anyway, so their meta.xml files are not checked
         assertFalse(new ProcessIndexDerivation().getStoredMetaXmlMtimes(0, 10).containsKey(104));
         assertEquals("IllegalStateException: broken", engine.getState(104).getError());
@@ -315,7 +316,7 @@ public class ProcessIndexDerivationIT {
         assertEquals("cannot read meta.xml", incomplete.get(0).getError());
         assertNull(incomplete.get(0).getWarning());
         assertEquals(1, engine.countIncomplete());
-        assertEquals(0, engine.countCompleteWithWarnings());
+        assertEquals(0, engine.countAll().warned());
         assertEquals(List.of(), engine.getProblems(1, 10));
         // degraded rows are derived again anyway, so their meta.xml files are not checked
         assertFalse(new ProcessIndexDerivation().getStoredMetaXmlMtimes(0, 10).containsKey(104));
@@ -332,7 +333,7 @@ public class ProcessIndexDerivationIT {
         // ... but when their meta.xml changes, like all complete rows
         assertTrue(new ProcessIndexDerivation().getStoredMetaXmlMtimes(0, 10).containsKey(104));
         // they are listed for administrators, together with the incomplete rows
-        assertEquals(1, engine.countCompleteWithWarnings());
+        assertEquals(1, engine.countAll().warned());
         List<DerivationState> listed = engine.getProblems(0, 10);
         assertEquals(List.of(104, 105), listed.stream().map(DerivationState::getSourceId).toList());
         assertEquals("search token truncated", listed.get(0).getWarning());
@@ -700,11 +701,11 @@ public class ProcessIndexDerivationIT {
         processDAO.save(process);
         engine.removeDerivationData(List.of(101, 102, 103));
         try {
-            long missingBefore = engine.countMissing();
+            long missingBefore = engine.countAll().missing();
             engine.removeDerivationData(List.of(process.getId()));
-            assertEquals(missingBefore + 1, engine.countMissing());
+            assertEquals(missingBefore + 1, engine.countAll().missing());
             storeTokens(process.getId(), "count_me", null);
-            assertEquals(missingBefore, engine.countMissing());
+            assertEquals(missingBefore, engine.countAll().missing());
         } finally {
             processDAO.remove(process);
         }
@@ -714,14 +715,14 @@ public class ProcessIndexDerivationIT {
     public void shouldMarkAllRowsAsStaleAndKeepTheirData() throws Exception {
         // beyond the first chunk of IDs
         storeTokens(25_000, "leipzig", null);
-        assertEquals(0, engine.countStale());
+        assertEquals(0, engine.countAll().stale());
 
         assertEquals(4, engine.markAllStale());
 
-        assertEquals(4, engine.countStale());
+        assertEquals(4, engine.countAll().stale());
         assertEquals(4, engine.countOutdatedOrStale());
         // stale is independent of the version
-        assertEquals(0, engine.countOutdated());
+        assertEquals(0, engine.countAll().outdated());
         assertEquals(List.of(101, 102, 103, 25_000), engine.getStaleKeys(0, 10));
         assertEquals("xpineseve berlinx dresden", getTokens(102));
         assertEquals(List.of(101), findProcessIds(fulltextMatchCondition("berlin")));
@@ -740,7 +741,7 @@ public class ProcessIndexDerivationIT {
 
         // a failed row is not stale either: failed rows are retried by every full check
         engine.markFailed(Map.of(103, "IllegalStateException: broken"));
-        assertEquals(0, engine.countStale());
+        assertEquals(0, engine.countAll().stale());
         assertEquals(DerivationStatus.FAILED, engine.getState(103).getStatus());
     }
 
@@ -799,7 +800,7 @@ public class ProcessIndexDerivationIT {
         assertEquals(derivedBefore, engine.countDerived());
         assertNull(engine.getState(104));
         assertEquals(0, engine.markStale(List.of(104)));
-        assertEquals(0, engine.countOutdated());
+        assertEquals(0, engine.countAll().outdated());
         assertTrue(engine.getProblems(0, 10).stream().noneMatch(problem -> problem.getSourceId().equals(104)));
         assertEquals(List.of(), engine.getIncompleteKeys(0, 10));
     }

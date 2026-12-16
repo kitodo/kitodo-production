@@ -128,7 +128,7 @@ public class DerivationChangeDetectorIT {
         stored.setActive(!stored.isActive());
         projectDAO.save(stored);
 
-        assertEquals(0, engine.countStale());
+        assertEquals(0, engine.countAll().stale());
         assertEquals(derivedBefore, derivedAt(processes.get(0)));
         assertTrue(notifiedEngines.isEmpty());
     }

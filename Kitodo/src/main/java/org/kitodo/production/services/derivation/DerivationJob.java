@@ -15,14 +15,9 @@ import org.springframework.scheduling.support.CronExpression;
 
 /**
  * A job of the {@link DerivationService}. Every job runs once at startup, and
- * then on its own schedule. Jobs run one after the other in the same background
- * thread, so they never compete with each other.
- *
- * <p>
- * Tables of derivation data that belong to source rows get a
- * {@link EngineDerivationJob} automatically. Other kinds of derivation data, for
- * example statistics computed every night, implement this interface directly
- * and are added with {@link DerivationService#addJob(DerivationJob)}.
+ * then on its schedule. Jobs run one after the other in the same background
+ * thread, so they never compete with each other. Every derivation gets an
+ * {@link EngineDerivationJob}.
  */
 public interface DerivationJob {
 

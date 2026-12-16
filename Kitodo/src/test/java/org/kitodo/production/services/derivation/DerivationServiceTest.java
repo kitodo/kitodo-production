@@ -17,9 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Objects;
@@ -36,27 +34,11 @@ import org.springframework.scheduling.support.CronExpression;
 
 public class DerivationServiceTest {
 
-    private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 1, 10, 15, 30);
-
     @Test
-    public void shouldCheckEveryHourByDefault() {
-        CronExpression schedule = DerivationService.parseSchedule("0 0 * * * *");
-        assertEquals(Duration.ofMinutes(44).plusSeconds(30), DerivationService.timeToNextCheck(schedule, NOW));
-    }
-
-    @Test
-    public void shouldCheckAtNight() {
-        CronExpression schedule = DerivationService.parseSchedule(" 0 30 2 * * * ");
-        assertEquals(Duration.ofHours(16).plusMinutes(14).plusSeconds(30),
-            DerivationService.timeToNextCheck(schedule, NOW));
-    }
-
-    @Test
-    public void shouldAcceptMacros() {
-        CronExpression schedule = DerivationService.parseSchedule("@daily");
-        assertNotNull(schedule);
-        assertEquals(Duration.ofHours(13).plusMinutes(44).plusSeconds(30),
-            DerivationService.timeToNextCheck(schedule, NOW));
+    public void shouldParseSchedulesAndMacros() {
+        assertNotNull(DerivationService.parseSchedule("0 0 * * * *"));
+        assertNotNull(DerivationService.parseSchedule(" 0 30 2 * * * "));
+        assertNotNull(DerivationService.parseSchedule("@daily"));
     }
 
     @Test
@@ -78,7 +60,7 @@ public class DerivationServiceTest {
         DerivationService service = new DerivationService();
         try {
             service.scheduleJobs(List.of(createJob("first", null, () -> runs.add("first")),
-                createJob("second", null, () -> runs.add("second"))), 500, 100, 1, 60);
+                createJob("second", null, () -> runs.add("second"))), 500, 100, 1, 60, true, true);
             waitUntil(() -> service.getPhase() == DerivationServicePhase.FINISHED);
             assertEquals(List.of("first", "second"), runs);
             assertNotNull(service.getJobStatuses().get(1).lastSuccess());
@@ -97,7 +79,7 @@ public class DerivationServiceTest {
             service.scheduleJobs(List.of(createJob("failing", everySecond, () -> {
                 failingRuns.incrementAndGet();
                 throw new OutOfMemoryError("simulated");
-            }), createJob("healthy", everySecond, () -> healthyRuns.incrementAndGet())), 500, 100, 1, 60);
+            }), createJob("healthy", everySecond, () -> healthyRuns.incrementAndGet())), 500, 100, 1, 60, true, true);
             waitUntil(() -> failingRuns.get() >= 3 && healthyRuns.get() >= 3);
             DerivationJobStatus failing = service.getJobStatuses().get(0);
             assertEquals("OutOfMemoryError: simulated", failing.lastError());
@@ -121,7 +103,7 @@ public class DerivationServiceTest {
                 interrupted.set(true);
                 throw e;
             }
-        })), 500, 100, 1, 60);
+        })), 500, 100, 1, 60, true, true);
         assertTrue(started.await(5, TimeUnit.SECONDS));
         service.stop();
         waitUntil(interrupted::get);
@@ -176,7 +158,7 @@ public class DerivationServiceTest {
             Thread.sleep(200);
             assertEquals(0, runs.get());
 
-            assertTrue(service.runNow(counting));
+            assertTrue(service.runNow(counting, DerivationRunRequest.SCHEDULED));
             waitUntil(() -> runs.get() == 1 && service.getPhase() != DerivationServicePhase.RUNNING);
             assertNotNull(service.getJobStatuses().get(0).lastSuccess());
         } finally {
@@ -197,13 +179,14 @@ public class DerivationServiceTest {
         DerivationService service = new DerivationService();
         try {
             service.scheduleJobs(List.of(blocking, requested), 500, 100, 1, 60, false, false);
-            assertTrue(service.runNow(blocking));
+            assertTrue(service.runNow(blocking, DerivationRunRequest.SCHEDULED));
             assertTrue(blockingStarted.await(5, TimeUnit.SECONDS));
             assertTrue(service.isRunning(blocking));
 
-            assertTrue(service.runNow(requested));
+            assertTrue(service.runNow(requested, DerivationRunRequest.SCHEDULED));
             assertTrue(service.isQueued(requested));
-            assertFalse(service.runNow(requested), "A waiting job must not be queued twice");
+            assertFalse(service.runNow(requested, DerivationRunRequest.SCHEDULED),
+                "A waiting job must not be queued twice");
 
             release.countDown();
             waitUntil(() -> requestedRuns.get() == 1 && !service.isQueued(requested));
@@ -221,7 +204,7 @@ public class DerivationServiceTest {
         DerivationService service = new DerivationService();
         service.scheduleJobs(List.of(job), 500, 100, 1, 60, false, false);
         service.stop();
-        assertFalse(service.runNow(job));
+        assertFalse(service.runNow(job, DerivationRunRequest.SCHEDULED));
     }
 
     @Test
@@ -238,7 +221,7 @@ public class DerivationServiceTest {
         DerivationService service = new DerivationService();
         try {
             service.scheduleJobs(List.of(endless), 500, 1, 1, 60, false, false);
-            assertTrue(service.runNow(endless));
+            assertTrue(service.runNow(endless, DerivationRunRequest.SCHEDULED));
             assertTrue(pausing.await(5, TimeUnit.SECONDS));
 
             assertTrue(service.cancelJob(endless));
@@ -266,9 +249,9 @@ public class DerivationServiceTest {
         DerivationService service = new DerivationService();
         try {
             service.scheduleJobs(List.of(blocking, waiting), 500, 100, 1, 60, false, false);
-            assertTrue(service.runNow(blocking));
+            assertTrue(service.runNow(blocking, DerivationRunRequest.SCHEDULED));
             assertTrue(blockingStarted.await(5, TimeUnit.SECONDS));
-            assertTrue(service.runNow(waiting));
+            assertTrue(service.runNow(waiting, DerivationRunRequest.SCHEDULED));
 
             assertTrue(service.cancelJob(waiting));
             assertFalse(service.isQueued(waiting));
@@ -278,7 +261,7 @@ public class DerivationServiceTest {
             Thread.sleep(200);
             assertEquals(0, waitingRuns.get());
             // it can be requested again
-            assertTrue(service.runNow(waiting));
+            assertTrue(service.runNow(waiting, DerivationRunRequest.SCHEDULED));
             waitUntil(() -> waitingRuns.get() == 1);
         } finally {
             service.stop();
@@ -298,16 +281,16 @@ public class DerivationServiceTest {
         DerivationService service = new DerivationService();
         try {
             service.scheduleJobs(List.of(endless), 500, 1, 1, 60, false, false);
-            assertTrue(service.runNow(endless));
+            assertTrue(service.runNow(endless, DerivationRunRequest.SCHEDULED));
             waitUntil(() -> steps.get() == 1);
             Thread.sleep(200);
             assertEquals(1, steps.get(), "The slow job must still be pausing");
-            assertEquals(DerivationSpeed.SLOW, service.getCurrentRunSpeed());
+            assertEquals(DerivationSpeed.SLOW, service.getCurrentJobContext().getSpeed());
 
             assertTrue(service.setJobSpeed(endless, DerivationSpeed.FAST));
 
             waitUntil(() -> steps.get() > 100);
-            assertEquals(DerivationSpeed.FAST, service.getCurrentRunSpeed());
+            assertEquals(DerivationSpeed.FAST, service.getCurrentJobContext().getSpeed());
             service.cancelJob(endless);
             waitUntil(() -> !service.isRunning(endless));
         } finally {
@@ -328,7 +311,7 @@ public class DerivationServiceTest {
         DerivationService service = new DerivationService();
         try {
             service.scheduleJobs(List.of(blocking, requested), 500, 100, 1, 60, false, false);
-            assertTrue(service.runNow(blocking));
+            assertTrue(service.runNow(blocking, DerivationRunRequest.SCHEDULED));
             assertTrue(blockingStarted.await(5, TimeUnit.SECONDS));
 
             assertTrue(service.runNow(requested, DerivationRunRequest.PENDING_CHANGES));

@@ -11,10 +11,10 @@
 
 package org.kitodo.production.services.derivation;
 
-import java.time.Instant;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 
 /**
  * Settings, throttling and progress reporting for a {@link DerivationJob}.
@@ -34,7 +34,6 @@ public class DerivationJobContext {
     private final AtomicLong processedCount = new AtomicLong();
     private final AtomicLong checkedCount = new AtomicLong();
     private volatile String step = "";
-    private volatile Instant stepSince = Instant.now();
     private volatile long processedBeforeStep;
     private final DerivationScope scope;
     private volatile DerivationSpeed speed;
@@ -150,15 +149,6 @@ public class DerivationJobContext {
     }
 
     /**
-     * Returns whether the run was cancelled.
-     *
-     * @return whether it was cancelled
-     */
-    public boolean isCancelled() {
-        return cancelled;
-    }
-
-    /**
      * Pauses after a step, so that the job works only for the configured share of
      * the time. The pause grows with the duration of the step: if the server or a
      * network drive is busy, steps take longer, and the job yields more. In fast
@@ -174,17 +164,8 @@ public class DerivationJobContext {
     public void pauseForLoadLimit(long stepStart) throws InterruptedException {
         long pauseStart = System.nanoTime();
         long workNanos = pauseStart - stepStart;
-        synchronized (this) {
-            while (true) {
-                throwIfCancelled();
-                long pauseNanos = speed == DerivationSpeed.FAST ? 0 : workNanos * (100 - load) / load;
-                long remainingMillis = TimeUnit.NANOSECONDS.toMillis(pauseStart + pauseNanos - System.nanoTime());
-                if (remainingMillis <= 0) {
-                    break;
-                }
-                wait(remainingMillis);
-            }
-        }
+        waitUnlessCancelled(
+            () -> pauseStart + (speed == DerivationSpeed.FAST ? 0 : workNanos * (100 - load) / load));
         if (Thread.interrupted()) {
             throw new InterruptedException();
         }
@@ -203,24 +184,23 @@ public class DerivationJobContext {
      */
     public void sleepUnlessCancelled(long millis) throws InterruptedException {
         long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(millis);
-        synchronized (this) {
-            while (true) {
-                throwIfCancelled();
-                long remainingMillis = TimeUnit.NANOSECONDS.toMillis(end - System.nanoTime());
-                if (remainingMillis <= 0) {
-                    return;
-                }
-                wait(remainingMillis);
-            }
-        }
+        waitUnlessCancelled(() -> end);
     }
 
     /**
-     * Throws a {@link CancellationException} if the run was cancelled.
+     * Waits until the given {@link System#nanoTime()}, which is asked for again
+     * whenever the speed changes, or until the run is cancelled.
      */
-    private void throwIfCancelled() {
-        if (cancelled) {
-            throw new CancellationException("cancelled by an administrator");
+    private synchronized void waitUnlessCancelled(LongSupplier endNanos) throws InterruptedException {
+        while (true) {
+            if (cancelled) {
+                throw new CancellationException("cancelled by an administrator");
+            }
+            long remainingMillis = TimeUnit.NANOSECONDS.toMillis(endNanos.getAsLong() - System.nanoTime());
+            if (remainingMillis <= 0) {
+                return;
+            }
+            wait(remainingMillis);
         }
     }
 
@@ -236,17 +216,6 @@ public class DerivationJobContext {
     public void setCurrentStep(String step) {
         this.processedBeforeStep = processedCount.get();
         this.step = step;
-        this.stepSince = Instant.now();
-    }
-
-    /**
-     * Returns when the current step started. A step that runs much longer than
-     * usual may hang, for example on a network drive.
-     *
-     * @return start of the step
-     */
-    public Instant getStepSince() {
-        return stepSince;
     }
 
     /**
