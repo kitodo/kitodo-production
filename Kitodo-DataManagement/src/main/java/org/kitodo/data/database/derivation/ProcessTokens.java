@@ -107,9 +107,12 @@ public final class ProcessTokens {
     static final String KEY_VALUE_SEPARATOR = "_";
     public static final int MAX_JOINED_WORDS = 4;
 
-    private static final Pattern WORD_SEPARATOR = Pattern.compile("[^\\p{L}\\p{N}]+");
+    /*
+     * Word characters are letters, numbers and unicode combining marks. 
+     */
+    private static final Pattern WORD_SEPARATOR = Pattern.compile("[^\\p{L}\\p{M}\\p{N}]+");
     private static final Pattern WHITESPACE = Pattern.compile("[\\s\\p{Z}\\p{Cc}]+");
-    private static final Pattern NOT_LETTER_OR_DIGIT = Pattern.compile("[^\\p{L}\\p{N}]");
+    private static final Pattern NOT_WORD_CHARACTER = Pattern.compile("[^\\p{L}\\p{M}\\p{N}]");
 
 
 
@@ -302,7 +305,7 @@ public final class ProcessTokens {
      * @return normalized key, may be empty
      */
     public static String normalizeKey(String key) {
-        return NOT_LETTER_OR_DIGIT.matcher(normalizeText(key)).replaceAll("");
+        return NOT_WORD_CHARACTER.matcher(normalizeText(key)).replaceAll("");
     }
 
     /**

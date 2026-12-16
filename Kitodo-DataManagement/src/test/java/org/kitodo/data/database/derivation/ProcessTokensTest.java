@@ -52,6 +52,16 @@ public class ProcessTokensTest {
     }
 
     @Test
+    public void shouldKeepCombiningMarksInsideWords() {
+        // Devanagari vowel signs and virama, Thai upper vowels, Arabic and Hebrew vowel points
+        assertEquals(List.of("विश्वविद्यालय", "किताब", "หนังสือ", "كِتَاب", "סֵפֶר"),
+            ProcessTokens.splitLongWords("विश्वविद्यालय किताब หนังสือ كِتَاب סֵפֶר"));
+        // a mark without a precomposed letter stays, one with a precomposed letter is composed
+        assertEquals(List.of("x\u0304yz", "m\u00FCller"), ProcessTokens.splitLongWords("x\u0304yz Mu\u0308ller"));
+        assertEquals("किताब", ProcessTokens.normalizeKey("कि-ताब"));
+    }
+
+    @Test
     public void shouldSplitChunksAtWhitespaceOnly() {
         // line break, tab, non-breaking space and line separator end a chunk, punctuation does not
         List<List<String>> chunks = ProcessTokens

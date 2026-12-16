@@ -66,6 +66,8 @@ public class BooleanModeParserTest {
     public void shouldAcceptLettersAndNumbersOfAllScripts() {
         assertEquals(group(clause(OPTIONAL, new Term("köln²", false))), BooleanModeParser.parse("köln²"));
         assertEquals(group(clause(OPTIONAL, new Term("東京", false))), BooleanModeParser.parse("東京"));
+        assertEquals(group(clause(OPTIONAL, new Term("किताब", false))), BooleanModeParser.parse("किताब"));
+        assertEquals(group(clause(OPTIONAL, new Term("كِتَاب", true))), BooleanModeParser.parse("كِتَاب*"));
     }
 
     @Test

@@ -125,17 +125,19 @@ public final class BooleanModeParser {
     }
 
     /**
-     * Returns whether a character can be part of a word: letters and numbers, as
-     * {@code \p{L}} and {@code \p{N}} in the tokenizer, and the underscore that
-     * marks title parts and separates metadata keys from values.
+     * Returns whether a character can be part of a word: letters, numbers and
+     * unicode combining marks as {@code \p{L}}, {@code \p{N}} and {@code \p{M}}
+     * in the tokenizer, and the underscore that marks title parts and separates
+     * metadata keys from values.
      */
     private static boolean isWordCharacter(int codePoint) {
         if (codePoint == '_' || Character.isLetter(codePoint)) {
             return true;
         }
         int type = Character.getType(codePoint);
-        return type == Character.DECIMAL_DIGIT_NUMBER || type == Character.LETTER_NUMBER
-                || type == Character.OTHER_NUMBER;
+        return type == Character.NON_SPACING_MARK || type == Character.COMBINING_SPACING_MARK
+                || type == Character.ENCLOSING_MARK || type == Character.DECIMAL_DIGIT_NUMBER
+                || type == Character.LETTER_NUMBER || type == Character.OTHER_NUMBER;
     }
 
     /**
