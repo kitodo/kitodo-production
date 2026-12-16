@@ -13,10 +13,7 @@
 -- data: for every derivation (such as the fulltext search data of the
 -- processes) and every source (such as a process), which version of the
 -- derivation logic derived the data, whether it is complete, and whether the
--- source has changed since. The derivation data itself is stored elsewhere, for
--- example in "derivation_process". Administrators may empty this table
--- (TRUNCATE); then all derivation data is derived again. The table is small and
--- should be part of backups.
+-- source has changed since.
 
 CREATE TABLE derivation_state (
   derivation_type TINYINT NOT NULL COMMENT 'ID of the derivation: 1 = process index',
@@ -37,10 +34,7 @@ CREATE INDEX idx_derivation_state_warning ON derivation_state (derivation_type, 
 
 -- Table "derivation_process" holds the data for the fulltext search of the
 -- processes, derived from a process, its database relations and its
--- meta.xml file. Kitodo.Production regenerates it at any time, so
--- administrators may leave its content out of backups, or empty it
--- (TRUNCATE): the next check of the derivation data notices that rows are
--- missing which "derivation_state" says were derived, and derives them again.
+-- meta.xml file.
 
 CREATE TABLE derivation_process (
   process_id INT(11) NOT NULL,
