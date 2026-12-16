@@ -88,7 +88,7 @@
         <properties-maven-plugin.version>1.2.1</properties-maven-plugin.version>
         <selenium.version>4.54.0</selenium.version>
         <spring.security.version>7.1.3</spring.security.version>
-        <spring.version>7.0.8</spring.version>
+        <spring.version>7.0.11</spring.version>
         <flyway-maven-plugin.version>12.11.0</flyway-maven-plugin.version>
         <spotbugs-maven-plugin.version>4.9.8.2</spotbugs-maven-plugin.version>
         <spotbugs-annotations.version>4.9.8</spotbugs-annotations.version>
