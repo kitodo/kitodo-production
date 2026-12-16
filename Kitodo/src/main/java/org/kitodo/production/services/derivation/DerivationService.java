@@ -32,6 +32,7 @@ import org.apache.logging.log4j.Logger;
 import org.kitodo.config.ConfigCore;
 import org.kitodo.config.enums.ParameterCore;
 import org.kitodo.data.database.derivation.DerivationEngine;
+import org.kitodo.data.database.derivation.ProcessTokens;
 import org.kitodo.data.database.exceptions.DAOException;
 import org.kitodo.data.database.persistence.DerivationRegistry;
 import org.kitodo.data.database.persistence.InnoDbStatus;
@@ -122,6 +123,7 @@ public class DerivationService {
         CompletableFuture.runAsync(() -> {
             instance.warnIfBufferPoolTooSmall();
             instance.warnIfBuiltInStopwordsUsed();
+            instance.warnIfDatabaseMinTokenSizeDiffers();
         });
     }
 
@@ -177,6 +179,45 @@ public class DerivationService {
      */
     public Optional<Boolean> checkStopwords() throws DAOException {
         return InnoDbStatus.usesBuiltInStopwords();
+    }
+
+    /**
+     * Returns the length of the shortest words in the fulltext index of the
+     * database, if it differs from the minimum length of the search tokens of
+     * Kitodo, set with {@code derivation.fulltext.minTokenSize}. See
+     * {@link InnoDbStatus#getFulltextMinTokenSize()}.
+     *
+     * @return the setting of the database if it differs from the one of Kitodo,
+     *         or empty if they are the same or the database is not MariaDB or
+     *         MySQL
+     * @throws DAOException
+     *             if the database cannot be accessed
+     */
+    public OptionalLong checkMinTokenSize() throws DAOException {
+        OptionalLong databaseMinTokenSize = InnoDbStatus.getFulltextMinTokenSize();
+        if (databaseMinTokenSize.isPresent() && databaseMinTokenSize.getAsLong() == ProcessTokens.getMinWordLength()) {
+            return OptionalLong.empty();
+        }
+        return databaseMinTokenSize;
+    }
+
+    /**
+     * Logs a warning if the database indexes words of another minimum length
+     * than Kitodo creates search tokens for. Problems reading the setting are
+     * logged, but do not stop anything.
+     */
+    public void warnIfDatabaseMinTokenSizeDiffers() {
+        try {
+            OptionalLong databaseMinTokenSize = checkMinTokenSize();
+            if (databaseMinTokenSize.isPresent()) {
+                logger.warn("The database setting innodb_ft_min_token_size ({}) differs from {} ({}), so searches "
+                        + "for short words may find nothing. Set both to the same value and rebuild the search data.",
+                    databaseMinTokenSize.getAsLong(), ParameterCore.DERIVATION_FULLTEXT_MIN_TOKEN_SIZE,
+                    ProcessTokens.getMinWordLength());
+            }
+        } catch (DAOException | RuntimeException e) {
+            logger.warn("Cannot read the minimum token size of the database: {}", e.getMessage());
+        }
     }
 
     /**
@@ -269,6 +310,7 @@ public class DerivationService {
      * changes.
      */
     public synchronized void startFromConfiguration() {
+        applyTokenOptions();
         applyIngestOptions();
         applyUpdateOptions();
         if (Objects.nonNull(scheduler)) {
@@ -434,6 +476,22 @@ public class DerivationService {
         for (DerivationEngine<?> engine : DerivationRegistry.getDerivations().getAllEngines()) {
             engine.getDerivation().setMetaXmlReadOptions(threads, timeoutSeconds);
         }
+    }
+
+    /**
+     * Sets the minimum length of the search tokens of processes as configured.
+     * A value that the database cannot have is replaced by the default.
+     */
+    private static void applyTokenOptions() {
+        int minTokenSize = ConfigCore.getIntParameterOrDefaultValue(
+            ParameterCore.DERIVATION_FULLTEXT_MIN_TOKEN_SIZE);
+        if (minTokenSize < 0 || minTokenSize > ProcessTokens.MAX_MIN_WORD_LENGTH) {
+            logger.warn("{}={} is not between 0 and {}, using {}",
+                ParameterCore.DERIVATION_FULLTEXT_MIN_TOKEN_SIZE, minTokenSize,
+                ProcessTokens.MAX_MIN_WORD_LENGTH, ProcessTokens.DEFAULT_MIN_WORD_LENGTH);
+            minTokenSize = ProcessTokens.DEFAULT_MIN_WORD_LENGTH;
+        }
+        ProcessTokens.setMinWordLength(minTokenSize);
     }
 
     /**

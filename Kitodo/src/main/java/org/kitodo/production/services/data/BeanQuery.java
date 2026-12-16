@@ -316,8 +316,8 @@ public class BeanQuery {
      * </pre>
      *
      * <p>
-     * If all filters are negated, {@value ProcessTokens#ALL_ROWS} is required
-     * instead, as a query with only excluded terms finds nothing.
+     * If all filters are negated, the token that every row has is required
+     * instead, see {@link ProcessTokens#getAllRowsToken()}, as a query with only excluded terms finds nothing.
      *
      * @param parts
      *            the fulltext filters entered by the user
@@ -347,7 +347,7 @@ public class BeanQuery {
         if (positive.isEmpty() && negated.isEmpty()) {
             return null;
         }
-        List<String> required = positive.isEmpty() ? List.of(ProcessTokens.ALL_ROWS) : positive;
+        List<String> required = positive.isEmpty() ? List.of(ProcessTokens.getAllRowsToken()) : positive;
         return Stream.concat(
                 required.stream().map(query -> "+" + query),
                 negated.stream().map(query -> "-" + query)

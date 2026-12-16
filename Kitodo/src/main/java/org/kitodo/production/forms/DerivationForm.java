@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.concurrent.TimeUnit;
 
 import jakarta.faces.view.ViewScoped;
@@ -31,6 +32,7 @@ import org.apache.logging.log4j.Logger;
 import org.kitodo.data.database.beans.Process;
 import org.kitodo.data.database.derivation.DerivationCounts;
 import org.kitodo.data.database.derivation.DerivationEngine;
+import org.kitodo.data.database.derivation.ProcessTokens;
 import org.kitodo.data.database.exceptions.DAOException;
 import org.kitodo.production.helper.Helper;
 import org.kitodo.production.helper.LocaleHelper;
@@ -75,6 +77,7 @@ public class DerivationForm implements Serializable {
     private List<DerivationFormRow> jobTableRows;
     private String bufferPoolWarning = "";
     private String stopwordWarning = "";
+    private String minTokenSizeWarning = "";
     private long lastRefreshNanos;
     private boolean wasBusy;
 
@@ -121,6 +124,7 @@ public class DerivationForm implements Serializable {
         jobTableRows = newRows;
         bufferPoolWarning = formBufferPoolWarning();
         stopwordWarning = formStopwordWarning();
+        minTokenSizeWarning = formMinTokenSizeWarning();
         lastRefreshNanos = System.nanoTime();
     }
 
@@ -166,6 +170,32 @@ public class DerivationForm implements Serializable {
                     : "";
         } catch (DAOException | RuntimeException e) {
             logger.warn("Cannot read the stopword setting of the database: {}", e.getMessage());
+            return "";
+        }
+    }
+
+    /**
+     * Returns a warning if the database indexes words of another minimum length
+     * than Kitodo is configured for, so that searches for short words may find
+     * nothing. It is read together with the counts.
+     *
+     * @return translated warning, or an empty string
+     */
+    public String getMinTokenSizeWarning() {
+        getRows();
+        return minTokenSizeWarning;
+    }
+
+    private static String formMinTokenSizeWarning() {
+        try {
+            OptionalLong databaseMinTokenSize = getDerivationService().checkMinTokenSize();
+            return databaseMinTokenSize.isPresent()
+                    ? Helper.getTranslation("derivation.minTokenSizeMismatch",
+                        String.valueOf(databaseMinTokenSize.getAsLong()),
+                        String.valueOf(ProcessTokens.getMinWordLength()))
+                    : "";
+        } catch (DAOException | RuntimeException e) {
+            logger.warn("Cannot read the minimum token size of the database: {}", e.getMessage());
             return "";
         }
     }

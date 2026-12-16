@@ -260,7 +260,7 @@ public class ProcessIndexDerivation implements Derivation<DerivationProcess> {
             if (!result.isFailed()) {
                 session.upsert(result.getOutput());
             } else if (Objects.isNull(session.get(DerivationProcess.class, result.getKey()))) {
-                session.insert(new DerivationProcess(result.getKey(), ProcessTokens.ALL_ROWS, null));
+                session.insert(new DerivationProcess(result.getKey(), ProcessTokens.getAllRowsToken(), null));
             }
         }
     }

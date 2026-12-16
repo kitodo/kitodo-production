@@ -53,6 +53,7 @@ public class DerivationEngineJobIT {
         // the test database is H2, which has no InnoDB buffer pool and no stopwords
         assertTrue(DerivationService.getInstance().checkBufferPool().isEmpty());
         assertTrue(DerivationService.getInstance().checkStopwords().isEmpty());
+        assertTrue(DerivationService.getInstance().checkMinTokenSize().isEmpty());
         // nor a fulltext index that needs a clean-up
         assertFalse(engine.optimizeOutputs());
     }

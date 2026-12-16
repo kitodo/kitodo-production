@@ -14,6 +14,7 @@ package org.kitodo.data.database.derivation;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
@@ -59,6 +60,29 @@ public class ProcessTokensTest {
         // a mark without a precomposed letter stays, one with a precomposed letter is composed
         assertEquals(List.of("x\u0304yz", "m\u00FCller"), ProcessTokens.splitLongWords("x\u0304yz Mu\u0308ller"));
         assertEquals("किताब", ProcessTokens.normalizeKey("कि-ताब"));
+    }
+
+    @Test
+    public void shouldApplyTheConfiguredMinimumWordLength() {
+        assertEquals("___", ProcessTokens.getAllRowsToken());
+        ProcessTokens.setMinWordLength(4);
+        try {
+            assertEquals(List.of("atlas"), ProcessTokens.splitLongWords("Map Atlas"));
+            ProcessTokens tokens = new ProcessTokens(1);
+            tokens.addWords("Map Atlas");
+            assertEquals(Set.of("atlas"), tokens.getTokenSet());
+            // the token of all rows must be long enough to be indexed
+            assertEquals("____", ProcessTokens.getAllRowsToken());
+            assertEquals("____ atlas", tokens.getTokens());
+
+            ProcessTokens.setMinWordLength(2);
+            assertEquals(List.of("ab", "map"), ProcessTokens.splitLongWords("a ab Map"));
+            assertEquals("___", ProcessTokens.getAllRowsToken());
+            assertThrows(IllegalArgumentException.class, () -> ProcessTokens.setMinWordLength(17));
+            assertThrows(IllegalArgumentException.class, () -> ProcessTokens.setMinWordLength(-1));
+        } finally {
+            ProcessTokens.setMinWordLength(ProcessTokens.DEFAULT_MIN_WORD_LENGTH);
+        }
     }
 
     @Test

@@ -44,17 +44,8 @@ public final class InnoDbStatus {
     }
 
     /**
-     * Returns whether InnoDB leaves out the words of its built-in stopword list,
-     * such as "the", "for", "with" and "und", when it builds a FULLTEXT index.
-     * These words cannot be found then. This is the case if the global setting
-     * {@code innodb_ft_enable_stopword} is on and no stopword table of the server
-     * or the user is configured. An administrator who configured a stopword table
-     * chose the stopwords deliberately.
-     *
-     * <p>
-     * The setting is read as it is now. A FULLTEXT index keeps the setting it
-     * was built with; changing it takes effect only when the index is built
-     * again.
+     * Returns whether InnoDB leaves out the words of its built-in stopword list 
+     * from the global setting {@code innodb_ft_enable_stopword}.
      *
      * @return whether the built-in stopword list is used, or empty if the
      *         database is not MariaDB or MySQL
@@ -66,6 +57,20 @@ public final class InnoDbStatus {
                 + "AND @@global.innodb_ft_server_stopword_table IS NULL "
                 + "AND @@global.innodb_ft_user_stopword_table IS NULL", null);
         return used.isPresent() ? Optional.of(used.getAsLong() != 0) : Optional.empty();
+    }
+
+    /**
+     * Returns the length of the shortest words that InnoDB puts into a FULLTEXT
+     * index, the global setting {@code innodb_ft_min_token_size}. Shorter words
+     * cannot be found.
+     *
+     * @return the length in characters, or empty if the database is not MariaDB
+     *         or MySQL
+     * @throws DAOException
+     *             if the database cannot be accessed
+     */
+    public static OptionalLong getFulltextMinTokenSize() throws DAOException {
+        return queryNumber("SELECT @@global.innodb_ft_min_token_size", null);
     }
 
     /**
@@ -82,10 +87,8 @@ public final class InnoDbStatus {
 
     /**
      * Returns the size of a table of the current database, with its indexes. The
-     * auxiliary tables of a FULLTEXT index are not included, as their size can
-     * only be read with the PROCESS privilege. The size is taken from the table
-     * statistics, which the database updates from time to time, so it is an
-     * estimate.
+     * size is taken from the table statistics, which the database updates from
+     * time to time, so it is an estimate.
      *
      * @param tableName
      *            name of the table
@@ -117,16 +120,8 @@ public final class InnoDbStatus {
     }
 
     /**
-     * Rebuilds a table and its indexes with {@code OPTIMIZE TABLE}. This is what
-     * cleans up a FULLTEXT index: when an indexed text is changed or deleted,
-     * InnoDB only notes that the old entries of the row are no longer valid, and
-     * adds the new ones. The old entries stay in the index until the table is
-     * optimized. After many changes, most of the index is such entries, and both
-     * writing and searching get slower.
-     *
-     * <p>
-     * While the table is rebuilt, it can be read, but writes wait until the end.
-     * Only call this on MariaDB or MySQL.
+     * Rebuilds a table and its indexes with {@code OPTIMIZE TABLE}. This also rebuilds 
+     * the internal FULLTEXT index for better search and update performance.
      *
      * @param tableName
      *            name of the table

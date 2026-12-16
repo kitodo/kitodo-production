@@ -22,7 +22,7 @@
 
             <!-- warnings about the database setup -->
             <h:panelGroup layout="block" styleClass="ui-messages ui-widget derivation-warnings"
-                          rendered="#{not empty DerivationForm.bufferPoolWarning or not empty DerivationForm.stopwordWarning}">
+                          rendered="#{not empty DerivationForm.bufferPoolWarning or not empty DerivationForm.stopwordWarning or not empty DerivationForm.minTokenSizeWarning}">
                 <!-- only if the database has too little memory for fast searches -->
                 <h:panelGroup layout="block" id="bufferPoolWarning" styleClass="ui-messages-warn ui-corner-all"
                               rendered="#{not empty DerivationForm.bufferPoolWarning}">
@@ -32,6 +32,11 @@
                 <h:panelGroup layout="block" id="stopwordWarning" styleClass="ui-messages-warn ui-corner-all"
                               rendered="#{not empty DerivationForm.stopwordWarning}">
                     <h:outputText styleClass="ui-messages-warn-summary" value="#{DerivationForm.stopwordWarning}"/>
+                </h:panelGroup>
+                <!-- only if the database indexes words of another minimum length than Kitodo creates -->
+                <h:panelGroup layout="block" id="minTokenSizeWarning" styleClass="ui-messages-warn ui-corner-all"
+                              rendered="#{not empty DerivationForm.minTokenSizeWarning}">
+                    <h:outputText styleClass="ui-messages-warn-summary" value="#{DerivationForm.minTokenSizeWarning}"/>
                 </h:panelGroup>
             </h:panelGroup>
 

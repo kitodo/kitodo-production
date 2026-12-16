@@ -60,8 +60,9 @@ import org.apache.logging.log4j.Logger;
  * value ({@code titledocmain_berlin}).
  *
  * <p>
- * The token {@value #ALL_ROWS}, which every row has, so that a search with
- * only negated filters can use the index: {@code +___ -berlin}.
+ * A token of underscores only, see {@link #getAllRowsToken()}, which every row
+ * has, so that a search with only negated filters can use the index:
+ * {@code +___ -berlin}.
  *
  * <p>
  * Tokens longer than {@value #MAX_TOKEN_LENGTH} characters are truncated, and
@@ -75,10 +76,16 @@ public final class ProcessTokens {
     private static final Logger logger = LogManager.getLogger(ProcessTokens.class);
 
     /**
-     * Minimum length of plain words. Matches MariaDB's default
-     * {@code innodb_ft_min_token_size}, which must not be raised.
+     * Default minimum length of plain words, which is MariaDB's default
+     * {@code innodb_ft_min_token_size}.
      */
-    public static final int MIN_WORD_LENGTH = 3;
+    public static final int DEFAULT_MIN_WORD_LENGTH = 3;
+
+    /**
+     * Largest minimum length of plain words that can be set, which is the
+     * largest value of MariaDB's {@code innodb_ft_min_token_size}.
+     */
+    public static final int MAX_MIN_WORD_LENGTH = 16;
 
     /**
      * Maximum token length in characters. This is a hard limit of MariaDB's InnoDB
@@ -95,12 +102,10 @@ public final class ProcessTokens {
     public static final int MAX_BYTES = 16_000_000;
 
     /**
-     * The token that every row has, so that a fulltext query can require it when
-     * it only excludes other tokens. It consists of underscores only, which no
-     * other token does, and it is as long as the minimum word length, so that
-     * MariaDB indexes it.
+     * Shortest form of the token that every row has, see
+     * {@link #getAllRowsToken()}.
      */
-    public static final String ALL_ROWS = "___";
+    private static final String SHORTEST_ALL_ROWS_TOKEN = "___";
 
     static final String TITLE_MARKER = "_";
     static final String REVERSED_TITLE_MARKER = "__";
@@ -118,6 +123,8 @@ public final class ProcessTokens {
     private static final String PLACE_TEXT = "text";
     private static final String PLACE_METADATA = "metadata ";
     private static final String THE_WORD_ITSELF = "";
+
+    private static volatile int minWordLength = DEFAULT_MIN_WORD_LENGTH;
 
     private final Integer processId;
     private final Set<String> tokens = new LinkedHashSet<>();
@@ -193,14 +200,59 @@ public final class ProcessTokens {
     }
 
     /**
+     * Returns the minimum length of plain words. Shorter words are neither
+     * stored as tokens nor searched for.
+     *
+     * @return the minimum length in characters
+     */
+    public static int getMinWordLength() {
+        return minWordLength;
+    }
+
+    /**
+     * Sets the minimum length of plain words. It must be the value of the
+     * setting {@code innodb_ft_min_token_size} of the database, which leaves
+     * shorter tokens out of the fulltext index. Tokens stored before keep the
+     * length they were created with, so the tokens of all processes must be
+     * derived again after a change.
+     *
+     * @param length
+     *            the minimum length in characters, from 0 to
+     *            {@value #MAX_MIN_WORD_LENGTH}
+     * @throws IllegalArgumentException
+     *             if the length is out of range
+     */
+    public static void setMinWordLength(int length) {
+        if (length < 0 || length > MAX_MIN_WORD_LENGTH) {
+            throw new IllegalArgumentException(
+                    "minimum word length must be between 0 and " + MAX_MIN_WORD_LENGTH + ": " + length);
+        }
+        minWordLength = length;
+    }
+
+    /**
+     * Returns the token that every row has, so that a fulltext query can require
+     * it when it only excludes other tokens. It consists of underscores only,
+     * which no other token does, and it is at least as long as the minimum word
+     * length, so that the database indexes it.
+     *
+     * @return the token, {@code ___} with the default minimum word length
+     */
+    public static String getAllRowsToken() {
+        int length = Math.max(SHORTEST_ALL_ROWS_TOKEN.length(), minWordLength);
+        return "_".repeat(length);
+    }
+
+    /**
      * Returns whether a word is long enough to be a plain word.
      *
      * @param word
      *            normalized word
-     * @return whether it has at least {@value #MIN_WORD_LENGTH} characters
+     * @return whether it has at least the minimum word length, see
+     *         {@link #getMinWordLength()}
      */
     public static boolean hasMinWordLength(String word) {
-        return word.codePointCount(0, word.length()) >= MIN_WORD_LENGTH;
+        return word.codePointCount(0, word.length()) >= minWordLength;
     }
 
     /**
@@ -510,7 +562,7 @@ public final class ProcessTokens {
 
     /**
      * Returns the tokens as a space-separated string of at most {@link #MAX_BYTES}
-     * bytes, starting with the token {@value #ALL_ROWS} that every row has. If the
+     * bytes, starting with the token that every row has. If the
      * tokens are too long, the last ones are left out and this is recorded as a
      * warning.
      *
@@ -520,8 +572,9 @@ public final class ProcessTokens {
         if (Objects.nonNull(joinedTokens)) {
             return joinedTokens;
         }
-        StringBuilder result = new StringBuilder(ALL_ROWS);
-        int bytes = ALL_ROWS.length();
+        String allRowsToken = getAllRowsToken();
+        StringBuilder result = new StringBuilder(allRowsToken);
+        int bytes = allRowsToken.length();
         int written = 0;
         for (String token : tokens) {
             int tokenBytes = token.getBytes(StandardCharsets.UTF_8).length + 1;

@@ -804,7 +804,16 @@ public enum ParameterCore implements ParameterInterface {
      * derivation data is missing. Users who can edit the derivation data are
      * sent to the system page in both cases. Boolean, defaults to {@code true}.
      */
-    DERIVATION_LOGIN_BLOCK_USERS(new Parameter<>("derivation.login.blockUsers", true));
+    DERIVATION_LOGIN_BLOCK_USERS(new Parameter<>("derivation.login.blockUsers", true)),
+
+    /**
+     * Length of the shortest words that are stored as search tokens of processes
+     * and searched for. It must be the value of the database setting
+     * {@code innodb_ft_min_token_size}, as the database leaves shorter words out
+     * of the fulltext index. After a change, the search data of all processes
+     * must be derived again. Integer from 0 to 16, defaults to 3.
+     */
+    DERIVATION_FULLTEXT_MIN_TOKEN_SIZE(new Parameter<>("derivation.fulltext.minTokenSize", 3));
 
     private final Parameter<?> parameter;
 
