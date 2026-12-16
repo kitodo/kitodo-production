@@ -12,6 +12,8 @@
 package org.kitodo.data.database.derived;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -114,16 +116,49 @@ public final class ProcessMetadata {
     }
 
     /**
-     * Reads the content of a meta.xml file.
+     * Reads the content of a meta.xml file, see
+     * {@link #readTextTolerantOfInvalidUtf8(Path, String, Collection)}.
      *
      * @param path
      *            path of the meta.xml file
+     * @param warnings
+     *            collection that a warning is added to if the file is not
+     *            valid UTF-8
      * @return the content of the file
      * @throws IOException
      *             if the file cannot be read
      */
-    static String readMetaXmlContent(Path path) throws IOException {
-        return Files.readString(path, StandardCharsets.UTF_8);
+    static String readMetaXmlContent(Path path, Collection<String> warnings) throws IOException {
+        return readTextTolerantOfInvalidUtf8(path, "meta.xml", warnings);
+    }
+
+    /**
+     * Reads a text file as UTF-8. If the file is not valid UTF-8, for example
+     * because it was saved in another encoding, this is recorded as a warning
+     * and the invalid bytes are replaced by the replacement character, so that
+     * the rest of the text can still be used.
+     *
+     * @param path
+     *            path of the file
+     * @param description
+     *            what the file is, for the warning
+     * @param warnings
+     *            collection that a warning is added to if the file is not
+     *            valid UTF-8
+     * @return the content of the file
+     * @throws IOException
+     *             if the file cannot be read
+     */
+    static String readTextTolerantOfInvalidUtf8(Path path, String description, Collection<String> warnings)
+            throws IOException {
+        byte[] bytes = Files.readAllBytes(path);
+        try {
+            return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
+        } catch (CharacterCodingException e) {
+            logger.debug("File is not valid UTF-8, invalid bytes are replaced: {}", path);
+            warnings.add(description + " is not valid UTF-8, invalid characters were replaced: " + path);
+            return new String(bytes, StandardCharsets.UTF_8);
+        }
     }
 
     /**
@@ -226,7 +261,7 @@ public final class ProcessMetadata {
      */
     static RulesetLabels getRulesetLabels(String file) {
         if (StringUtils.isBlank(file)) {
-            return new RulesetLabels(null, Map.of(), true);
+            return new RulesetLabels(null, Map.of(), true, List.of());
         }
         Path path = Paths.get(KitodoConfig.getParameter("directory.rulesets"), file);
         Long mtime = getModificationTime(path);
@@ -235,9 +270,10 @@ public final class ProcessMetadata {
             return cached;
         }
         Map<String, Collection<String>> labels = new ConcurrentHashMap<>();
+        List<String> warnings = new ArrayList<>();
         boolean readable = true;
         try {
-            String ruleset = Files.readString(path, StandardCharsets.UTF_8);
+            String ruleset = readTextTolerantOfInvalidUtf8(path, "ruleset", warnings);
             Matcher keys = RULESET_KEY_PATTERN.matcher(ruleset);
             while (keys.find()) {
                 String content = OPTION_PATTERN.matcher(keys.group(2)).replaceAll("");
@@ -255,7 +291,7 @@ public final class ProcessMetadata {
             logger.debug("Cannot read ruleset {}", path, e);
             readable = false;
         }
-        RulesetLabels result = new RulesetLabels(mtime, labels, readable);
+        RulesetLabels result = new RulesetLabels(mtime, labels, readable, List.copyOf(warnings));
         rulesetCache.put(path, result);
         return result;
     }

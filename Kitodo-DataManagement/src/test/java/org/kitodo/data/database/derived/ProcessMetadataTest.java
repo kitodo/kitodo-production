@@ -18,8 +18,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -54,7 +56,19 @@ public class ProcessMetadataTest {
         Path file = dataDirectory.resolve("meta.xml");
         Files.writeString(file, META_XML);
 
-        assertEquals(META_XML, ProcessMetadata.readMetaXmlContent(file));
+        List<String> warnings = new ArrayList<>();
+        assertEquals(META_XML, ProcessMetadata.readMetaXmlContent(file, warnings));
+        assertEquals(List.of(), warnings);
+    }
+
+    @Test
+    public void shouldReadFileThatIsNotValidUtf8WithWarning(@TempDir Path dataDirectory) throws Exception {
+        Path file = dataDirectory.resolve("meta.xml");
+        Files.write(file, "<label>K\u00f6ln am Rhein</label>".getBytes(StandardCharsets.ISO_8859_1));
+
+        List<String> warnings = new ArrayList<>();
+        assertEquals("<label>K\ufffdln am Rhein</label>", ProcessMetadata.readMetaXmlContent(file, warnings));
+        assertEquals(List.of("meta.xml is not valid UTF-8, invalid characters were replaced: " + file), warnings);
     }
 
     @Test

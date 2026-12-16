@@ -12,6 +12,7 @@
 package org.kitodo.data.database.derived;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -25,6 +26,10 @@ import java.util.Map;
  *            normalized labels by normalized metadata key
  * @param readable
  *            whether the ruleset file could be read
+ * @param warnings
+ *            what was noticed when the ruleset file was read, although the
+ *            labels could be read, for example that the file is not valid
+ *            UTF-8
  */
-record RulesetLabels(Long mtime, Map<String, Collection<String>> labels, boolean readable) {
+record RulesetLabels(Long mtime, Map<String, Collection<String>> labels, boolean readable, List<String> warnings) {
 }

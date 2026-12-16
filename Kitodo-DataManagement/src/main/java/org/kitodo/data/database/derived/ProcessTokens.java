@@ -509,11 +509,12 @@ public final class ProcessTokens {
             return;
         }
         try {
-            String metaXml = ProcessMetadata.readMetaXmlContent(path);
+            String metaXml = ProcessMetadata.readMetaXmlContent(path, warnings);
             if (!ProcessMetadata.containsMetadata(metaXml)) {
                 return;
             }
             RulesetLabels ruleset = ProcessMetadata.getRulesetLabels(rulesetFile);
+            warnings.addAll(ruleset.warnings());
             if (!ruleset.readable()) {
                 errors.add("cannot read ruleset " + rulesetFile + ", so metadata labels are missing");
             }
