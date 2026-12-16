@@ -720,6 +720,15 @@ public enum ParameterCore implements ParameterInterface {
      */
     DERIVED_DATA_BACKGROUND_SCHEDULE_CRON(new Parameter<>("derivedData.background.schedule.cron", "0 0 * * * *")),
 
+    /**
+     * When to optimize the stored derived data regularly, as a cron expression
+     * with six fields. Saves wait while the data is optimized. Empty means that
+     * the data is only optimized when an administrator requests it. Defaults to
+     * every Sunday at 3:00.
+     */
+    DERIVED_DATA_BACKGROUND_OPTIMIZE_SCHEDULE_CRON(
+            new Parameter<>("derivedData.background.optimize.schedule.cron", "0 0 3 * * SUN")),
+
     /*
      * How fast the background job works
      */

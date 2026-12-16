@@ -373,7 +373,8 @@ public class DerivedDataForm implements Serializable {
         }
         DerivedDataService service = getDerivedDataService();
         return service.isRunning(job) || service.isQueued(job)
-                || (job instanceof DerivationJob derivationJob && derivationJob.isFullRebuildRequested());
+                || (job instanceof DerivationJob derivationJob && (derivationJob.isFullRebuildRequested()
+                        || derivationJob.isOutputOptimizationRequested()));
     }
 
     /**
@@ -488,9 +489,33 @@ public class DerivedDataForm implements Serializable {
     }
 
     /**
+     * Cleans up the stored data of a table in the background, which makes
+     * searching and saving faster after many changes. Searches keep working
+     * meanwhile, but the database does not write to the table until the end,
+     * so saves wait. That is why this is only done on request.
+     *
+     * @param row
+     *            row of the derived data table on the system page, showing one
+     *            background job
+     */
+    public void optimizeStoredData(DerivedDataFormRow row) {
+        if (!isJobControlAllowed()) {
+            return;
+        }
+        if (getJobOfRow(row) instanceof DerivationJob derivationJob) {
+            logger.info("Optimization of {} requested by {}", derivationJob.getName(),
+                ServiceManager.getUserService().getCurrentUser().getFullName());
+            derivationJob.requestOutputOptimization();
+            getDerivedDataService().runNow(derivationJob,
+                new DerivedDataRunRequest(DerivationSpeed.FAST, DerivationScope.PENDING));
+            Helper.setMessage("derivedData.optimizeQueued");
+        }
+    }
+
+    /**
      * Cancels the running or waiting run of the job of a row. What it has derived
      * so far is kept; the rest is derived in its next scheduled run. A requested
-     * full rebuild that has not started yet is withdrawn.
+     * full rebuild or optimization that has not started yet is withdrawn.
      *
      * @param row
      *            row of the derived data table on the system page, showing one
@@ -507,6 +532,10 @@ public class DerivedDataForm implements Serializable {
         boolean cancelled = getDerivedDataService().cancelJob(job);
         if (job instanceof DerivationJob derivationJob && derivationJob.isFullRebuildRequested()) {
             derivationJob.cancelFullRebuildRequest();
+            cancelled = true;
+        }
+        if (job instanceof DerivationJob derivationJob && derivationJob.isOutputOptimizationRequested()) {
+            derivationJob.cancelOutputOptimizationRequest();
             cancelled = true;
         }
         if (cancelled) {
@@ -597,6 +626,9 @@ public class DerivedDataForm implements Serializable {
         }
         if (job instanceof DerivationJob derivationJob && derivationJob.isFullRebuildRequested()) {
             return Helper.getTranslation("derivedData.state.rebuildRequested");
+        }
+        if (job instanceof DerivationJob derivationJob && derivationJob.isOutputOptimizationRequested()) {
+            return Helper.getTranslation("derivedData.state.optimizeRequested");
         }
         return "";
     }

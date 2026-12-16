@@ -302,7 +302,7 @@ public class DerivedDataService {
                 logger.warn("The database leaves out common words such as \"the\", \"for\" or \"und\" from the "
                         + "fulltext index (innodb_ft_enable_stopword is on), so searches for them find nothing. "
                         + "Set innodb_ft_enable_stopword=OFF in the database configuration, then rebuild the "
-                        + "fulltext index with OPTIMIZE TABLE {}, or with \"Rebuild all\" in Kitodo.",
+                        + "fulltext index with OPTIMIZE TABLE {}, or with \"Optimize\" in Kitodo.",
                     getDerivedTableNames());
             }
         } catch (DAOException | RuntimeException e) {
@@ -326,10 +326,13 @@ public class DerivedDataService {
             ConfigCore.getParameterOrDefaultValue(ParameterCore.DERIVED_DATA_BACKGROUND_SCHEDULE_CRON));
         boolean atStartup = ConfigCore.getBooleanParameterOrDefaultValue(
             ParameterCore.DERIVED_DATA_BACKGROUND_RUN_AT_STARTUP);
-        List<DerivedDataJob> allJobs = createAllJobs(checkSchedule, true);
+        CronExpression optimizationSchedule = parseSchedule(ConfigCore
+                .getParameterOrDefaultValue(ParameterCore.DERIVED_DATA_BACKGROUND_OPTIMIZE_SCHEDULE_CRON));
+        List<DerivedDataJob> allJobs = createAllJobs(checkSchedule, optimizationSchedule, true);
         boolean scheduled = allJobs.stream().anyMatch(job -> Objects.nonNull(job.getSchedule()));
-        logger.info("Background job for derived data: check at startup {}, regular checks {}",
-            atStartup ? "on" : "off", scheduled ? "on" : "off");
+        logger.info("Background job for derived data: check at startup {}, regular checks {}, regular "
+                + "optimization {}",
+            atStartup ? "on" : "off", scheduled ? "on" : "off", Objects.nonNull(optimizationSchedule) ? "on" : "off");
         if (!configuredStartBackgroundImmediately && !scheduled) {
             logger.warn("Derived data of changes of more than {} rows is only updated when an administrator "
                     + "starts a check, as there are no regular checks "
@@ -454,7 +457,7 @@ public class DerivedDataService {
      */
     public synchronized List<DerivedDataJob> getJobs() {
         if (jobs.isEmpty() && Objects.isNull(scheduler)) {
-            jobs = createAllJobs(null, false);
+            jobs = createAllJobs(null, null, false);
         }
         return jobs;
     }
@@ -533,11 +536,15 @@ public class DerivedDataService {
      * @param checkSchedule
      *            schedule for all derivations, or {@code null} for jobs
      *            without schedule
+     * @param optimizationSchedule
+     *            when the jobs clean up the storage of the derived data, or
+     *            {@code null} to do so only on request
      * @param withOwnSchedules
      *            whether to read the schedules of single derivations from the
      *            configuration
      */
-    private List<DerivedDataJob> createAllJobs(CronExpression checkSchedule, boolean withOwnSchedules) {
+    private List<DerivedDataJob> createAllJobs(CronExpression checkSchedule, CronExpression optimizationSchedule,
+            boolean withOwnSchedules) {
         List<DerivedDataJob> allJobs = new ArrayList<>();
         for (DerivationEngine<?> engine : DerivedDataRegistry.getDerivations().getAllEngines()) {
             CronExpression schedule = checkSchedule;
@@ -546,7 +553,7 @@ public class DerivedDataService {
             if (StringUtils.isNotBlank(ownSchedule)) {
                 schedule = parseSchedule(ownSchedule);
             }
-            allJobs.add(new DerivationJob(engine, schedule));
+            allJobs.add(new DerivationJob(engine, schedule, optimizationSchedule));
         }
         allJobs.addAll(additionalJobs);
         return allJobs;
@@ -636,7 +643,33 @@ public class DerivedDataService {
                     updateIdlePhase();
                 }, createTriggerFor(job));
             }
+            if (job instanceof DerivationJob derivationJob
+                    && Objects.nonNull(derivationJob.getOutputOptimizationSchedule())) {
+                taskScheduler.schedule(() -> {
+                    logger.info("Scheduled optimization of {}", job.getName());
+                    derivationJob.requestOutputOptimization();
+                    runJob(job, DerivedDataRunRequest.PENDING_CHANGES);
+                    updateIdlePhase();
+                }, createOutputOptimizationTriggerFor(derivationJob));
+            }
         }
+    }
+
+    /**
+     * Returns a trigger for the schedule on which a job cleans up the storage
+     * of the derived data. As for the checks, the next time is computed when
+     * the previous run has ended. It is not shown on the derived data tab,
+     * which shows the next check.
+     */
+    private static Trigger createOutputOptimizationTriggerFor(DerivationJob job) {
+        CronExpression schedule = job.getOutputOptimizationSchedule();
+        return triggerContext -> {
+            ZonedDateTime next = schedule.next(ZonedDateTime.now());
+            if (Objects.nonNull(next)) {
+                logger.debug("Next optimization of {} at {}", job.getName(), next.toLocalDateTime().withNano(0));
+            }
+            return Objects.nonNull(next) ? next.toInstant() : null;
+        };
     }
 
     /**
@@ -664,8 +697,9 @@ public class DerivedDataService {
     }
 
     /**
-     * Parses a cron schedule. An empty schedule means no regular runs. An invalid
-     * schedule is logged, and then there are no regular runs either.
+     * Parses a cron schedule, for the checks or for the optimization. An empty
+     * schedule means no regular runs. An invalid schedule is logged, and then
+     * there are no regular runs either.
      *
      * @param expression
      *            cron expression from the configuration
@@ -678,7 +712,7 @@ public class DerivedDataService {
         try {
             return CronExpression.parse(expression.trim());
         } catch (IllegalArgumentException e) {
-            logger.error("Invalid cron expression \"{}\" ({}). The derived data is not checked regularly.",
+            logger.error("Invalid cron expression \"{}\" ({}). The schedule for the derived data is ignored.",
                 expression, e.getMessage());
             return null;
         }

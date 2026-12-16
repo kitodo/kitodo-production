@@ -53,8 +53,23 @@ public class DerivationJobIT {
         // the test database is H2, which has no InnoDB buffer pool and no stopwords
         assertTrue(DerivedDataService.getInstance().checkBufferPool().isEmpty());
         assertTrue(DerivedDataService.getInstance().checkStopwords().isEmpty());
-        // nor a fulltext index that needs a clean-up after a full rebuild
+        // nor a fulltext index that needs a clean-up
         assertFalse(engine.optimizeOutputs());
+    }
+
+    @Test
+    public void shouldOptimizeOutputsOnlyOnRequest() throws Exception {
+        DerivationJob job = new DerivationJob(engine, null);
+        assertFalse(job.isOutputOptimizationRequested());
+
+        job.requestOutputOptimization();
+        assertTrue(job.isOutputOptimizationRequested());
+        job.cancelOutputOptimizationRequest();
+        assertFalse(job.isOutputOptimizationRequested());
+
+        job.requestOutputOptimization();
+        job.run(new DerivedDataJobContext(500, 100, 1, 60));
+        assertFalse(job.isOutputOptimizationRequested(), "the run must take the request");
     }
 
     @Test

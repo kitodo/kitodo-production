@@ -80,6 +80,17 @@
                                                    icon="ui-icon-alert"/>
                                     </p:menuitem>
                                 </p:splitButton>
+                                <!-- only on request, as saves wait while the stored data is optimized -->
+                                <p:commandButton id="optimize"
+                                                 value="#{msgs['derivedData.optimize']}"
+                                                 action="#{DerivedDataForm.optimizeStoredData(row)}"
+                                                 rendered="#{row.table and not DerivedDataForm.isJobBusy(row)}"
+                                                 update="@form :notifications"
+                                                 styleClass="indexing-button secondary">
+                                    <p:confirm header="#{msgs['derivedData.optimize']}"
+                                               message="#{msgs['derivedData.optimizeConfirm']}"
+                                               icon="ui-icon-alert"/>
+                                </p:commandButton>
                                 <p:commandButton id="toggleSpeed"
                                                  value="#{DerivedDataForm.toggleSpeedLabel}"
                                                  action="#{DerivedDataForm.toggleSpeed(row)}"

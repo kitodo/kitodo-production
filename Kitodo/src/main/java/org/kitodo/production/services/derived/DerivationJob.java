@@ -26,8 +26,7 @@ import org.springframework.scheduling.support.CronExpression;
 
 /**
  * Keeps the derived data of one derivation up to date. Each run has up to seven
- * phases, and a full rebuild lets the derivation tidy up the storage of its
- * outputs before the first and after phase 3.
+ * phases.
  *
  * <p>
  * 1. Missing data: derive the sources that have not been derived yet, so that
@@ -71,14 +70,13 @@ import org.springframework.scheduling.support.CronExpression;
  * are derived in the next run.
  *
  * <p>
- * A full rebuild cleans up the fulltext indexes of the output tables twice,
- * see {@link DerivationEngine#optimizeOutputs()}. A fulltext index
- * keeps the old entries of every changed row, which makes the index larger,
- * and writing and searching slower. The first clean-up, before the sources are
- * marked, removes the entries left by the changes since the last rebuild, so
- * that the rebuild itself is not slowed down by them. The second, when all
- * sources are derived, removes the entries left by the rebuild. Saves wait
- * meanwhile. If the run is cancelled, the second clean-up is left out.
+ * If an optimization was requested, the run first lets the derivation clean
+ * up the storage of its outputs, see
+ * {@link DerivationEngine#optimizeOutputs()}. A fulltext index keeps the old
+ * entries of every changed row, which makes the index larger, and writing and
+ * searching slower, for example after a full rebuild. As saves of the sources
+ * wait during the clean-up, it is only done when an administrator requests
+ * it, or on a schedule of its own, if one is configured.
  */
 public class DerivationJob implements DerivedDataJob {
     private static final Logger logger = LogManager.getLogger(DerivationJob.class);
@@ -100,7 +98,9 @@ public class DerivationJob implements DerivedDataJob {
 
     private final DerivationEngine<?> engine;
     private final CronExpression schedule;
+    private final CronExpression outputOptimizationSchedule;
     private final AtomicBoolean fullRebuildRequested = new AtomicBoolean();
+    private final AtomicBoolean outputOptimizationRequested = new AtomicBoolean();
 
     /**
      * Creates a job for the derived data of a derivation.
@@ -111,8 +111,26 @@ public class DerivationJob implements DerivedDataJob {
      *            when to check again after startup, or {@code null}
      */
     public DerivationJob(DerivationEngine<?> engine, CronExpression schedule) {
+        this(engine, schedule, null);
+    }
+
+    /**
+     * Creates a job for the derived data of a derivation, which also cleans
+     * up the storage of the derived data regularly.
+     *
+     * @param engine
+     *            engine of the derivation
+     * @param schedule
+     *            when to check again after startup, or {@code null}
+     * @param outputOptimizationSchedule
+     *            when to clean up the storage of the derived data, or
+     *            {@code null} to do so only on request
+     */
+    public DerivationJob(DerivationEngine<?> engine, CronExpression schedule,
+            CronExpression outputOptimizationSchedule) {
         this.engine = engine;
         this.schedule = schedule;
+        this.outputOptimizationSchedule = outputOptimizationSchedule;
     }
 
     @Override
@@ -158,12 +176,48 @@ public class DerivationJob implements DerivedDataJob {
         return fullRebuildRequested.get();
     }
 
+    /**
+     * Returns when the job cleans up the storage of the derived data, see
+     * {@link #requestOutputOptimization()}.
+     *
+     * @return the schedule, or {@code null} if it is only done on request
+     */
+    public CronExpression getOutputOptimizationSchedule() {
+        return outputOptimizationSchedule;
+    }
+
+    /**
+     * Requests that the next run cleans up the storage of the derived data.
+     */
+    public void requestOutputOptimization() {
+        outputOptimizationRequested.set(true);
+    }
+
+    /**
+     * Withdraws a requested clean-up of the storage that has not started yet.
+     */
+    public void cancelOutputOptimizationRequest() {
+        outputOptimizationRequested.set(false);
+    }
+
+    /**
+     * Returns whether a clean-up of the storage was requested, but has not
+     * started yet.
+     *
+     * @return whether an optimization is pending
+     */
+    public boolean isOutputOptimizationRequested() {
+        return outputOptimizationRequested.get();
+    }
+
     @Override
     public void run(DerivedDataJobContext context) throws InterruptedException {
-        final boolean fullRebuild = fullRebuildRequested.getAndSet(false);
-        if (fullRebuild) {
+        if (outputOptimizationRequested.getAndSet(false)) {
             context.setCurrentStep("optimizeOutputs");
             optimizeOutputs();
+        }
+        final boolean fullRebuild = fullRebuildRequested.getAndSet(false);
+        if (fullRebuild) {
             context.setCurrentStep("markStale");
             try {
                 long marked = engine.markAllStale();
@@ -179,10 +233,6 @@ public class DerivationJob implements DerivedDataJob {
         deriveAll(engine::getOutdatedKeys, engine::derive, context);
         context.setCurrentStep("stale");
         deriveAll(engine::getStaleKeys, engine::derive, context);
-        if (fullRebuild) {
-            context.setCurrentStep("optimizeOutputs");
-            optimizeOutputs();
-        }
         if (context.getScope() != DerivationScope.FULL_CHECK) {
             return;
         }
@@ -218,20 +268,21 @@ public class DerivationJob implements DerivedDataJob {
     }
 
     /**
-     * Lets the derivation tidy up the storage of its outputs before or after a
-     * full rebuild. If this fails, the rebuild only gets slower, so the run
-     * goes on.
+     * Lets the derivation clean up the storage of its outputs. If this fails,
+     * the storage only stays as slow as it was, so the run goes on.
      */
     private void optimizeOutputs() {
         final long start = System.nanoTime();
         try {
             if (engine.optimizeOutputs()) {
-                logger.info("Rebuild of {}: storage cleaned up in {} s", getName(),
+                logger.info("Optimization of {}: storage cleaned up in {} s", getName(),
                     TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - start));
+            } else {
+                logger.info("Optimization of {}: the storage of the derived data needs no clean-up", getName());
             }
         } catch (DAOException | RuntimeException e) {
-            logger.warn("Rebuild of {}: cannot clean up the storage of the derived data. With a fulltext index, "
-                    + "writing and searching get slower with each rebuild until its table is optimized "
+            logger.warn("Optimization of {}: cannot clean up the storage of the derived data. With a fulltext "
+                    + "index, writing and searching get slower with each change until its table is optimized "
                     + "(OPTIMIZE TABLE).",
                 getName(), e);
         }
