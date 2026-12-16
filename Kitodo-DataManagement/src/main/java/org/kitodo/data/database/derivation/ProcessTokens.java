@@ -114,14 +114,10 @@ public final class ProcessTokens {
     private static final Pattern WHITESPACE = Pattern.compile("[\\s\\p{Z}\\p{Cc}]+");
     private static final Pattern NOT_WORD_CHARACTER = Pattern.compile("[^\\p{L}\\p{M}\\p{N}]");
 
-
-
     private static final String PLACE_TITLE = "title";
     private static final String PLACE_TEXT = "text";
     private static final String PLACE_METADATA = "metadata ";
     private static final String THE_WORD_ITSELF = "";
-
-
 
     private final Integer processId;
     private final Set<String> tokens = new LinkedHashSet<>();
