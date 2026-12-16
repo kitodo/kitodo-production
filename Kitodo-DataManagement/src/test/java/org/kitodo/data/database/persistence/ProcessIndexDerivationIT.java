@@ -31,6 +31,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.hibernate.Hibernate;
 import org.hibernate.Session;
 import org.hibernate.StatelessSession;
 import org.hibernate.Transaction;
@@ -353,6 +354,29 @@ public class ProcessIndexDerivationIT {
         assertEquals(1234L, getMetaXmlMtime(104));
         assertEquals("word", getTokens(104));
         assertEquals(1, engine.getProblems(0, 10).size());
+    }
+
+    @Test
+    public void shouldSaveUninitializedDetachedProxy() throws Exception {
+        ProcessDAO processDAO = new ProcessDAO();
+        Process process = new Process();
+        process.setTitle("Proxy_Process");
+        processDAO.save(process);
+        try {
+            Process proxy;
+            try (Session session = HibernateUtil.getSession()) {
+                proxy = session.getReference(Process.class, process.getId());
+            }
+            assertFalse(Hibernate.isInitialized(proxy));
+
+            // what removing a bean asks for
+            assertEquals(Process.class, DerivedDataChangeDetector.getEntityClassWithoutInitializing(proxy));
+            assertFalse(Hibernate.isInitialized(proxy), "the proxy must not be initialized to get its class");
+            processDAO.save(proxy);
+            assertTrue(getTokens(process.getId()).contains("_proxy"));
+        } finally {
+            processDAO.remove(process);
+        }
     }
 
     @Test

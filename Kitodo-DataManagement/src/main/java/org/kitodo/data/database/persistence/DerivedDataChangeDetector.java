@@ -30,6 +30,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.hibernate.Hibernate;
 import org.hibernate.StatelessSession;
+import org.hibernate.proxy.HibernateProxy;
 import org.kitodo.data.database.beans.BaseBean;
 import org.kitodo.data.database.derived.Derivation;
 import org.kitodo.data.database.derived.DerivationDependency;
@@ -111,7 +112,7 @@ final class DerivedDataChangeDetector {
             return NONE;
         }
         List<?> list = new ArrayList<>(objects);
-        Class<?> entityClass = Hibernate.getClass(list.get(0));
+        Class<?> entityClass = getEntityClassWithoutInitializing(list.get(0));
         DerivedDataChangeDetector detector = createForEntityClass(entityClass, list, getEntityIds(list));
         detector.readDependencyValuesBefore(false);
         return detector;
@@ -317,6 +318,23 @@ final class DerivedDataChangeDetector {
             }
         }
         return rows;
+    }
+
+    /**
+     * Returns the entity class of a bean, which may be a Hibernate proxy. An
+     * uninitialized proxy is not initialized for this, as it may be detached
+     * from its session. {@code Hibernate.getClass()} needs the session in 
+     * that case. 
+     *
+     * @param bean
+     *            entity or proxy of an entity
+     * @return the entity class
+     */
+    static Class<?> getEntityClassWithoutInitializing(Object bean) {
+        if (bean instanceof HibernateProxy proxy && proxy.getHibernateLazyInitializer().isUninitialized()) {
+            return proxy.getHibernateLazyInitializer().getPersistentClass();
+        }
+        return Hibernate.getClass(bean);
     }
 
     /**
