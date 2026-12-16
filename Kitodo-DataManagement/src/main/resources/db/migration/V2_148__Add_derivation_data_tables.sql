@@ -27,7 +27,7 @@ CREATE TABLE derivation_state (
   PRIMARY KEY (derivation_type, source_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE INDEX idx_derivation_state_status_version ON derivation_state (derivation_type, status, version);
+CREATE INDEX idx_derivation_state_status ON derivation_state (derivation_type, status);
 CREATE INDEX idx_derivation_state_stale ON derivation_state (derivation_type, stale);
 CREATE INDEX idx_derivation_state_version ON derivation_state (derivation_type, version);
 CREATE INDEX idx_derivation_state_warning ON derivation_state (derivation_type, warning(1));

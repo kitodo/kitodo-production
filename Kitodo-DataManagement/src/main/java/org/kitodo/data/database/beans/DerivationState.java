@@ -39,7 +39,7 @@ import org.kitodo.data.database.enums.DerivationType;
  */
 @Entity
 @Table(name = "derivation_state", indexes = {
-    @Index(name = "idx_derivation_state_status_version", columnList = "derivation_type, status, version"),
+    @Index(name = "idx_derivation_state_status", columnList = "derivation_type, status"),
     @Index(name = "idx_derivation_state_stale", columnList = "derivation_type, stale"),
     @Index(name = "idx_derivation_state_version", columnList = "derivation_type, version"),
     @Index(name = "idx_derivation_state_warning", columnList = "derivation_type, warning") })
