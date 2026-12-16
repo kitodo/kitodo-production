@@ -16,6 +16,8 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -136,8 +138,8 @@ public class ProcessIndexDerivationTest {
     }
 
     @Test
-    public void shouldFindChangedMetaXmlFiles() throws Exception {
-        ExternalChangeCheck check = ProcessIndexDerivation.findChangedMetaXmlFiles(createStoredMtimes(1L, 2L, null, 2L),
+    public void shouldFindChangedProcessMetadatas() throws Exception {
+        ExternalChangeCheck check = ProcessIndexDerivation.findChangedProcessMetadatas(createStoredMtimes(1L, 2L, null, 2L),
             processId -> processId == 3 ? null : 2L, 2, 10);
 
         assertEquals(List.of(1), check.changedKeys());
@@ -147,11 +149,27 @@ public class ProcessIndexDerivationTest {
     }
 
     @Test
-    public void shouldSkipMetaXmlFilesThatTakeTooLongToCheck() throws Exception {
+    public void shouldSkipProcessMetadatasThatCannotBeAccessed() throws Exception {
+        ExternalChangeCheck check = ProcessIndexDerivation.findChangedProcessMetadatas(createStoredMtimes(1L, 2L, null, 2L),
+            processId -> {
+                if (processId == 1) {
+                    return 2L;
+                }
+                throw new UncheckedIOException(new IOException("drive not available"));
+            }, 2, 10);
+
+        assertEquals(List.of(1), check.changedKeys());
+        assertEquals(1, check.checked());
+        assertEquals(3, check.skipped());
+        assertEquals(4, check.lastKey());
+    }
+
+    @Test
+    public void shouldSkipProcessMetadatasThatTakeTooLongToCheck() throws Exception {
         CountDownLatch release = new CountDownLatch(1);
         long start = System.nanoTime();
         // two parts: [1, 2] hangs on ID 2, [3, 4] finishes
-        ExternalChangeCheck check = ProcessIndexDerivation.findChangedMetaXmlFiles(createStoredMtimes(1L, 1L, 1L, 2L),
+        ExternalChangeCheck check = ProcessIndexDerivation.findChangedProcessMetadatas(createStoredMtimes(1L, 1L, 1L, 2L),
             processId -> {
                 if (processId == 2) {
                     // simulates a network drive that does not respond

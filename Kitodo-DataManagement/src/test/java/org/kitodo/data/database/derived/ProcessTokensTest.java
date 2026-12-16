@@ -166,13 +166,6 @@ public class ProcessTokensTest {
     }
 
     @Test
-    public void shouldDecodeXmlEntities() {
-        assertEquals("Müller & Söhne <1900> \"x\" 'y' é",
-            ProcessTokens.decodeXml("Müller &amp; Söhne &lt;1900&gt; &quot;x&quot; &apos;y&apos; &#233;"));
-        assertEquals("&unknown; &#xZZ;", ProcessTokens.decodeXml("&unknown; &#xZZ;"));
-    }
-
-    @Test
     public void shouldHaveNoProblemsForNormalTokens() {
         ProcessTokens tokens = new ProcessTokens(1);
         tokens.addTitle("PineSeve_313539383");

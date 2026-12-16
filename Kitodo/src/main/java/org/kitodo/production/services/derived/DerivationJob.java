@@ -290,8 +290,8 @@ public class DerivationJob implements DerivedDataJob {
     /**
      * Derives the sources again whose external data has changed, as found by
      * the derivation, chunk by chunk. Sources that the derivation could not
-     * check in time, for example because a network drive does not respond,
-     * are checked again in the next run.
+     * check, for example because a network drive is not available or does not
+     * respond in time, are checked again in the next run.
      */
     private void deriveSourcesWithChangedExternalData(DerivedDataJobContext context) throws InterruptedException {
         int afterId = 0;
@@ -309,9 +309,9 @@ public class DerivationJob implements DerivedDataJob {
                 return;
             }
             if (check.skipped() > 0) {
-                logger.warn("Rebuild of {}: checking the external data after ID {} took longer than {} s;"
-                        + " {} sources were skipped and are checked again in the next run",
-                    getName(), afterId, context.getCheckTimeoutSeconds(), check.skipped());
+                logger.warn("Rebuild of {}: the external data of {} sources after ID {} could not be accessed"
+                        + " or checked within {} s; they were skipped and are checked again in the next run",
+                    getName(), check.skipped(), afterId, context.getCheckTimeoutSeconds());
             }
             context.addChecked(check.checked());
             context.pauseForLoadLimit(start);

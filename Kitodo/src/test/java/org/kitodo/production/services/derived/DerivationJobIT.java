@@ -30,7 +30,7 @@ import org.kitodo.data.database.beans.DerivationState;
 import org.kitodo.data.database.beans.DerivedProcessIndex;
 import org.kitodo.data.database.beans.Process;
 import org.kitodo.data.database.derived.DerivationEngine;
-import org.kitodo.data.database.derived.ProcessTokens;
+import org.kitodo.data.database.derived.ProcessMetadata;
 import org.kitodo.data.database.enums.DerivationStatus;
 import org.kitodo.production.services.ServiceManager;
 
@@ -101,9 +101,9 @@ public class DerivationJobIT {
     @Test
     public void shouldDeriveRowWithMissingMetaXmlOnlyWhenTheFileAppears() throws Exception {
         List<Integer> processIds = ServiceManager.getProcessService().getAll().stream().map(Process::getId).toList();
-        int withoutFileId = processIds.stream().filter(id -> !Files.exists(ProcessTokens.getMetaXmlPath(id)))
+        int withoutFileId = processIds.stream().filter(id -> !Files.exists(ProcessMetadata.getMetaXmlPath(id)))
                 .findFirst().orElseThrow();
-        Path metaXml = ProcessTokens.getMetaXmlPath(withoutFileId);
+        Path metaXml = ProcessMetadata.getMetaXmlPath(withoutFileId);
         boolean directoryCreated = !Files.exists(metaXml.getParent());
         new DerivationJob(engine, null).run(new DerivedDataJobContext(500, 100, 1, 60));
         try {

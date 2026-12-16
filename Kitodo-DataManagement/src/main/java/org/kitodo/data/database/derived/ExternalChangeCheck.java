@@ -23,7 +23,8 @@ import java.util.List;
  * @param checked
  *            number of sources that were checked
  * @param skipped
- *            number of sources that could not be checked in time
+ *            number of sources that could not be checked, because their
+ *            external data could not be accessed, or not in time
  * @param lastKey
  *            greatest key of the chunk, after which the check continues
  */

@@ -11,6 +11,8 @@
 
 package org.kitodo.data.database.derived;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -292,9 +294,23 @@ public class ProcessIndexDerivation implements Derivation<DerivedProcessIndex> {
         if (storedMtimes.isEmpty()) {
             return null;
         }
-        return findChangedMetaXmlFiles(storedMtimes,
-            processId -> ProcessTokens.getModificationTime(ProcessTokens.getMetaXmlPath(processId)), threads,
+        return findChangedProcessMetadatas(storedMtimes, ProcessIndexDerivation::readMetaXmlModificationTime, threads,
             timeoutSeconds);
+    }
+
+    /**
+     * Reads the current modification time of the meta.xml file of a process.
+     *
+     * @return the modification time, or {@code null} if there is no file
+     * @throws UncheckedIOException
+     *             if it cannot be determined whether there is a file
+     */
+    private static Long readMetaXmlModificationTime(Integer processId) {
+        try {
+            return ProcessMetadata.getMetaXmlModificationTime(processId);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     /**
@@ -334,39 +350,44 @@ public class ProcessIndexDerivation implements Derivation<DerivedProcessIndex> {
      * whose time differs from the stored one. Waits at most the given time,
      * for example because the drive does not respond: the processes not
      * checked by then are counted as skipped, and the waiting threads are
-     * abandoned, as blocked file access cannot be interrupted.
+     * abandoned, as blocked file access cannot be interrupted. A process whose
+     * file cannot be accessed is counted as skipped, too, and not as changed,
+     * as nothing is known about its file.
      *
      * @param storedMtimes
      *            stored modification times by process ID, in ascending order
      *            of the IDs
      * @param mtimeReader
      *            reads the current modification time of the meta.xml file of
-     *            a process
+     *            a process, returns {@code null} if there is no file, and
+     *            throws an {@link UncheckedIOException} if the file cannot be
+     *            accessed
      * @param threads
      *            number of threads
      * @param timeoutSeconds
      *            time limit for all processes
      * @return the changed processes, and how many were skipped
      */
-    static ExternalChangeCheck findChangedMetaXmlFiles(Map<Integer, Long> storedMtimes,
+    static ExternalChangeCheck findChangedProcessMetadatas(Map<Integer, Long> storedMtimes,
             Function<Integer, Long> mtimeReader, int threads, int timeoutSeconds) throws InterruptedException {
         List<Map.Entry<Integer, Long>> rows = new ArrayList<>(storedMtimes.entrySet());
         int partSize = (rows.size() + threads - 1) / threads;
         ExecutorService executor = newDaemonThreadPool(Math.min(threads, rows.size()), "DerivedData-check");
         try {
-            List<Future<List<Integer>>> parts = new ArrayList<>();
+            List<Future<ExternalChangeCheck>> parts = new ArrayList<>();
             for (int from = 0; from < rows.size(); from += partSize) {
                 List<Map.Entry<Integer, Long>> part = rows.subList(from, Math.min(rows.size(), from + partSize));
-                parts.add(executor.submit(() -> part.stream()
-                        .filter(row -> !Objects.equals(row.getValue(), mtimeReader.apply(row.getKey())))
-                        .map(Map.Entry::getKey).toList()));
+                parts.add(executor.submit(() -> findChangedProcessMetadatasOfPart(part, mtimeReader)));
             }
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
             List<Integer> changed = new ArrayList<>();
             int skipped = 0;
             for (int i = 0; i < parts.size(); i++) {
                 try {
-                    changed.addAll(parts.get(i).get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS));
+                    ExternalChangeCheck part = parts.get(i).get(Math.max(0, deadline - System.nanoTime()),
+                        TimeUnit.NANOSECONDS);
+                    changed.addAll(part.changedKeys());
+                    skipped += part.skipped();
                 } catch (TimeoutException e) {
                     skipped += Math.min(partSize, rows.size() - i * partSize);
                 } catch (ExecutionException e) {
@@ -377,6 +398,28 @@ public class ProcessIndexDerivation implements Derivation<DerivedProcessIndex> {
         } finally {
             executor.shutdownNow();
         }
+    }
+
+    /**
+     * Compares the stored modification times of one part of the processes with
+     * the current ones. Processes whose file cannot be accessed are skipped.
+     */
+    private static ExternalChangeCheck findChangedProcessMetadatasOfPart(List<Map.Entry<Integer, Long>> part,
+            Function<Integer, Long> mtimeReader) {
+        List<Integer> changed = new ArrayList<>();
+        int skipped = 0;
+        for (Map.Entry<Integer, Long> row : part) {
+            try {
+                if (!Objects.equals(row.getValue(), mtimeReader.apply(row.getKey()))) {
+                    changed.add(row.getKey());
+                }
+            } catch (UncheckedIOException e) {
+                logger.debug("Cannot check the meta.xml file of process {} for changes: {}", row.getKey(),
+                    String.valueOf(e.getCause()));
+                skipped++;
+            }
+        }
+        return new ExternalChangeCheck(changed, part.size() - skipped, skipped, part.get(part.size() - 1).getKey());
     }
 
     /**

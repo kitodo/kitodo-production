@@ -12,15 +12,13 @@
 package org.kitodo.data.database.derived;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -28,14 +26,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.kitodo.config.KitodoConfig;
 
 /**
  * Builds the search tokens of a process for the column
@@ -136,22 +130,14 @@ public final class ProcessTokens {
     private static final Pattern WHITESPACE = Pattern.compile("[\\s\\p{Z}\\p{Cc}]+");
     private static final Pattern NOT_LETTER_OR_DIGIT = Pattern.compile("[^\\p{L}\\p{N}]");
 
-    private static final String ANY_METADATA_MARKER = "mdWrap";
-    private static final Pattern METADATA_SECTIONS_PATTERN = Pattern
-            .compile("<mets:dmdSec.*?o(?: (?:xmlns|version)\\S+)*?>(.*?)</kitodo:k", Pattern.DOTALL);
-    private static final Pattern METADATA_PATTERN = Pattern.compile("name=\"([^\"]+)\">([^<]*)<", Pattern.DOTALL);
-    private static final Pattern RULESET_KEY_PATTERN = Pattern.compile("key id=\"([^\"]+)\"[^>]*>(.*?)</key>",
-        Pattern.DOTALL);
-    private static final Pattern RULESET_LABEL_PATTERN = Pattern.compile("<label[^>]*>([^<]+)", Pattern.DOTALL);
-    private static final Pattern OPTION_PATTERN = Pattern.compile("<option [^>]*>.*?</option>", Pattern.DOTALL);
-    private static final Pattern XML_ENTITY_PATTERN = Pattern.compile("&(#x[0-9a-fA-F]+|#[0-9]+|[a-z]+);");
+
 
     private static final String PLACE_TITLE = "title";
     private static final String PLACE_TEXT = "text";
     private static final String PLACE_METADATA = "metadata ";
     private static final String THE_WORD_ITSELF = "";
 
-    private static final Map<Path, RulesetLabels> rulesetCache = new ConcurrentHashMap<>();
+
 
     private final Integer processId;
     private final Set<String> tokens = new LinkedHashSet<>();
@@ -182,12 +168,15 @@ public final class ProcessTokens {
 
     /**
      * Creates the search tokens of a process. The meta.xml file and the ruleset are
-     * read from disk. If they cannot be read, the tokens are created without
-     * metadata.
+     * read from disk. If the process has no meta.xml file, or if the files
+     * cannot be read, the tokens are created without metadata.
      *
      * @param source
      *            data of the process
      * @return the tokens
+     * @throws UncheckedIOException
+     *             if it cannot be determined whether the process has a meta.xml
+     *             file, for example because the data directory is not available
      */
     public static ProcessTokens of(ProcessTokenSource source) {
         ProcessTokens result = new ProcessTokens(source.id());
@@ -209,34 +198,6 @@ public final class ProcessTokens {
             result.addMetadataFromFile(source.rulesetFile());
         }
         return result;
-    }
-
-    /**
-     * Returns the path of the meta.xml file of a process.
-     *
-     * @param processId
-     *            ID of the process
-     * @return path of the meta.xml file
-     */
-    public static Path getMetaXmlPath(Integer processId) {
-        return Paths.get(KitodoConfig.getKitodoDataDirectory(), processId.toString(), "meta.xml");
-    }
-
-    /**
-     * Returns the last modification time of a file in milliseconds since the epoch,
-     * or {@code null} if the file does not exist or cannot be read. This works the
-     * same way on all operating systems.
-     *
-     * @param path
-     *            file to check
-     * @return modification time, or {@code null}
-     */
-    public static Long getModificationTime(Path path) {
-        try {
-            return Files.getLastModifiedTime(path).toMillis();
-        } catch (IOException e) {
-            return null;
-        }
     }
 
     /**
@@ -513,40 +474,53 @@ public final class ProcessTokens {
 
     /**
      * Adds the tokens of the metadata in the meta.xml file of the process, with
-     * the labels of the keys from the ruleset. Errors reading the files are
-     * recorded, not thrown.
+     * the labels of the keys from the ruleset. Errors reading the content of
+     * the files are recorded, not thrown.
+     *
+     * @throws UncheckedIOException
+     *             if it cannot be determined whether there is a meta.xml file.
+     *             Tokens without metadata would then replace those of a process
+     *             that has metadata.
      */
     private void addMetadataFromFile(String rulesetFile) {
-        Path path = null;
+        Path path;
         try {
-            path = getMetaXmlPath(processId);
+            path = ProcessMetadata.getMetaXmlPath(processId);
+        } catch (RuntimeException e) {
+            // not a temporary problem, for example the data directory is not configured
+            logger.debug("Cannot locate metadata file of process {}", processId, e);
+            errors.add("cannot read meta.xml: " + e.getClass().getSimpleName() + " " + e.getMessage());
+            return;
+        }
+        try {
             // read the time stamp before the file, so a concurrent change is
             // detected later
-            metaXmlMtime = getModificationTime(path);
-            if (Objects.isNull(metaXmlMtime)) {
-                // a warning, not an error: the check for changed files derives the row
-                // again when the file appears
-                logger.debug("No metadata file for process {}: {}", processId, path);
-                warnings.add("no meta.xml file: " + path);
+            metaXmlMtime = ProcessMetadata.getMetaXmlModificationTime(processId);
+        } catch (IOException e) {
+            logger.debug("Cannot access metadata file of process {}: {}", processId, e.toString());
+            throw new UncheckedIOException("cannot access meta.xml " + path + ": " + e.getClass().getSimpleName() + " "
+                    + e.getMessage(), e);
+        }
+        if (Objects.isNull(metaXmlMtime)) {
+            // a warning, not an error: the check for changed files derives the row
+            // again when the file appears
+            logger.debug("No metadata file for process {}: {}", processId, path);
+            warnings.add("no meta.xml file: " + path);
+            return;
+        }
+        try {
+            String metaXml = ProcessMetadata.readMetaXmlContent(path);
+            if (!ProcessMetadata.containsMetadata(metaXml)) {
                 return;
             }
-            String metaXml = Files.readString(path, StandardCharsets.UTF_8);
-            if (!metaXml.contains(ANY_METADATA_MARKER)) {
-                return;
-            }
-            RulesetLabels ruleset = getRulesetLabels(rulesetFile);
+            RulesetLabels ruleset = ProcessMetadata.getRulesetLabels(rulesetFile);
             if (!ruleset.readable()) {
                 errors.add("cannot read ruleset " + rulesetFile + ", so metadata labels are missing");
             }
             Map<String, Collection<String>> labels = ruleset.labels();
-            Matcher sections = METADATA_SECTIONS_PATTERN.matcher(metaXml);
-            while (sections.find()) {
-                Matcher entries = METADATA_PATTERN.matcher(sections.group(1));
-                while (entries.find()) {
-                    String key = decodeXml(entries.group(1));
-                    addMetadata(key, decodeXml(entries.group(2)),
-                        labels.getOrDefault(normalizeKey(key), Collections.emptyList()));
-                }
+            for (Map.Entry<String, String> entry : ProcessMetadata.parseMetadataEntries(metaXml)) {
+                addMetadata(entry.getKey(), entry.getValue(),
+                    labels.getOrDefault(normalizeKey(entry.getKey()), Collections.emptyList()));
             }
         } catch (IOException | RuntimeException e) {
             logger.debug("Cannot read metadata of process {} from {}", processId, path, e);
@@ -673,87 +647,5 @@ public final class ProcessTokens {
      */
     private static String reverseWord(String word) {
         return new StringBuilder(word).reverse().toString();
-    }
-
-    /**
-     * Decodes the five predefined XML entities and numeric character references.
-     */
-    static String decodeXml(String text) {
-        if (!text.contains("&")) {
-            return text;
-        }
-        Matcher matcher = XML_ENTITY_PATTERN.matcher(text);
-        StringBuilder result = new StringBuilder();
-        while (matcher.find()) {
-            String entity = matcher.group(1);
-            String replacement = switch (entity) {
-                case "amp" -> "&";
-                case "lt" -> "<";
-                case "gt" -> ">";
-                case "quot" -> "\"";
-                case "apos" -> "'";
-                default -> decodeNumericReference(entity, matcher.group());
-            };
-            matcher.appendReplacement(result, Matcher.quoteReplacement(replacement));
-        }
-        matcher.appendTail(result);
-        return result.toString();
-    }
-
-    /**
-     * Decodes a numeric character reference such as {@code #228} or
-     * {@code #xE4}; returns the original text if it is not a valid one.
-     */
-    private static String decodeNumericReference(String entity, String original) {
-        try {
-            if (entity.startsWith("#x")) {
-                return Character.toString(Integer.parseInt(entity.substring(2), 16));
-            } else if (entity.startsWith("#")) {
-                return Character.toString(Integer.parseInt(entity.substring(1)));
-            }
-        } catch (IllegalArgumentException e) {
-            // not a valid code point, keep as is
-        }
-        return original;
-    }
-
-    /**
-     * Returns the labels of the ruleset keys, normalized like keys. The result is
-     * cached and reloaded when the ruleset file changes.
-     */
-    private static RulesetLabels getRulesetLabels(String file) {
-        if (StringUtils.isBlank(file)) {
-            return new RulesetLabels(null, Collections.emptyMap(), true);
-        }
-        Path path = Paths.get(KitodoConfig.getParameter("directory.rulesets"), file);
-        Long mtime = getModificationTime(path);
-        RulesetLabels cached = rulesetCache.get(path);
-        if (Objects.nonNull(cached) && Objects.equals(cached.mtime(), mtime)) {
-            return cached;
-        }
-        Map<String, Collection<String>> labels = new ConcurrentHashMap<>();
-        boolean readable = true;
-        try {
-            String ruleset = Files.readString(path, StandardCharsets.UTF_8);
-            Matcher keys = RULESET_KEY_PATTERN.matcher(ruleset);
-            while (keys.find()) {
-                String content = OPTION_PATTERN.matcher(keys.group(2)).replaceAll("");
-                Matcher labelMatcher = RULESET_LABEL_PATTERN.matcher(content);
-                Set<String> keyLabels = new HashSet<>();
-                while (labelMatcher.find()) {
-                    String label = normalizeKey(decodeXml(labelMatcher.group(1)));
-                    if (!label.isEmpty()) {
-                        keyLabels.add(label);
-                    }
-                }
-                labels.put(normalizeKey(decodeXml(keys.group(1))), keyLabels);
-            }
-        } catch (IOException | RuntimeException e) {
-            logger.debug("Cannot read ruleset {}", path, e);
-            readable = false;
-        }
-        RulesetLabels result = new RulesetLabels(mtime, labels, readable);
-        rulesetCache.put(path, result);
-        return result;
     }
 }
