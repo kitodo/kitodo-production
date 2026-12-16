@@ -234,14 +234,7 @@ public class DerivationEngine<O> {
                     results.size() - current.size(), results.size(), getName());
             }
             if (!current.isEmpty()) {
-                writeInTransaction(session -> {
-                    derivation.storeOutputs(current, session);
-                    for (DerivationResult<O> result : current) {
-                        if (!result.isFailed() || markFailed(session, result) == 0) {
-                            session.upsert(new DerivationState(getTypeId(), derivation.getCurrentVersion(), result));
-                        }
-                    }
-                });
+                current = storeIsolated(current);
             }
             for (DerivationResult<O> result : current) {
                 writeOrder.recordWrite(result.getKey(), readSequence);
@@ -253,6 +246,61 @@ public class DerivationEngine<O> {
             changeListener.accept(this);
         }
         return current;
+    }
+
+    /**
+     * Stores results in one transaction. If that fails, they are stored one by
+     * one, each in its own transaction, so that a source whose result cannot
+     * be stored, for example because its output is too large for the
+     * database, does not keep the other sources of its chunk from being
+     * stored. Such a source is stored as failed, with the error of the storage,
+     * and keeps the output of its last successful derivation.
+     *
+     * @return the results as stored, meaning the provided results, with a failed 
+     *         result in place of each one that could not be stored
+     * @throws DAOException
+     *             if a source cannot even be stored as failed. Then the storage
+     *             does not work at all, and nothing more is tried.
+     */
+    private List<DerivationResult<O>> storeIsolated(List<DerivationResult<O>> results) throws DAOException {
+        try {
+            storeInOneTransaction(results);
+            return results;
+        } catch (DAOException | RuntimeException chunkFailure) {
+            logger.debug("Storing {} data of {} sources failed, storing them one by one", getName(), results.size(),
+                chunkFailure);
+        }
+        List<DerivationResult<O>> stored = new ArrayList<>(results.size());
+        for (DerivationResult<O> result : results) {
+            try {
+                storeInOneTransaction(List.of(result));
+                stored.add(result);
+            } catch (DAOException | RuntimeException e) {
+                if (result.isFailed()) {
+                    throw e;
+                }
+                Throwable cause = e instanceof DAOException && Objects.nonNull(e.getCause()) ? e.getCause() : e;
+                DerivationResult<O> failed = DerivationResult.failed(result.getKey(),
+                    "cannot store derived data: " + DerivationResult.describeException(cause));
+                storeInOneTransaction(List.of(failed));
+                stored.add(failed);
+            }
+        }
+        return stored;
+    }
+
+    /**
+     * Stores the outputs and states of results in one transaction.
+     */
+    private void storeInOneTransaction(List<DerivationResult<O>> results) throws DAOException {
+        writeInTransaction(session -> {
+            derivation.storeOutputs(results, session);
+            for (DerivationResult<O> result : results) {
+                if (!result.isFailed() || markFailed(session, result) == 0) {
+                    session.upsert(new DerivationState(getTypeId(), derivation.getCurrentVersion(), result));
+                }
+            }
+        });
     }
 
     /**
@@ -272,8 +320,10 @@ public class DerivationEngine<O> {
      * Computes the results for a chunk of keys. If the derivation fails for
      * the chunk with an unexpected error, the sources are derived one by one,
      * so that only the sources that cause the error are stored as failed.
-     * Errors of the storage are not isolated, as they are not caused by a
-     * source, and neither is an interruption.
+     * Errors of reading the sources from the storage are not isolated, as
+     * they are not caused by a source, and neither is an interruption. Errors
+     * of storing the results are isolated when they are stored, see
+     * {@link #storeIsolated(List)}.
      */
     private List<DerivationResult<O>> computeIsolated(List<Integer> chunk)
             throws DAOException, InterruptedException {

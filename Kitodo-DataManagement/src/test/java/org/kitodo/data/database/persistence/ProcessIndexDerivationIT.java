@@ -356,6 +356,49 @@ public class ProcessIndexDerivationIT {
     }
 
     @Test
+    public void shouldIsolateRowsThatCannotBeStored() throws Exception {
+        ProcessDAO processDAO = new ProcessDAO();
+        List<Process> processes = new ArrayList<>();
+        for (String title : List.of("First_Process", "Unstorable_Process", "Third_Process")) {
+            Process process = new Process();
+            process.setTitle(title);
+            processDAO.save(process);
+            processes.add(process);
+        }
+        Integer unstorableId = processes.get(1).getId();
+        engine.removeDerivedData(List.of(processes.get(0).getId(), processes.get(2).getId()));
+        // a storage that rejects the new row of one process, like a database that it is too large for
+        DerivationEngine<DerivedProcessIndex> rejecting = createEngine(new ProcessIndexDerivation() {
+            @Override
+            public void storeOutputs(List<DerivationResult<DerivedProcessIndex>> results, StatelessSession session) {
+                if (results.stream().anyMatch(result -> result.getKey().equals(unstorableId) && !result.isFailed())) {
+                    throw new IllegalStateException("row too large");
+                }
+                super.storeOutputs(results, session);
+            }
+        });
+        try {
+            rejecting.derive(processes.stream().map(Process::getId).toList());
+
+            DerivationState unstorable = engine.getState(unstorableId);
+            assertEquals(DerivationStatus.FAILED, unstorable.getStatus());
+            assertEquals("cannot store derived data: IllegalStateException: row too large", unstorable.getError());
+            // the row derived when the process was saved keeps its data
+            assertTrue(getTokens(unstorableId).contains("_unstorable"));
+            // the other processes of the chunk are stored; in this module they are degraded, as the
+            // metadata directory is not configured
+            assertEquals(DerivationStatus.DEGRADED, engine.getState(processes.get(0).getId()).getStatus());
+            assertTrue(getTokens(processes.get(0).getId()).contains("_first"));
+            assertEquals(DerivationStatus.DEGRADED, engine.getState(processes.get(2).getId()).getStatus());
+            assertTrue(getTokens(processes.get(2).getId()).contains("_third"));
+        } finally {
+            for (Process process : processes) {
+                processDAO.remove(process);
+            }
+        }
+    }
+
+    @Test
     public void shouldIsolateFailingRows() throws Exception {
         ProcessDAO processDAO = new ProcessDAO();
         List<Process> processes = new ArrayList<>();
