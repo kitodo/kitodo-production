@@ -115,7 +115,7 @@ public class DerivationForm implements Serializable {
                 logger.error("Cannot count the rows of {}", job.getName(), e);
                 counts = null;
             }
-            newRows.add(new DerivationFormRow(i, Helper.getTranslation("derivation.derivation." + engine.getName()),
+            newRows.add(new DerivationFormRow(i, Helper.getTranslation("derivation.type." + engine.getName()),
                     counts, problems));
         }
         jobTableRows = newRows;
