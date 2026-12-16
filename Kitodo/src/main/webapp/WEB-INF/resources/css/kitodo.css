@@ -4646,14 +4646,33 @@ System page
     line-height: 1.5;
 }
 
-#derivationTable {
-    border-collapse: collapse;
+/* each row is a flex container, so that its cells wrap if the window is too narrow */
+#derivationTable,
+#derivationTable tbody {
+    display: block;
+}
+
+#derivationTable tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
 }
 
 #derivationTable td {
     padding: 8px 16px;
-    vertical-align: middle;
     white-space: nowrap;
+}
+
+#derivationTable .derivation-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+/* the gap separates the buttons */
+#derivationTable .derivation-buttons .indexing-button {
+    margin: 0;
 }
 
 #derivationTable .derivation-state {
@@ -4664,11 +4683,6 @@ System page
 
 #derivationTable td:first-child {
     padding-left: 0;
-}
-
-/* only between the buttons, not between a split button and its own menu button */
-#derivationTable .indexing-button + .indexing-button {
-    margin-left: 8px;
 }
 
 .derivation-problems {

@@ -41,7 +41,8 @@
                     <tr>
                         <td>#{row.label}</td>
                         <td>
-                            <h:panelGroup rendered="#{DerivationForm.jobControlAllowed}">
+                            <h:panelGroup layout="block" styleClass="derivation-buttons"
+                                          rendered="#{DerivationForm.jobControlAllowed}">
                                 <!-- the button works fast; its menu offers fast and slow, scheduled runs are always slow -->
                                 <p:splitButton id="checkNow"
                                                value="#{msgs['derivation.checkNow']}"
@@ -94,7 +95,7 @@
                                 <p:commandButton id="toggleSpeed"
                                                  value="#{DerivationForm.toggleSpeedLabel}"
                                                  action="#{DerivationForm.toggleSpeed(row)}"
-                                                 rendered="#{DerivationForm.isJobRunning(row)}"
+                                                 rendered="#{DerivationForm.isSpeedSwitchable(row)}"
                                                  update="@form"
                                                  styleClass="indexing-button secondary"/>
                                 <p:commandButton id="cancel"

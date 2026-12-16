@@ -70,6 +70,7 @@ public class DerivationForm implements Serializable {
      */
     private static final long COUNT_INTERVAL_SECONDS = 10;
     private static final String CHANGED_EXTERNAL_STEP = "changedExternal";
+    private static final String OPTIMIZE_STEP = "optimizeOutputs";
 
     private List<DerivationFormRow> jobTableRows;
     private String bufferPoolWarning = "";
@@ -482,7 +483,7 @@ public class DerivationForm implements Serializable {
      */
     public void toggleSpeed(DerivationFormRow row) {
         EngineDerivationJob job = getJobOfRow(row);
-        if (!isJobControlAllowed() || Objects.isNull(job)) {
+        if (!isJobControlAllowed() || Objects.isNull(job) || !isSpeedSwitchable(row)) {
             return;
         }
         DerivationSpeed newSpeed = isCurrentRunFast() ? DerivationSpeed.SLOW : DerivationSpeed.FAST;
@@ -498,9 +499,22 @@ public class DerivationForm implements Serializable {
      *            row of the derivation data table
      * @return whether it is running
      */
-    public boolean isJobRunning(DerivationFormRow row) {
+    private boolean isJobRunning(DerivationFormRow row) {
         EngineDerivationJob job = getJobOfRow(row);
         return Objects.nonNull(job) && getDerivationService().isRunning(job);
+    }
+
+    /**
+     * Returns whether the speed of the job of a row can be switched: while it
+     * is running, except during the optimization, which has no pauses.
+     *
+     * @param row
+     *            row of the derivation data table
+     * @return whether the button that switches the speed is shown
+     */
+    public boolean isSpeedSwitchable(DerivationFormRow row) {
+        DerivationJobContext context = getDerivationService().getCurrentJobContext();
+        return isJobRunning(row) && Objects.nonNull(context) && !OPTIMIZE_STEP.equals(context.getCurrentStep());
     }
 
     /**
@@ -530,6 +544,10 @@ public class DerivationForm implements Serializable {
         DerivationJobContext context = service.getCurrentJobContext();
         if (service.isRunning(job) && Objects.nonNull(context)) {
             String step = getStepText(context.getCurrentStep());
+            if (OPTIMIZE_STEP.equals(context.getCurrentStep())) {
+                // the optimization has no pauses, so there is no speed to show
+                return step;
+            }
             String speedText = Helper.getTranslation(isCurrentRunFast() ? "derivation.state.fast"
                     : "derivation.state.slow");
             /* the counts of the table show how far the other steps are; only the check for changed external
