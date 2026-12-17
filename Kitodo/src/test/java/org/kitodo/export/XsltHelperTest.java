@@ -11,7 +11,6 @@
 
 package org.kitodo.export;
 
-import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -30,7 +29,8 @@ import javax.xml.transform.stream.StreamSource;
 import org.apache.commons.io.FileUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.xmlunit.matchers.CompareMatcher;
+import org.xmlunit.builder.DiffBuilder;
+import org.xmlunit.diff.Diff;
 
 public class XsltHelperTest {
 
@@ -44,16 +44,15 @@ public class XsltHelperTest {
     public void shouldTransformKitodoToMods() throws Exception {
         final String path = "src/test/resources/";
 
-        ByteArrayOutputStream outputStream = XsltHelper.transformXmlByXslt(
-            new StreamSource(path + "metadata/metadataFiles/" + META_XML), URI.create(path + "xslt/kitodo2mods.xsl"));
+        String actual;
+        try (ByteArrayOutputStream outputStream = XsltHelper.transformXmlByXslt(
+            new StreamSource(path + "metadata/metadataFiles/" + META_XML), URI.create(path + "xslt/kitodo2mods.xsl"))) {
+            actual = outputStream.toString();
+        }
 
-        File expected = new File(path + "metsFromKitodo.xml");
-        File result = new File(path + "mets.xml");
-        FileUtils.writeStringToFile(result, outputStream.toString(), StandardCharsets.UTF_8);
-
-        assertThat(result, CompareMatcher.isIdenticalTo(expected).ignoreWhitespace());
-
-        FileUtils.deleteQuietly(result);
+        String expected = FileUtils.readFileToString(new File(path + "metsFromKitodo.xml"), StandardCharsets.UTF_8);
+        Diff diff = DiffBuilder.compare(expected).withTest(actual).ignoreWhitespace().build();
+        assertFalse(diff.hasDifferences());
     }
 
     @Test

@@ -17,9 +17,8 @@ import static com.xebialabs.restito.semantics.Action.ok;
 import static com.xebialabs.restito.semantics.Action.stringContent;
 import static com.xebialabs.restito.semantics.Condition.get;
 import static com.xebialabs.restito.semantics.Condition.parameter;
-import static org.hamcrest.CoreMatchers.instanceOf;
-import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import com.xebialabs.restito.server.StubServer;
@@ -78,7 +77,7 @@ public class QueryURLImportTest {
         QueryURLImport queryURLImport = new QueryURLImport();
         DataRecord importRecord = queryURLImport.getFullRecordById(dataImport, RECORD_ID);
         assertNotNull(importRecord);
-        assertThat("Original data of data record has wrong class!", importRecord.getOriginalData(), instanceOf(String.class));
+        assertInstanceOf(String.class, importRecord.getOriginalData(), "Original data of data record has wrong class!");
         Document xmlDocument = parseInputStreamToDocument((String) importRecord.getOriginalData());
         NodeList recordIdentifierNodeList = xmlDocument.getElementsByTagName(RECORD_IDENTIFIER);
         assertEquals(1, recordIdentifierNodeList.getLength(), "Wrong number of record identifiers found!");
