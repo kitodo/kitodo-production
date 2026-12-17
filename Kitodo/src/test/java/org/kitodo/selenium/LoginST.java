@@ -81,7 +81,7 @@ public class LoginST extends BaseTestSelenium {
         Browser.getDriver().executeScript("$('input[name=\"_csrf\"]').val('abc');");
 
         // fail at logging in
-        loginPage.performLoginAsAdmin();
+        loginPage.submitLogin(ServiceManager.getUserService().getById(1), MockDatabase.DEFAULT_USER_PASSWORD);
 
         // make sure we are still at the login page
         await().ignoreExceptions().pollDelay(100, TimeUnit.MILLISECONDS).atMost(5, TimeUnit.SECONDS)
