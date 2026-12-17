@@ -517,6 +517,12 @@ public enum ParameterCore implements ParameterInterface {
      */
     EXPORT_ENRICH_LABELS(new Parameter<>("exportEnrichLabels", false)),
 
+    /**
+     * Whether to enrich calendar-generated issues during export with month and
+     * day information from the parent year process, defaults to {@code false}.
+     */
+    EXPORT_ENRICH_CALENDAR_ISSUES(new Parameter<>("exportEnrichCalendarIssues", false)),
+
     /*
      * REMOTE SERVICES
      *
