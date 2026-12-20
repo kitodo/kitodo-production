@@ -15,12 +15,14 @@ import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -33,7 +35,10 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.kitodo.MockDatabase;
 import org.kitodo.config.ConfigCore;
+import org.kitodo.data.database.beans.Authority;
+import org.kitodo.data.database.beans.Client;
 import org.kitodo.data.database.beans.Process;
+import org.kitodo.data.database.beans.Role;
 import org.kitodo.data.database.beans.User;
 import org.kitodo.data.database.exceptions.DAOException;
 import org.kitodo.production.services.ServiceManager;
@@ -57,6 +62,7 @@ public class MetadataST extends BaseTestSelenium {
     private static final String TEST_SIMPLE_METADATA_FILE = "testSimpleMetadata.xml";
     private static final String TEST_RENAME_MEDIA_FILE = "testRenameMediaMeta.xml";
     private static final String TEST_LINK_PAGE_TO_NEXT_DIVISION_MEDIA_FILE = "testLinkPageToNextDivisionMeta.xml";
+    private static final String MEDIA_MOVER_ROLE_TITLE = "Media mover";
     private static int mediaReferencesProcessId = -1;
     private static int metadataLockProcessId = -1;
     private static int parentProcessId = -1;
@@ -135,6 +141,7 @@ public class MetadataST extends BaseTestSelenium {
         prepareCreateStructureAndDragNDropProcess();
         prepareCreateStructureProcess();
         prepareLinkPageToNextDivision();
+        addMediaMoverRoleToFirstUser();
     }
 
     /**
@@ -373,6 +380,38 @@ public class MetadataST extends BaseTestSelenium {
             "Bild 1, Seite -",
             "Second thumbnail has wrong overlay after drag'n'drop action"
         );
+    }
+
+    /**
+     * Verifies that media cannot be moved via drag'n'drop in the gallery or the structure tree when the user lacks
+     * the 'moveMedia' permission.
+     * @throws Exception when page navigation fails
+     */
+    @Test
+    public void disableDragAndDropWithoutMoveMediaPermissionTest() throws Exception {
+        Role mediaMoverRole = removeMediaMoverRoleFromFirstUser();
+        try {
+            login(KOWAL_USER);
+            Pages.getProcessesPage().goTo().editMetadata(MockDatabase.DRAG_N_DROP_TEST_PROCESS_TITLE);
+            WebElement thumbnail = Browser.getDriver()
+                    .findElement(By.id("imagePreviewForm:unstructuredMediaList:0:unstructuredMediaPanel"));
+            // wait longer than the 100 ms debounce of 'makeDragAndDroppable' in metadataeditor_gallery_drag_drop.js
+            await().ignoreExceptions().pollDelay(500, TimeUnit.MILLISECONDS).atMost(3, TimeUnit.SECONDS)
+                    .until(thumbnail::isDisplayed);
+            String thumbnailClasses = thumbnail.getAttribute("class");
+            assertNotNull(thumbnailClasses, "Thumbnail should have class attribute");
+            assertFalse(thumbnailClasses.contains("ui-draggable"),
+                    "Thumbnail should not be draggable without 'moveMedia' permission");
+            WebElement treeNode = Browser.getDriver().findElement(By.cssSelector("#logicalTree .ui-treenode-content"));
+            String treeNodeClasses = treeNode.getAttribute("class");
+            assertNotNull(treeNodeClasses, "TreeNode should have class attribute");
+            assertFalse(treeNodeClasses.contains("ui-draggable"),
+                    "Structure tree node should not be draggable without 'moveMedia' permission");
+        } finally {
+            User user = ServiceManager.getUserService().getByLogin(KOWAL_USER);
+            user.getRoles().add(mediaMoverRole);
+            ServiceManager.getUserService().save(user);
+        }
     }
 
     /**
@@ -1261,5 +1300,31 @@ public class MetadataST extends BaseTestSelenium {
         xmlContent = xmlContent.replaceAll(FIRST_CHILD_ID, String.valueOf(firstChildId));
         xmlContent = xmlContent.replaceAll(SECOND_CHILD_ID, String.valueOf(secondChildId));
         Files.write(metaXml, xmlContent.getBytes());
+    }
+
+    private static void addMediaMoverRoleToFirstUser() throws DAOException {
+        String moveMediaAuthority = "moveMedia";
+        String clientAssignable = "_clientAssignable";
+        ServiceManager.getAuthorityService().save(new Authority(moveMediaAuthority + clientAssignable));
+        Client firstClient = ServiceManager.getClientService().getById(1);
+        Role mediaMoverRole = new Role();
+        mediaMoverRole.setTitle(MEDIA_MOVER_ROLE_TITLE);
+        mediaMoverRole.setClient(firstClient);
+        Authority mediaMoverAuthority = ServiceManager.getAuthorityService().getByTitle(moveMediaAuthority + clientAssignable);
+        List<Authority> mediaMoverAuthorities = Collections.singletonList(mediaMoverAuthority);
+        mediaMoverRole.setAuthorities(mediaMoverAuthorities);
+
+        ServiceManager.getRoleService().save(mediaMoverRole);
+        User user = ServiceManager.getUserService().getByLogin(KOWAL_USER);
+        user.getRoles().add(mediaMoverRole);
+        ServiceManager.getUserService().save(user);
+    }
+
+    private static Role removeMediaMoverRoleFromFirstUser() throws DAOException {
+        User user = ServiceManager.getUserService().getByLogin(KOWAL_USER);
+        Role role = user.getRoles().stream().filter(r -> MEDIA_MOVER_ROLE_TITLE.equals(r.getTitle())).findFirst().orElseThrow();
+        user.getRoles().remove(role);
+        ServiceManager.getUserService().save(user);
+        return role;
     }
 }
