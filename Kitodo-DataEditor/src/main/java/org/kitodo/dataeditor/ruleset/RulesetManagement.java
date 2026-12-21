@@ -339,7 +339,7 @@ public class RulesetManagement implements RulesetManagementInterface {
 
     @Override
     public boolean isAlwaysShowingForKey(String keyId) {
-        Optional<Setting> optionalSetting = ruleset.getSettings().parallelStream()
+        Optional<Setting> optionalSetting = ruleset.getSettings().stream()
                 .filter(setting -> setting.getKey().equals(keyId)).findAny();
         if (optionalSetting.isPresent()) {
             return optionalSetting.get().isAlwaysShowing();
