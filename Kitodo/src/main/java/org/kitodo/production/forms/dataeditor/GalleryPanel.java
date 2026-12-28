@@ -205,6 +205,10 @@ public class GalleryPanel {
      * remoteCommand "triggerOnPageDrop", see gallery.xhtml.
      */
     public void onPageDrop() {
+        if (!ServiceManager.getSecurityAccessService().hasAuthorityToMoveMedia()) {
+            logger.warn("Unable to call 'pageDrop' event listener without 'moveMedia' permission!");
+            return;
+        }
         FacesContext context = FacesContext.getCurrentInstance();
         Map<String,String> params = context.getExternalContext().getRequestParameterMap();
         String dragId = params.get("dragId");
