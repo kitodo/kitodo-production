@@ -155,7 +155,7 @@
             <permit key="LastName"/>
         </restriction>
 
-        <restriction division="Monograph" unspecified="forbidden">
+        <restriction division="Monograph" unspecified="unrestricted">
             <permit division="Monograph"/>
             <permit key="TitleDocMain" minOccurs="1"/>
             <permit key="TitleDocMainShort" minOccurs="1"/>

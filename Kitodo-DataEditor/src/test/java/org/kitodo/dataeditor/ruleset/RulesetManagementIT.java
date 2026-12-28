@@ -907,6 +907,29 @@ public class RulesetManagementIT {
     }
 
     /**
+     * This test verifies that existing metadata with a key that is forbidden by
+     * an "unspecified forbidden" rule is still displayed, but limited to zero occurs at maximum.
+     * This is necessary to create validation errors, when unspecified metadata is present.
+     */
+    @Test
+    public void testUnspecifiedForbiddenRulesLimitExistingDataOfForbiddenKeys() throws IOException {
+        RulesetManagement underTest = new RulesetManagement();
+        underTest.load(new File("src/test/resources/testUnspecifiedForbiddenRulesRestrictKeys.xml"));
+        StructuralElementViewInterface sevi = underTest.getStructuralElementView(BOOK, "", ENGL);
+
+        List<MetadataViewWithValuesInterface> mvwviList = sevi.getSortedVisibleMetadata(
+                Arrays.asList(newMetadataEntry("allowed", "value"), newMetadataEntry("notAllowed", "value")),
+                Collections.emptyList());
+        assertTrue(ids(mvwviList).contains("notAllowed"));
+        assertEquals(0, getSmvi(mvwviList, "notAllowed").getMaxOccurs());
+        assertEquals(Integer.MAX_VALUE, getSmvi(mvwviList, "allowed").getMaxOccurs());
+
+        Collection<MetadataViewInterface> mviColl = sevi.getAddableMetadata(Collections.emptyList(),
+                Collections.emptyList());
+        assertFalse(ids(mviColl).contains("notAllowed"));
+    }
+
+    /**
      * This test verifies that unspecified forbidden rules restrict the allowed
      * options.
      */

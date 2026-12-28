@@ -145,18 +145,28 @@ public class Rule {
     }
 
     /**
-     * Returns a permit rule for a key.
+     * Returns a permit rule for a key. If this rule forbids unspecified
+     * elements and the key is not explicitly permitted, the rule is
+     * returned with maxOccurs = 0.
      *
      * @param keyId
      *            key for which a permit rule is to be returned
      * @return permit rule for the key
      */
     Rule getRuleForKey(String keyId, boolean division) {
-        Rule permitRuleForKey = optionalRestrictivePermit.isPresent()
-                ? new Rule(ruleset,
-                        optionalRestrictivePermit.get().getPermits().parallelStream()
-                                .filter(rule -> keyId.equals(rule.getKey().orElse(null))).findAny())
-                : new Rule(ruleset, Optional.empty());
+        Optional<RestrictivePermit> permitForKey = Optional.empty();
+        if (optionalRestrictivePermit.isPresent()) {
+            RestrictivePermit restrictivePermit = optionalRestrictivePermit.get();
+            permitForKey = restrictivePermit.getPermits().parallelStream()
+                    .filter(rule -> keyId.equals(rule.getKey().orElse(null))).findAny();
+            if (permitForKey.isEmpty() && restrictivePermit.getUnspecified().equals(Unspecified.FORBIDDEN)) {
+                RestrictivePermit forbiddingPermit = new RestrictivePermit();
+                forbiddingPermit.setKey(Optional.of(keyId));
+                forbiddingPermit.setMaxOccurs(0);
+                permitForKey = Optional.of(forbiddingPermit);
+            }
+        }
+        Rule permitRuleForKey = new Rule(ruleset, permitForKey);
         if (division) {
             permitRuleForKey.merge(ruleset.getRuleForKey(keyId));
         }
