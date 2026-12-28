@@ -172,12 +172,12 @@ public class Ruleset {
      * @return the division, if there is one
      */
     public Optional<Division> getDivision(String id) {
-        Optional<Division> optionalDivision = declaration.getDivisions().parallelStream()
+        Optional<Division> optionalDivision = declaration.getDivisions().stream()
                 .filter(division -> division.getId().equals(id)).findFirst();
         if (optionalDivision.isPresent()) {
             return optionalDivision;
         } else {
-            return this.getDivisions().parallelStream().flatMap(division -> division.getDivisions().parallelStream())
+            return this.getDivisions().stream().flatMap(division -> division.getDivisions().stream())
                     .filter(division -> division.getId().equals(id)).findFirst();
         }
     }
@@ -190,7 +190,7 @@ public class Ruleset {
      * @return the restriction rule if there is one
      */
     public Optional<RestrictivePermit> getDivisionRestriction(String division) {
-        return restrictions.parallelStream()
+        return restrictions.stream()
                 .filter(restriction -> division.equals(restriction.getDivision().orElse(null)))
                 .findFirst();
     }
@@ -272,7 +272,7 @@ public class Ruleset {
      * @return a key, if any
      */
     public Optional<Key> getKey(String keyId) {
-        return declaration.getKeys().parallelStream().filter(key -> keyId.equals(key.getId())).findAny();
+        return declaration.getKeys().stream().filter(key -> keyId.equals(key.getId())).findAny();
     }
 
     /**
@@ -283,7 +283,7 @@ public class Ruleset {
      * @return the restriction on a key, if any
      */
     public Optional<RestrictivePermit> getKeyRestriction(String keyId) {
-        return restrictions.parallelStream().filter(restriction -> keyId.equals(restriction.getKey().orElse(null)))
+        return restrictions.stream().filter(restriction -> keyId.equals(restriction.getKey().orElse(null)))
                 .findAny();
     }
 
@@ -329,7 +329,7 @@ public class Ruleset {
      *            labels for the key if it is not defined
      */
     private static void defineKey(List<Key> keys, String id, Type type, Label... labels) {
-        Optional<Key> definition = keys.parallelStream().filter(key -> key.getId().equalsIgnoreCase(id)).findAny();
+        Optional<Key> definition = keys.stream().filter(key -> key.getId().equalsIgnoreCase(id)).findAny();
         Key key;
         if (definition.isPresent()) {
             key = definition.get();

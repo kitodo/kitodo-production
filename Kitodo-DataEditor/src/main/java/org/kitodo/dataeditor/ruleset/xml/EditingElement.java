@@ -42,7 +42,7 @@ class EditingElement {
      * @return an optional object of type AcquisitionStage
      */
     Optional<AcquisitionStage> getAcquisitionStage(String name) {
-        return acquisitionStages.parallelStream().filter(acquisitionStage -> name.equals(acquisitionStage.getName()))
+        return acquisitionStages.stream().filter(acquisitionStage -> name.equals(acquisitionStage.getName()))
                 .findFirst();
     }
 
