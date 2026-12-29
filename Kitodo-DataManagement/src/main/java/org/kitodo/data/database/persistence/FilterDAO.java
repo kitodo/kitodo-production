@@ -41,12 +41,6 @@ public class FilterDAO extends BaseDAO<Filter> {
     }
 
     @Override
-    public List<Filter> getAllNotIndexed(int offset, int size) throws DAOException {
-        return retrieveObjects("FROM Filter WHERE indexAction = 'INDEX' OR indexAction IS NULL ORDER BY id ASC", offset,
-                size);
-    }
-
-    @Override
     public void remove(Integer filterId) throws DAOException {
         removeObject(Filter.class, filterId);
     }

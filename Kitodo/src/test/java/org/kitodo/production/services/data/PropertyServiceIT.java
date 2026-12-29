@@ -34,14 +34,12 @@ public class PropertyServiceIT {
 
     @BeforeAll
     public static void prepareDatabase() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
         MockDatabase.setUpAwaitility();
     }
 
     @AfterAll
     public static void cleanDatabase() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 

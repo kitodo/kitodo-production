@@ -52,7 +52,6 @@ public class ProjectServiceIT {
 
     @BeforeAll
     public static void prepareDatabase() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
         MockDatabase.setUpAwaitility();
         User userOne = ServiceManager.getUserService().getById(1);
@@ -65,7 +64,6 @@ public class ProjectServiceIT {
 
     @AfterAll
     public static void cleanDatabase() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 

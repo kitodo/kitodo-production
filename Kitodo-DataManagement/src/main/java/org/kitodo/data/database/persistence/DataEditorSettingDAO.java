@@ -38,11 +38,6 @@ public class DataEditorSettingDAO extends BaseDAO<DataEditorSetting> {
     }
 
     @Override
-    public List<DataEditorSetting> getAllNotIndexed(int offset, int size) {
-        throw new UnsupportedOperationException();
-    }
-
-    @Override
     public void remove(Integer dataEditorSettingId) throws DAOException {
         removeObject(DataEditorSetting.class, dataEditorSettingId);
     }

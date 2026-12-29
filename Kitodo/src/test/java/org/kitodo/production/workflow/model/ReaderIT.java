@@ -35,7 +35,6 @@ public class ReaderIT {
 
     @BeforeAll
     public static void setUp() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertRolesFull();
 
         FileLoader.createExtendedDiagramTestFile();
@@ -45,7 +44,6 @@ public class ReaderIT {
     public static void tearDown() throws Exception {
         FileLoader.deleteExtendedDiagramTestFile();
 
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 

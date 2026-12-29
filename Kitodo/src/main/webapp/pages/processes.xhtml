@@ -49,6 +49,8 @@
         <o:viewAction action="#{ProcessListView.changeFilter('search:'.concat(input))}"
                       if="#{not empty input}"
                       update="parsedFiltersForm:parsedFilters"/>
+        <!-- on every request, also Ajax, as the messages are shown again each time -->
+        <f:event type="preRenderView" listener="#{SearchIndexNoticeView.addNoticeMessage}"/>
     </f:metadata>
 
     <ui:define name="contentHeader">

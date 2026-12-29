@@ -118,6 +118,15 @@ public class DatabaseQueryPart implements UserSpecifiedFilter {
         parameters.put(parameterName, value);
     }
 
+    /**
+     * Returns whether the filter must match, or whether it is negated.
+     *
+     * @return {@code true} if the filter must match, {@code false} if negated
+     */
+    boolean isOperand() {
+        return operand;
+    }
+
     @Override
     public FilterField getFilterField() {
         return filterField;

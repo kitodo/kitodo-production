@@ -59,7 +59,6 @@ public class LtpValidationHelperIT {
      */
     @BeforeAll
     public static void setUp() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
         MockDatabase.setUpAwaitility();
         User userOne = ServiceManager.getUserService().getById(1);
@@ -113,7 +112,6 @@ public class LtpValidationHelperIT {
     @AfterAll
     public static void tearDown() throws Exception {
         cleanFiles();
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 

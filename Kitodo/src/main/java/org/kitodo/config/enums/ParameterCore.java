@@ -694,7 +694,126 @@ public enum ParameterCore implements ParameterInterface {
      * Optional parameter that determines how many folders with warning or
      * errors are listed in the LTP validation report.
      */
-    LTP_VALIDATION_MAX_REPORTED_FOLDERS(new Parameter<>("LongTermPreservationValidation.maxReportedFolders", 3));
+    LTP_VALIDATION_MAX_REPORTED_FOLDERS(new Parameter<>("LongTermPreservationValidation.maxReportedFolders", 3)),
+
+    /*
+     * DERIVATION DATA
+     */
+
+    /**
+     * Whether the background job checks the derivation data of processes (such as
+     * the search tokens) once right after startup. Without this and without a
+     * schedule, it is only checked when an administrator starts the check, but
+     * changes are still derived. Boolean, defaults to {@code true}.
+     */
+    DERIVATION_BACKGROUND_RUN_AT_STARTUP(new Parameter<>("derivation.background.runAtStartup", true)),
+
+    /**
+     * When the background job checks the derivation data regularly (missing and
+     * outdated rows, and meta.xml files modified outside of Kitodo), as a cron
+     * expression with six fields (second, minute, hour, day of month, month, day
+     * of week) or a macro like {@code @daily}, see Spring's
+     * {@code CronExpression}. Empty means no regular checks. Defaults to every
+     * hour.
+     */
+    DERIVATION_BACKGROUND_SCHEDULE_CRON(new Parameter<>("derivation.background.schedule.cron", "0 0 * * * *")),
+
+    /**
+     * When to optimize the stored derivation data regularly, as a cron expression
+     * with six fields. Saves wait while the data is optimized. Empty means that
+     * the data is only optimized when an administrator requests it. Defaults to
+     * every Sunday at 3:00.
+     */
+    DERIVATION_BACKGROUND_OPTIMIZE_SCHEDULE_CRON(
+            new Parameter<>("derivation.background.optimize.schedule.cron", "0 0 3 * * SUN")),
+
+    /**
+     * Share of the time, in percent, that the background job works in slow mode,
+     * which scheduled checks use. After each step, it pauses in proportion to how
+     * long the step took. Integer from 1 to 100, defaults to 50; 100 means no
+     * pauses.
+     */
+    DERIVATION_BACKGROUND_SLOW_MODE_LOAD(new Parameter<>("derivation.background.slowMode.load", 50)),
+
+    /**
+     * Number of processes the background job derives in one step. Integer,
+     * defaults to 500.
+     */
+    DERIVATION_BACKGROUND_BATCH_SIZE(new Parameter<>("derivation.background.batchSize", 500)),
+
+    /**
+     * Number of threads that read meta.xml files in parallel while deriving rows,
+     * in the background job and when processes are saved. On a network drive,
+     * parallel reading is much faster. Integer, defaults to 4.
+     */
+    DERIVATION_META_XML_READ_THREADS(new Parameter<>("derivation.metaXml.read.threads", 4)),
+
+    /**
+     * Seconds to wait for the next meta.xml file to be read while deriving rows.
+     * If a network drive does not respond, the remaining rows are marked as failed,
+     * keep their data, and are derived again in the next run. Integer, defaults to
+     * 60.
+     */
+    DERIVATION_META_XML_READ_TIMEOUT_SECONDS(new Parameter<>("derivation.metaXml.read.timeoutSeconds", 60)),
+
+    /**
+     * Number of threads that check meta.xml modification times in parallel. On a
+     * network drive, parallel checks are much faster. Integer, defaults to 4.
+     */
+    DERIVATION_META_XML_CHECK_THREADS(new Parameter<>("derivation.metaXml.check.threads", 4)),
+
+    /**
+     * Seconds to wait for the modification times of one chunk of 1000 meta.xml
+     * files. If a network drive does not respond, the chunk is skipped and checked
+     * again in the next run. Integer, defaults to 60.
+     */
+    DERIVATION_META_XML_CHECK_TIMEOUT_SECONDS(new Parameter<>("derivation.metaXml.check.timeoutSeconds", 60)),
+
+    /**
+     * Maximum number of source rows, such as processes, whose derivation data is
+     * updated synchronously when a change affects several of them, for example
+     * when processes are added to a batch. If more are affected, for example when
+     * a project is renamed, they are marked and updated in the background.
+     * Integer, defaults to 20; 0 updates all changes of several rows in the
+     * background.
+     */
+    DERIVATION_CHANGES_SYNCHRONOUS_LIMIT(new Parameter<>("derivation.changes.synchronousLimit", 20)),
+
+    /**
+     * Whether changes updated in the background start the background job right
+     * away. If not, they are updated at the next scheduled check. Boolean,
+     * defaults to {@code true}.
+     */
+    DERIVATION_CHANGES_START_IMMEDIATELY(
+        new Parameter<>("derivation.changes.startImmediately", true)),
+
+    /**
+     * Share of the source rows, such as processes, in percent, that may have no
+     * derived row without holding up users at login. If more are missing, for
+     * example while the derivation data is built for the first time, users cannot
+     * log in, except those who can edit the derivation data, unless
+     * {@link #DERIVATION_LOGIN_BLOCK_USERS} is switched off. Integer from 0 to
+     * 100, defaults to 1; 0 holds up users if any row is missing, 100 never.
+     */
+    DERIVATION_LOGIN_MAX_MISSING_PERCENT(new Parameter<>("derivation.login.maxMissingPercent", 1)),
+
+    /**
+     * Whether users cannot continue after login while more derivation data is
+     * missing than {@link #DERIVATION_LOGIN_MAX_MISSING_PERCENT} allows. If
+     * not, they can log in and work, but searches do not find the objects whose
+     * derivation data is missing. Users who can edit the derivation data are
+     * sent to the system page in both cases. Boolean, defaults to {@code true}.
+     */
+    DERIVATION_LOGIN_BLOCK_USERS(new Parameter<>("derivation.login.blockUsers", true)),
+
+    /**
+     * Length of the shortest words that are stored as search tokens of processes
+     * and searched for. It must be the value of the database setting
+     * {@code innodb_ft_min_token_size}, as the database leaves shorter words out
+     * of the fulltext index. After a change, the search data of all processes
+     * must be derived again. Integer from 0 to 16, defaults to 3.
+     */
+    DERIVATION_FULLTEXT_MIN_TOKEN_SIZE(new Parameter<>("derivation.fulltext.minTokenSize", 3));
 
     private final Parameter<?> parameter;
 

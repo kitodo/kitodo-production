@@ -39,10 +39,6 @@ import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.tuple.Pair;
 import org.hibernate.LazyInitializationException;
 import org.hibernate.annotations.BatchSize;
-import org.hibernate.search.mapper.pojo.automaticindexing.ReindexOnUpdate;
-import org.hibernate.search.mapper.pojo.mapping.definition.annotation.FullTextField;
-import org.hibernate.search.mapper.pojo.mapping.definition.annotation.Indexed;
-import org.hibernate.search.mapper.pojo.mapping.definition.annotation.IndexingDependency;
 import org.kitodo.data.database.converter.ProcessConverter;
 import org.kitodo.data.database.enums.CorrectionComments;
 import org.kitodo.data.database.enums.TaskStatus;
@@ -51,7 +47,6 @@ import org.kitodo.data.database.persistence.ProjectDAO;
 import org.kitodo.utils.Stopwatch;
 
 @Entity
-@Indexed(index = "kitodo-process")
 @Table(name = "process")
 public class Process extends BaseTemplateBean {
     @Transient
@@ -151,9 +146,6 @@ public class Process extends BaseTemplateBean {
 
     @Transient
     private String baseType;
-
-    @Transient
-    private transient ProcessKeywords processKeywords;
 
     @ManyToOne
     @JoinColumn(name = "import_configuration_id", foreignKey = @ForeignKey(name = "FK_process_import_configuration_id"))
@@ -857,60 +849,5 @@ public class Process extends BaseTemplateBean {
     @Override
     public String toString() {
         return title + " [" + id + "]";
-    }
-
-    /**
-     * When indexing, outputs the index keywords for free search.
-     * 
-     * @return the index keywords for free search
-     */
-    @Transient
-    @FullTextField(name = "search")
-    @IndexingDependency(reindexOnUpdate = ReindexOnUpdate.NO)
-    public String getKeywordsForFreeSearch() {
-        return initializeKeywords().getSearch();
-    }
-
-    /**
-     * When indexing, outputs the index keywords for searching in title.
-     * 
-     * @return the index keywords for searching in title
-     */
-    @Transient
-    @FullTextField(name = "searchTitle")
-    @IndexingDependency(reindexOnUpdate = ReindexOnUpdate.NO)
-    public String getKeywordsForSearchingInTitle() {
-        return initializeKeywords().getSearchTitle();
-    }
-
-    /**
-     * When indexing, outputs the index keywords for searching for assignment to
-     * batches.
-     * 
-     * @return the index keywords for searching for assignment to batches
-     */
-    @Transient
-    @FullTextField(name = "searchBatch")
-    @IndexingDependency(reindexOnUpdate = ReindexOnUpdate.NO)
-    public String getKeywordsForAssignmentToBatches() {
-        return initializeKeywords().getSearchBatch();
-    }
-
-    private ProcessKeywords initializeKeywords() {
-        if (this.processKeywords == null) {
-            ProcessKeywords indexingKeyworder = new ProcessKeywords(this);
-            this.processKeywords = indexingKeyworder;
-            return indexingKeyworder;
-        } else {
-            return processKeywords;
-        }
-    }
-
-    /**
-     * Resets the process metadata keywords. This function is called from the
-     * DAO before saving to ensure the keywords are updated reliably.
-     */
-    public void dropKeywords() {
-        this.processKeywords = null;
     }
 }

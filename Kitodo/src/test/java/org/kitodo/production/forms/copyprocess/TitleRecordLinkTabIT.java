@@ -45,7 +45,6 @@ public class TitleRecordLinkTabIT {
      */
     @BeforeAll
     public static void prepareDatabase() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
         Map<String, Integer> hierarchyProcesses = MockDatabase.insertProcessesForHierarchyTests();
         parentProcessId = hierarchyProcesses.get(MockDatabase.HIERARCHY_PARENT);
@@ -65,7 +64,6 @@ public class TitleRecordLinkTabIT {
     @AfterAll
     public static void cleanDatabase() throws Exception {
         ProcessTestUtils.removeTestProcess(parentProcessId);
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 

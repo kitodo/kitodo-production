@@ -54,7 +54,6 @@ public class ProcessHelperIT {
      */
     @BeforeAll
     public static void setUp() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
         MockDatabase.setUpAwaitility();
         User userOne = ServiceManager.getUserService().getById(1);
@@ -64,7 +63,6 @@ public class ProcessHelperIT {
 
     @AfterAll
     public static void tearDown() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 

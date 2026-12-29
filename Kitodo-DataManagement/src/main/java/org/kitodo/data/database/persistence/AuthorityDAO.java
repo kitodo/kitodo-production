@@ -39,11 +39,6 @@ public class AuthorityDAO extends BaseDAO<Authority> {
     }
 
     @Override
-    public List<Authority> getAllNotIndexed(int offset, int size) {
-        throw new UnsupportedOperationException();
-    }
-
-    @Override
     public void remove(Integer id) throws DAOException {
         removeObject(Authority.class, id);
     }

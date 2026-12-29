@@ -365,11 +365,6 @@ button.ui-datepicker-trigger.ui-button-icon-only::before {
     vertical-align: bottom;
 }
 
-.ui-splitbutton > .ui-button,
-.ui-splitbutton > .ui-button .ui-icon {
-    padding-right: var(--default-half-size);
-}
-
 .ui-splitbutton .ui-splitbutton-menubutton .ui-icon {
     background-image: none;
     line-height: var(--default-full-size);
@@ -379,6 +374,32 @@ button.ui-datepicker-trigger.ui-button-icon-only::before {
 .ui-splitbutton .ui-splitbutton-menubutton .ui-icon-triangle-1-s::after {
     content: "\f078";
     font-family: FontAwesome;
+}
+
+/* the theme sizes the menu button by its icon; make it as high as the main button and align both at the top */
+body .ui-splitbutton > .ui-button,
+body .ui-splitbutton .ui-button.ui-splitbutton-menubutton {
+    height: var(--input-height);
+    vertical-align: top;
+}
+
+/* the theme places the icon on the text baseline (position: static), which puts it below the center;
+   the FontAwesome chevron is drawn in the lower part of its glyph box, so it is moved up a little more */
+body .ui-splitbutton .ui-button.ui-splitbutton-menubutton .ui-icon {
+    height: var(--default-full-size);
+    left: 0;
+    margin: 0;
+    padding: 0;
+    position: absolute;
+    text-align: center;
+    top: 50%;
+    transform: translateY(calc(-50% - 0.1em));
+    width: 100%;
+}
+
+/* hide the theme's own chevron, the FontAwesome one above replaces it */
+body .ui-splitbutton .ui-button.ui-splitbutton-menubutton .ui-icon.ui-icon-triangle-1-s::before {
+    content: none;
 }
 
 body .ui-row-toggler.ui-icon,
@@ -569,6 +590,11 @@ body .ui-menu .ui-menu-list .ui-menuitem .ui-menuitem-link.ui-state-hover .ui-me
 
 .ui-menu-overlay .ui-menuitem-link:hover {
     background: inherit;
+}
+
+/* split button menus are hovered via :hover only, without ui-state-hover, so the link underline of a:hover applies */
+body .ui-splitbuttonmenu .ui-menuitem-link:hover {
+    text-decoration: none;
 }
 
 .ui-contextmenu,

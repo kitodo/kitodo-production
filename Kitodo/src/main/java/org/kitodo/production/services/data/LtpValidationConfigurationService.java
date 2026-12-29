@@ -99,7 +99,6 @@ public class LtpValidationConfigurationService
      * @param filters Map of parameters used for filtering
      * @return amount of results
      * @throws DAOException  that can be caused by Hibernate
-     * @throws DataException that can be caused by ElasticSearch
      */
     @Override
     public Long countResults(Map filters) throws DAOException {

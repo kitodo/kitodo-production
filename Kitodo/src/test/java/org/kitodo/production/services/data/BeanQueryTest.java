@@ -17,12 +17,14 @@ import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.CoreMatchers.not;
 import static org.hamcrest.CoreMatchers.startsWith;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 
+import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.Test;
 import org.kitodo.data.database.beans.Process;
 import org.kitodo.data.database.beans.Project;
@@ -243,5 +245,221 @@ public class BeanQueryTest {
         BeanQuery beanQuery = new BeanQuery(Process.class);
         assertThat("should construct HQL distinct query", beanQuery.formQueryForDistinct("title", false), is(equalTo(
             "SELECT DISTINCT process.title FROM Process AS process")));
+    }
+
+    @Test
+    public void shouldApplyFulltextFreeSearch() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("Berlin");
+        beanQuery.applyFulltextRestriction("id");
+        String query = beanQuery.formQueryForAll();
+        assertThat("should join the derived table", query, containsString(
+            "INNER JOIN DerivationProcess derivationProcess ON derivationProcess.id = process.id"));
+        assertThat("should search word, title prefix and title suffix", query, containsString(
+            "WHERE fulltext_match(derivationProcess.tokens, '+(berlin _berlin* __nilreb*)')"));
+        assertThat("should not need parameters", beanQuery.getQueryParameters().isEmpty(), is(true));
+    }
+
+    @Test
+    public void shouldApplyNegatedFulltextTitleSearchToTasks() {
+        BeanQuery beanQuery = new BeanQuery(Task.class);
+        beanQuery.restrictWithUserFilterString("-process:Berlin");
+        beanQuery.applyFulltextRestriction("process.id");
+        String query = beanQuery.formQueryForAll();
+        assertThat("should join the derived table", query, containsString(
+            "INNER JOIN DerivationProcess derivationProcess ON derivationProcess.id = task.process.id"));
+        assertThat("should exclude title prefix and title suffix from all rows", query, containsString(
+            "WHERE fulltext_match(derivationProcess.tokens, '+___ -(_berlin* __nilreb*)')"));
+        assertThat("should not use NOT, which cannot use the index", query, not(containsString("NOT ")));
+    }
+
+    @Test
+    public void shouldApplyNegatedFieldSearch() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("-search:Berlin");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should exclude the word", beanQuery.formQueryForAll(), containsString(
+            "WHERE fulltext_match(derivationProcess.tokens, '+___ -(berlin _berlin* __nilreb*)')"));
+    }
+
+    @Test
+    public void shouldSearchWordsConnectedByPunctuationJoinedOrSeparately() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("Rare-Books");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should search the joined form, or both words", beanQuery.formQueryForAll(), containsString(
+            "WHERE fulltext_match(derivationProcess.tokens, '+((rarebooks _rarebooks* __skooberar*)"
+                    + " (+(rare _rare* __erar*) +(books _books* __skoob*)))')"));
+    }
+
+    @Test
+    public void shouldSearchOnlyJoinedFormIfWordsAreTooShort() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("AT&T");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should not search for words that are too short to be found", beanQuery.formQueryForAll(),
+            containsString("WHERE fulltext_match(derivationProcess.tokens, '+(att _att* __tta*)')"));
+    }
+
+    @Test
+    public void shouldIgnoreTooShortWordsConnectedByPunctuation() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("O'Brien");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should search the joined form, or the word that is long enough", beanQuery.formQueryForAll(),
+            containsString("WHERE fulltext_match(derivationProcess.tokens,"
+                    + " '+((obrien _obrien* __neirbo*) (brien _brien* __neirb*))')"));
+    }
+
+    @Test
+    public void shouldSearchMetadataWordsConnectedByPunctuationJoinedOrSeparately() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("Publisher:AT&T");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should search the joined pseudoword, or the pseudowords of both words",
+            beanQuery.formQueryForAll(), containsString(
+                "WHERE fulltext_match(derivationProcess.tokens, '+(publisher_att (+publisher_at +publisher_t))')"));
+    }
+
+    @Test
+    public void shouldSplitTitleSearchAtPunctuation() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("process:Rare-Books");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("title parts are not joined", beanQuery.formQueryForAll(), containsString(
+            "WHERE fulltext_match(derivationProcess.tokens, '+(+(_rare* __erar*) +(_books* __skoob*))')"));
+    }
+
+    @Test
+    public void shouldApplyFulltextMetadataSearch() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("\"TitleDocMain:Berlin 2\"");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should require all words of the value, also short ones", beanQuery.formQueryForAll(),
+            containsString("WHERE fulltext_match(derivationProcess.tokens, '+(+titledocmain_berlin +titledocmain_2)')"));
+    }
+
+    @Test
+    public void shouldCombineRepeatedFulltextFieldsAsAlternatives() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("\"TitleDocMain:Berlin\" \"titledocmain:Hamburg\" process:Map");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should OR the same key and AND the other field", beanQuery.formQueryForAll(), containsString(
+            "WHERE fulltext_match(derivationProcess.tokens,"
+                    + " '+(titledocmain_berlin titledocmain_hamburg) +(_map* __pam*)')"));
+    }
+
+    @Test
+    public void shouldSplitAlternativesInTheLastFilter() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("\"process:Map|process:Atlas\"");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should OR both titles", beanQuery.formQueryForAll(), containsString(
+            "WHERE fulltext_match(derivationProcess.tokens, '+((_map* __pam*) (_atlas* __salta*))')"));
+    }
+
+    @Test
+    public void shouldRequireAllFreeWordsAndAllNegatedFilters() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("\"process:Map|process:Atlas\" -process:Berlin -process:Hamburg");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should OR the titles and exclude each negated title", beanQuery.formQueryForAll(),
+            containsString("WHERE fulltext_match(derivationProcess.tokens, '+((_map* __pam*) (_atlas* __salta*))"
+                    + " -(_berlin* __nilreb*) -(_hamburg* __grubmah*)')"));
+
+        BeanQuery freeWords = new BeanQuery(Process.class);
+        freeWords.restrictWithUserFilterString("Berlin Hamburg");
+        freeWords.applyFulltextRestriction("id");
+        assertThat("should require both free words", freeWords.formQueryForAll(), containsString(
+            "WHERE fulltext_match(derivationProcess.tokens,"
+                    + " '+(berlin _berlin* __nilreb*) +(hamburg _hamburg* __grubmah*)')"));
+    }
+
+    @Test
+    public void shouldExcludeAnyOfSeveralNegatedFilters() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("-process:Berlin \"-TitleDocMain:Hamburg Map\"");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should exclude processes found by any negated filter", beanQuery.formQueryForAll(),
+            containsString("WHERE fulltext_match(derivationProcess.tokens,"
+                    + " '+___ -(+titledocmain_hamburg +titledocmain_map) -(_berlin* __nilreb*)')"));
+    }
+
+    @Test
+    public void shouldPutAllFulltextFiltersIntoOneMatch() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("Berlin process:Map \"TitleDocMain:Atlas\" -Hamburg");
+        beanQuery.applyFulltextRestriction("id");
+        String query = beanQuery.formQueryForAll();
+        assertThat("should call the function once", StringUtils.countMatches(query, "fulltext_match("), is(1));
+        assertThat("should not use OR", query, not(containsString(" OR ")));
+    }
+
+    @Test
+    public void shouldExcludeEachNegatedDatabaseFilter() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("-id:1 -id:2");
+        assertThat("should not OR negated filters", beanQuery.formQueryForAll(), not(containsString(" OR ")));
+    }
+
+    @Test
+    public void shouldIgnoreTooShortFulltextWords() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("ab");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should not join the derived table", beanQuery.formQueryForAll(), is(equalTo(
+            "FROM Process AS process ORDER BY process.id ASC")));
+    }
+
+    @Test
+    public void shouldFindNothingForTooShortMetadataKeyWithoutValue() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("ab:");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should find nothing", beanQuery.formQueryForAll(), is(equalTo(
+            "FROM Process AS process WHERE 1 != 1 ORDER BY process.id ASC")));
+    }
+
+    @Test
+    public void shouldFindNothingForMetadataKeyWithoutLettersOrDigits() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString(":foo");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should not search title parts", beanQuery.formQueryForAll(), is(equalTo(
+            "FROM Process AS process WHERE 1 != 1 ORDER BY process.id ASC")));
+    }
+
+    @Test
+    public void shouldSearchTooShortMetadataKeyWithValue() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("ab:Berlin");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should search the pseudoword", beanQuery.formQueryForAll(), containsString(
+            "WHERE fulltext_match(derivationProcess.tokens, '+ab_berlin')"));
+    }
+
+    @Test
+    public void shouldUseOtherAlternativeIfOneMatchesNothing() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("ab: ab:Berlin");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should search the other alternative", beanQuery.formQueryForAll(), containsString(
+            "WHERE fulltext_match(derivationProcess.tokens, '+ab_berlin')"));
+    }
+
+    @Test
+    public void shouldExcludeNothingForNegatedFilterThatMatchesNothing() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("-ab:");
+        beanQuery.applyFulltextRestriction("id");
+        assertThat("should not restrict", beanQuery.formQueryForAll(), is(equalTo(
+            "FROM Process AS process ORDER BY process.id ASC")));
+    }
+
+    @Test
+    public void shouldRequireFulltextRestrictionToBeApplied() {
+        BeanQuery beanQuery = new BeanQuery(Process.class);
+        beanQuery.restrictWithUserFilterString("Berlin");
+        assertThrows(IllegalStateException.class, beanQuery::getQueryParameters);
     }
 }

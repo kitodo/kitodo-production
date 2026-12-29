@@ -38,11 +38,6 @@ public class WorkflowConditionDAO extends BaseDAO<WorkflowCondition> {
     }
 
     @Override
-    public List<WorkflowCondition> getAllNotIndexed(int offset, int size) {
-        throw new UnsupportedOperationException();
-    }
-
-    @Override
     public void remove(Integer id) throws DAOException {
         removeObject(WorkflowCondition.class, id);
     }

@@ -44,12 +44,6 @@ public class BatchDAO extends BaseDAO<Batch> {
     }
 
     @Override
-    public List<Batch> getAllNotIndexed(int offset, int size) throws DAOException {
-        return retrieveObjects("FROM Batch WHERE indexAction = 'INDEX' OR indexAction IS NULL ORDER BY id ASC", offset,
-            size);
-    }
-
-    @Override
     public void remove(Integer id) throws DAOException {
         removeObject(Batch.class, id);
     }

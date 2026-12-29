@@ -42,11 +42,6 @@ public class RoleDAO extends BaseDAO<Role> {
     }
 
     @Override
-    public List<Role> getAllNotIndexed(int offset, int size) {
-        throw new UnsupportedOperationException();
-    }
-
-    @Override
     public void remove(Integer id) throws DAOException {
         removeObject(Role.class, id);
     }

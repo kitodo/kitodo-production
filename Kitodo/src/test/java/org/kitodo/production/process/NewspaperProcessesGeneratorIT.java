@@ -79,7 +79,6 @@ public class NewspaperProcessesGeneratorIT {
             ExecutionPermission.setExecutePermission(script);
         }
         FileLoader.createConfigProjectsFileForCalendarHierarchyTests();
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
         MockDatabase.insertFoldersForSecondProject();
         MockDatabase.setUpAwaitility();
@@ -97,7 +96,6 @@ public class NewspaperProcessesGeneratorIT {
      */
     @AfterAll
     public static void tearDown() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
         KitodoConfigFile.PROJECT_CONFIGURATION.getFile().delete();
 

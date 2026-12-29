@@ -20,15 +20,12 @@ public class KitodoEnvironmentBuilder {
     private static final Logger logger = LogManager.getLogger(KitodoEnvironmentBuilder.class);
 
     /**
-     * Sets up in-memory elastic search and database server and inserts some test
-     * data.
+     * Sets up the in-memory database server and inserts some test data.
      *
      * @throws Exception
      *         if the environment could not be started or populated
      */
     public static void setUpEnvironment() throws Exception {
-        System.out.println("Starting ElasticSearch server ...");
-        MockDatabase.startNode();
         System.out.println("Inserting test data ...");
         MockDatabase.insertProcessesFull();
         System.out.println("Starting Database server ...");

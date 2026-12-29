@@ -179,7 +179,7 @@ public class TaskService extends BaseBeanService<Task, TaskDAO> {
             boolean showAutomaticTasks, List<TaskStatus> taskStatus) throws DAOException {
 
         BeanQuery query = formBeanQuery(filters, onlyOwnTasks, hideCorrectionTasks, showAutomaticTasks, taskStatus);
-        query.applyIndexRestriction(FIELD_PROCESS_ID);
+        query.applyFulltextRestriction(FIELD_PROCESS_ID);
         return count(query.formCountQuery(), query.getQueryParameters());
     }
 
@@ -265,7 +265,7 @@ public class TaskService extends BaseBeanService<Task, TaskDAO> {
             query.addSorting("title", SortOrder.ASCENDING);
             query.addSorting("id", SortOrder.ASCENDING);
         }
-        query.applyIndexRestriction(FIELD_PROCESS_ID);
+        query.applyFulltextRestriction(FIELD_PROCESS_ID);
         return getByQuery(query.formQueryForAll(), query.getQueryParameters(), offset, limit);
     }
 

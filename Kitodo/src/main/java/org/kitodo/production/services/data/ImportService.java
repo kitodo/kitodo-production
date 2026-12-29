@@ -1227,7 +1227,7 @@ public class ImportService {
                 HashMap<String, String> parentIDMetadata = new HashMap<>();
                 parentIDMetadata.put(identifierMetadata, parentId);
                 for (Process process : sortProcessesByProjectID(ServiceManager.getProcessService()
-                        .findByMetadataInAllProjects(parentIDMetadata, true), projectId)) {
+                        .findByMetadataInAllProjects(parentIDMetadata), projectId)) {
                     if (Objects.isNull(process.getRuleset()) || Objects.isNull(process.getRuleset().getId())) {
                         throw new ProcessGenerationException("Ruleset or ruleset ID of potential parent process "
                                 + process.getId() + " is null!");

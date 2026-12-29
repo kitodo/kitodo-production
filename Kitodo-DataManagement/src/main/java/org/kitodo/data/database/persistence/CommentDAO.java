@@ -41,11 +41,6 @@ public class CommentDAO extends BaseDAO<Comment> {
     }
 
     @Override
-    public List<Comment> getAllNotIndexed(int offset, int size) {
-        throw new UnsupportedOperationException();
-    }
-
-    @Override
     public void remove(Integer commentId) throws DAOException {
         removeObject(Comment.class, commentId);
     }

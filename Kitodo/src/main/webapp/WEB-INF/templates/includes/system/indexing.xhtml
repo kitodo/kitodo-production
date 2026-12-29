@@ -16,87 +16,181 @@
         xmlns:h="http://xmlns.jcp.org/jsf/html"
         xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
         xmlns:p="http://primefaces.org/ui">
-    <p:importEnum type="org.kitodo.production.enums.IndexStates" allSuffix="ALL_ENUM_VALUES"/>
-    <p:importEnum type="org.kitodo.production.enums.ObjectType" var="objectTypeEnum"/>
-    <p:panel id="listWrapper">
-        <h:outputScript name="js/indexing.js"/>
-        <h:form id="indexing_form">
-            <ui:fragment rendered="#{empty indexingForm.serverInformation}">
-                <h:outputText value="The elastic search server is not running."/>
-            </ui:fragment>
-            <ui:fragment rendered="#{not empty indexingForm.serverInformation}">
-                <p:panel widgetVar="indexingTable" id="indexingTable">
-                    <table id="indexingTable">
-                        <thead>
-                        <tr>
-                            <th><h:outputText value="#{msgs.objectType}"/></th>
-                            <th><h:outputText value="#{msgs.startIndexingAll}"/></th>
-                            <th><h:outputText value="#{msgs.progress}"/></th>
-                            <th><h:outputText value="#{msgs.indexedEntries}"/></th>
-                            <th><h:outputText value="#{msgs.status}"/></th>
-                        </tr>
-                        </thead>
-                        <tbody>
 
-                        <ui:repeat value="#{indexingForm.objectTypes}" var="objectType">
-                            <ui:include src="indexingRow.xhtml">
-                                <ui:param name="objectType" value="#{objectType}"/>
-                            </ui:include>
-                        </ui:repeat>
+    <h:form id="derivationForm">
+        <p:panel id="indexingTable">
 
-                        <tr>
-                            <td colspan="6"><hr/></td>
-                        </tr>
+            <!-- warnings about the database setup -->
+            <h:panelGroup layout="block" styleClass="ui-messages ui-widget derivation-warnings"
+                          rendered="#{not empty DerivationForm.bufferPoolWarning or not empty DerivationForm.stopwordWarning or not empty DerivationForm.minTokenSizeWarning}">
+                <!-- only if the database has too little memory for fast searches -->
+                <h:panelGroup layout="block" id="bufferPoolWarning" styleClass="ui-messages-warn ui-corner-all"
+                              rendered="#{not empty DerivationForm.bufferPoolWarning}">
+                    <h:outputText styleClass="ui-messages-warn-summary" value="#{DerivationForm.bufferPoolWarning}"/>
+                </h:panelGroup>
+                <!-- only if the database uses stopwords -->
+                <h:panelGroup layout="block" id="stopwordWarning" styleClass="ui-messages-warn ui-corner-all"
+                              rendered="#{not empty DerivationForm.stopwordWarning}">
+                    <h:outputText styleClass="ui-messages-warn-summary" value="#{DerivationForm.stopwordWarning}"/>
+                </h:panelGroup>
+                <!-- only if the database indexes words of another minimum length than Kitodo creates -->
+                <h:panelGroup layout="block" id="minTokenSizeWarning" styleClass="ui-messages-warn ui-corner-all"
+                              rendered="#{not empty DerivationForm.minTokenSizeWarning}">
+                    <h:outputText styleClass="ui-messages-warn-summary" value="#{DerivationForm.minTokenSizeWarning}"/>
+                </h:panelGroup>
+            </h:panelGroup>
 
-                        <!-- Index all object types -->
-                        <tr>
-                            <td><h:outputText value="#{msgs.wholeIndex}"/></td>
-                            <td>
-                                <p:commandButton widgetVar="startIndexingAll"
-                                                 id="startIndexingAllButton"
-                                                 rendered="#{SecurityAccessController.hasAuthorityToEditIndex()}"
-                                                 onclick="PF('allProgress').start();toggleButtons(false, #{indexingForm.objectTypesAsJson});"
-                                                 value="#{msgs.startIndexing}"
-                                                 action="#{indexingForm.startAllIndexing()}"
-                                                 disabled="#{indexingForm.indexingInProgress(true)}"/>
-                            </td>
-                            <td>
-                                <p:progressBar widgetVar="allProgress"
-                                               ajax="true"
-                                               value="#{indexingForm.allIndexingProgress}"
-                                               labelTemplate="{value}%"
-                                               global="false"
-                                               style="width: 100px;">
-                                </p:progressBar>
-                            </td>
-                            <td style="text-align: right;">
-                                <h:outputText value="#{indexingForm.allIndexed} / #{indexingForm.totalCount}"/>
-                            </td>
-                            <td>
+            <table id="derivationTable">
+                <tbody>
+                <ui:repeat id="derivationRows" value="#{DerivationForm.rows}" var="row">
+                    <tr>
+                        <td>#{row.label}</td>
+                        <td>
+                            <h:panelGroup layout="block" styleClass="derivation-buttons"
+                                          rendered="#{DerivationForm.jobControlAllowed}">
+                                <!-- the button works fast; its menu offers fast and slow, scheduled runs are always slow -->
+                                <p:splitButton id="checkNow"
+                                               value="#{msgs['derivation.checkNow']}"
+                                               action="#{DerivationForm.checkNow(row, 'FAST')}"
+                                               rendered="#{not DerivationForm.isJobBusy(row)}"
+                                               update="@form :notifications"
+                                               styleClass="indexing-button">
+                                    <p:menuitem value="#{msgs['derivation.speed.fast']}"
+                                                action="#{DerivationForm.checkNow(row, 'FAST')}"
+                                                update="@form :notifications"/>
+                                    <p:menuitem value="#{msgs['derivation.speed.slow']}"
+                                                action="#{DerivationForm.checkNow(row, 'SLOW')}"
+                                                update="@form :notifications"/>
+                                </p:splitButton>
+                                <p:splitButton id="rebuildAll"
+                                               value="#{msgs['derivation.rebuildAll']}"
+                                               action="#{DerivationForm.rebuildAll(row, 'FAST')}"
+                                               rendered="#{not DerivationForm.isJobBusy(row)}"
+                                               update="@form :notifications"
+                                               styleClass="indexing-button secondary">
+                                    <p:confirm header="#{msgs['derivation.rebuildAll']}"
+                                               message="#{msgs['derivation.rebuildAllConfirm']}"
+                                               icon="ui-icon-alert"/>
+                                    <p:menuitem value="#{msgs['derivation.speed.fast']}"
+                                                action="#{DerivationForm.rebuildAll(row, 'FAST')}"
+                                                update="@form :notifications">
+                                        <p:confirm header="#{msgs['derivation.rebuildAll']}"
+                                                   message="#{msgs['derivation.rebuildAllConfirm']}"
+                                                   icon="ui-icon-alert"/>
+                                    </p:menuitem>
+                                    <p:menuitem value="#{msgs['derivation.speed.slow']}"
+                                                action="#{DerivationForm.rebuildAll(row, 'SLOW')}"
+                                                update="@form :notifications">
+                                        <p:confirm header="#{msgs['derivation.rebuildAll']}"
+                                                   message="#{msgs['derivation.rebuildAllConfirm']}"
+                                                   icon="ui-icon-alert"/>
+                                    </p:menuitem>
+                                </p:splitButton>
+                                <!-- only on request, as saves wait while the stored data is optimized -->
+                                <p:commandButton id="optimize"
+                                                 value="#{msgs['derivation.optimize']}"
+                                                 action="#{DerivationForm.optimizeStoredData(row)}"
+                                                 rendered="#{not DerivationForm.isJobBusy(row)}"
+                                                 update="@form :notifications"
+                                                 styleClass="indexing-button secondary">
+                                    <p:confirm header="#{msgs['derivation.optimize']}"
+                                               message="#{msgs['derivation.optimizeConfirm']}"
+                                               icon="ui-icon-alert"/>
+                                </p:commandButton>
+                                <p:commandButton id="toggleSpeed"
+                                                 value="#{DerivationForm.toggleSpeedLabel}"
+                                                 action="#{DerivationForm.toggleSpeed(row)}"
+                                                 rendered="#{DerivationForm.isSpeedSwitchable(row)}"
+                                                 update="@form"
+                                                 styleClass="indexing-button secondary"/>
+                                <p:commandButton id="cancel"
+                                                 value="#{msgs['derivation.cancel']}"
+                                                 action="#{DerivationForm.cancelJob(row)}"
+                                                 rendered="#{DerivationForm.isJobBusy(row)}"
+                                                 update="@form :notifications"
+                                                 styleClass="indexing-button secondary"/>
+                            </h:panelGroup>
+                        </td>
+                        <td>
+                            <p:progressBar value="#{DerivationForm.getProgress(row)}"
+                                           labelTemplate="{value}%"
+                                           style="width: 100px;"/>
+                        </td>
+                        <td style="text-align: right;">
+                            <h:outputText value="#{DerivationForm.getCountText(row)}"/>
+                        </td>
+                        <td>
+                            <h:outputText value="#{DerivationForm.getCountDetails(row)}"/>
+                        </td>
+                        <td>
+                            <h:panelGroup styleClass="derivation-state" title="#{DerivationForm.getRunHistory(row)}">
                                 <p:graphicImage alt="in progress"
                                                 value="/pages/images/ajax-loader.gif"
                                                 style="max-height: 20px;"
-                                                rendered="#{indexingForm.indexingInProgress(false)}"/>
-                                <!--@elvariable id="INDEXING_FAILED" type="org.kitodo.production.enums.IndexStates"-->
+                                                rendered="#{DerivationForm.isJobBusy(row)}"/>
                                 <p:graphicImage alt="failed"
                                                 value="/pages/images/fail.svg"
                                                 style="max-height: 20px;"
-                                                rendered="#{indexingForm.allObjectsIndexingState == 'INDEXING_FAILED'}"/>
-                                <!--@elvariable id="INDEXING_SUCCESSFUL" type="org.kitodo.production.enums.IndexStates"-->
+                                                rendered="#{not DerivationForm.isJobBusy(row) and DerivationForm.hasProblems(row)}"/>
                                 <p:graphicImage alt="success"
                                                 value="/pages/images/success.svg"
                                                 style="max-height: 20px;"
-                                                rendered="#{indexingForm.allObjectsIndexingState == 'INDEXING_SUCCESSFUL' and not indexingForm.indexingInProgress(false)}" />
-                            </td>
-                        </tr>
-                        </tbody>
-                    </table>
-                    <h:outputText value="Indexing started by '#{indexingForm.indexingStartedUser}' at #{indexingForm.indexingStartedTime}" rendered="#{not empty indexingForm.indexingStartedTime}"/>
-                </p:panel>
-                <p:commandButton class="refreshTable" update="indexingTable" style="visibility: hidden;"/>
-                <p:poll widgetVar="progressPoll" update="indexingTable" interval="1" autoStart="false"/>
-                <f:websocket channel="togglePollingChannel" onmessage="toggleProgressPolling" />
-            </ui:fragment>
-        </h:form>
-    </p:panel>
+                                                rendered="#{DerivationForm.isUpToDateAndIdle(row)}"/>
+                                <h:outputText value="#{DerivationForm.getJobState(row)}"/>
+                            </h:panelGroup>
+                        </td>
+                    </tr>
+                </ui:repeat>
+                </tbody>
+            </table>
+
+            <!-- the incomplete rows with their errors, loaded page by page, only if there are any -->
+            <ui:repeat id="derivationProblems" value="#{DerivationForm.rows}" var="row">
+                <h:panelGroup layout="block" styleClass="derivation-problems" rendered="#{not empty row.problems}">
+                    <p>#{row.label}: #{DerivationForm.getProblemsHeading(row)}</p>
+                    <p:dataTable id="problemsTable"
+                                 value="#{row.problems}"
+                                 var="problem"
+                                 rowKey="#{problem.id}"
+                                 first="#{row.problems.first}"
+                                 lazy="true"
+                                 paginator="true"
+                                 paginatorAlwaysVisible="false"
+                                 rows="10"
+                                 paginatorTemplate="{CurrentPageReport} {FirstPageLink} {PreviousPageLink} {JumpToPageInput} {NextPageLink} {LastPageLink}"
+                                 currentPageReportTemplate="#{msgs.currentPageReportTemplate}"
+                                 paginatorPosition="bottom">
+                        <p:column headerText="#{msgs.id}" styleClass="derivation-problem-id">
+                            <h:link outcome="processEdit" value="#{problem.id}"
+                                    rendered="#{DerivationForm.isProcessTable(row) and (SecurityAccessController.hasAuthorityToViewProcess() or SecurityAccessController.hasAuthorityToEditProcess())}">
+                                <f:param name="id" value="#{problem.id}"/>
+                            </h:link>
+                            <h:outputText value="#{problem.id}"
+                                          rendered="#{not (DerivationForm.isProcessTable(row) and (SecurityAccessController.hasAuthorityToViewProcess() or SecurityAccessController.hasAuthorityToEditProcess()))}"/>
+                        </p:column>
+                        <p:column headerText="#{msgs.title}">
+                            <h:outputText value="#{problem.title}"/>
+                        </p:column>
+                        <p:column headerText="#{msgs.status}" styleClass="derivation-problem-status">
+                            <h:outputText value="#{DerivationForm.getProblemStatus(problem)}"/>
+                        </p:column>
+                        <p:column headerText="#{msgs['derivation.message']}" styleClass="derivation-problem-message">
+                            <h:outputText value="#{problem.description}"/>
+                        </p:column>
+                    </p:dataTable>
+                </h:panelGroup>
+            </ui:repeat>
+
+            <!-- state of the background service -->
+            <p class="derivation-service">
+                <h:outputText value="#{msgs['derivation.service']}: #{DerivationForm.serviceState}"/>
+            </p>
+        </p:panel>
+
+        <!-- the counts are read again only while a job runs, at most every 10 seconds; no update while a menu
+             or the confirmation is open, as the update would close it -->
+        <p:poll interval="3" listener="#{DerivationForm.pollJobStatus()}" update="indexingTable"
+                onstart="return $('.ui-splitbuttonmenu:visible, .ui-confirm-dialog:visible').length === 0;"/>
+    </h:form>
+
 </ui:composition>

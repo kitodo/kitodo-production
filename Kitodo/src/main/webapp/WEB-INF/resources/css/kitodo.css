@@ -4623,6 +4623,91 @@ System page
     table-layout: auto;
 }
 
+.derivation-service {
+    margin: 24px 0 0 0;
+}
+
+.ui-messages.derivation-warnings {
+    margin: 0 0 24px 0;
+}
+
+.ui-messages.derivation-warnings > div {
+    padding: 10px 16px;
+}
+
+.ui-messages.derivation-warnings > div + div {
+    margin-top: 4px;
+}
+
+/* the summary is an inline span in the theme; as a block, wrapped lines keep the same indent and spacing */
+.derivation-warnings .ui-messages-warn .ui-messages-warn-summary {
+    display: block;
+    margin: 0;
+    line-height: 1.5;
+}
+
+/* each row is a flex container, so that its cells wrap if the window is too narrow */
+#derivationTable,
+#derivationTable tbody {
+    display: block;
+}
+
+#derivationTable tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+#derivationTable td {
+    padding: 8px 16px;
+    white-space: nowrap;
+}
+
+#derivationTable .derivation-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+/* the gap separates the buttons */
+#derivationTable .derivation-buttons .indexing-button {
+    margin: 0;
+}
+
+#derivationTable .derivation-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+#derivationTable td:first-child {
+    padding-left: 0;
+}
+
+.derivation-problems {
+    margin-top: 24px;
+}
+
+.derivation-problems > p {
+    margin: 0 0 8px 0;
+}
+
+.derivation-problems .ui-datatable-tablewrapper > table {
+    table-layout: auto;
+}
+
+.derivation-problems .derivation-problem-id,
+.derivation-problems .derivation-problem-status {
+    width: 1%;
+    white-space: nowrap;
+}
+
+/* each problem of a row on its own line */
+.derivation-problems .derivation-problem-message {
+    white-space: pre-line;
+}
+
 #createTemplatePopup input {
     border: 0;
     margin: 0;

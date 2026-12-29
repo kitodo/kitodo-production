@@ -40,7 +40,6 @@ public class CommentFormIT {
 
     @BeforeAll
     public static void setUpClass() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
         MockDatabase.setUpAwaitility();
         User userTwo = ServiceManager.getUserService().getById(2);
@@ -55,7 +54,6 @@ public class CommentFormIT {
 
     @AfterAll
     public static void tearDownClass() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 

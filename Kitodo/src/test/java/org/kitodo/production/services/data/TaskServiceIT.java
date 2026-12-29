@@ -45,14 +45,12 @@ public class TaskServiceIT {
 
     @BeforeAll
     public static void prepareDatabase() throws Exception {
-        MockDatabase.startNode();
         MockDatabase.insertProcessesFull();
         MockDatabase.setUpAwaitility();
     }
 
     @AfterAll
     public static void cleanDatabase() throws Exception {
-        MockDatabase.stopNode();
         MockDatabase.cleanDatabase();
     }
 
@@ -257,12 +255,7 @@ public class TaskServiceIT {
     }
 
     /**
-     * Tests what task titles can be found in the elastic search index.
-     * 
-     * <p>Due to the way all distinct task title terms are extracted from the index,
-     * this test will retrieve the raw tokens (including any modifications applied by 
-     * ElasticSearch, e.g., a lower-case filter) and not the actual original task titles.
-     * Accordingly, task titles are checked against their lower-case transformation.</p>
+     * Tests that the distinct task titles are found, sorted alphabetically.
      */
     @Test
     public void shouldFindDistinctTitles() throws Exception {
