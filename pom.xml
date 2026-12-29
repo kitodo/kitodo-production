@@ -55,7 +55,6 @@
         <org.apache.xmlgraphics.version>2.11</org.apache.xmlgraphics.version>
         <org.apache.avalon.framework.version>4.3.1</org.apache.avalon.framework.version>
         <org.ehcache.version>3.10.9</org.ehcache.version>
-        <hamcrest.version>2.2</hamcrest.version>
         <hibernate.version>6.4.10.Final</hibernate.version>
         <hibernate-search.version>7.0.1.Final</hibernate-search.version>
         <jaxb.api.version>4.0.4</jaxb.api.version>
@@ -494,12 +493,6 @@ from system library in Java 11+ -->
                 <artifactId>jaxb-runtime</artifactId>
                 <version>${jaxb.glassfish-runtime.version}</version>
                 <scope>runtime</scope>
-            </dependency>
-            <dependency>
-                <groupId>org.hamcrest</groupId>
-                <artifactId>hamcrest</artifactId>
-                <version>${hamcrest.version}</version>
-                <scope>test</scope>
             </dependency>
             <dependency>
                 <groupId>org.hibernate.orm</groupId>

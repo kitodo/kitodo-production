@@ -13,8 +13,6 @@ package org.kitodo.production.services.command;
 
 // abbreviations
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.hamcrest.MatcherAssert.assertThat;
-import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -265,10 +263,10 @@ public class ImportProcessesIT {
         assertTrue(Files.isDirectory(processPath), "should have created process directory");
         underTest.run(33);
         String thirdMetaXml = Files.readString(metaXml, UTF_8);
-        assertThat("should have added correct child links to meta.xml file", thirdMetaXml,
-            containsString("xlink:href=\"database://?process.id=" + firstProcessId + "\""));
-        assertThat("should have added correct child links to meta.xml file", thirdMetaXml,
-            containsString("xlink:href=\"database://?process.id=" + secondProcessId + "\""));
+        assertTrue(thirdMetaXml.contains("xlink:href=\"database://?process.id=" + firstProcessId + "\""),
+            "should have added correct child links to meta.xml file");
+        assertTrue(thirdMetaXml.contains("xlink:href=\"database://?process.id=" + secondProcessId + "\""),
+            "should have added correct child links to meta.xml file");
 
         Process parent = ServiceManager.getProcessService().getById(6);
         assertEquals(2, parent.getChildren().size(), "parent should have 2 children");
